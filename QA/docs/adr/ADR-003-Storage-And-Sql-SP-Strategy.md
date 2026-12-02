@@ -1,0 +1,6 @@
+# ADR-003: Dual Persistence Strategy (`Shop_QaDb` 100% Stored Procedures + Local File Fallback)
+
+- **Status**: Accepted (2026-11-27)
+- **Context**: `Rules.md` mandates 100% Stored Procedures (Zero Inline T-SQL) for SQL Server data access. At the same time, during local/CI audit phases when Docker is offline and `ADMIN` SQL Server must not be mutated without approval, the QA MVP still needs real end-to-end stateful persistence (never hardcoded/mocked KPIs).
+- **Decision**: Provide full rerunnable DDL & 100% Stored Procedures for `Shop_QaDb` (`QA/sql/`) + `SqlQaRepository` (Dapper + `CommandType.StoredProcedure` only), alongside `JsonFileQaRepository` storing live state under `QA/artifacts/qa-state.json` when `QaStorage:Provider = JsonFile`.
+- **Consequences**: Zero violations of `Rules.md`, zero unauthorized mutations to `ADMIN`, and 100% real persistence out of the box with 1-config switch to SQL Server `Shop_QaDb`.

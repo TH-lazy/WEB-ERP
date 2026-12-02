@@ -1,0 +1,59 @@
+1. Nhóm Browse / Bán hàng (Frontend + POS) Product & Shopping
+Các page chính:
+- Home Page – trang chủ
+- Product Listing Page (PLP) – danh sách sản phẩm
+- Product Detail Page (PDP) – chi tiết sản phẩm
+- Search Result Page – kết quả tìm kiếm
+- Cart Page – giỏ hàng
+- Checkout Page – thanh toán
+- Order Confirmation Page – xác nhận đơn
+- Customer Register
+
+2. Nhóm Inventory / Kho
+- Inventory
+     Inventory Dashboard (tổng quan tồn)
+     Stock List Page (danh sách tồn kho)
+- Nhập hàng
+     Goods Receipt Page (Nhập kho)
+     Purchase Order Page (PO)
+- Xuất kho
+     Stock Issue Page
+     Delivery Order Page
+- Điều chỉnh
+     Stock Adjustment Page (kiểm kê, lệch kho)
+     Stock Transfer Page (chuyển kho)
+
+3. Nhóm Sales / Order
+- Order List Page
+- Order Detail Page
+- Create Order Page
+- Invoice Page (Hóa đơn)
+- Return / Refund Page
+
+4. Nhóm Customer / CRM
+- Customer List Page
+- Customer Detail Page
+- Loyalty / Points Page
+- Debt / Công nợ
+
+5. Nhóm Dashboard / Report
+- Dashboard tổng quan
+- Sales Report
+- Inventory Report
+- Profit / Loss Report
+- Daily Closing
+
+6. Nhóm Master Data (Cấu hình)
+- Product Management
+- Category
+- Unit
+- Price List
+- Warehouse
+- Supplier
+- Employee / User / Role
+
+7. Nhóm System / Auth
+- Login / Logout
+- Role Permission Page
+- Settings Page
+- Integration Page (HDDT, Payment, API)

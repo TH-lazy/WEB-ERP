@@ -1,0 +1,389 @@
+/* ==========================================================================
+   ERP ELITE — LAYER 1: DESIGN TOKENS (PRIMITIVE -> SEMANTIC -> SURFACE/BRAND)
+   Supports Dual-Surface Isolation (Storefront B2C vs Backoffice ERP B2B)
+   and User-Selectable Multi-Theme / Density / Accent Preferences.
+   ========================================================================== */
+
+:root {
+  /* Typography */
+  --font-sans: 'Be Vietnam Pro', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-display: 'Be Vietnam Pro', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-serif: 'Playfair Display', 'Be Vietnam Pro', Georgia, serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+  /* Primitive Radii */
+  --radius-xs: 0.375rem;   /* 6px */
+  --radius-sm: 0.5rem;     /* 8px */
+  --radius-md: 0.625rem;   /* 10px */
+  --radius-lg: 0.875rem;   /* 14px */
+  --radius-xl: 1.125rem;   /* 18px */
+  --radius-full: 9999px;
+
+  /* Motion */
+  --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+  --transition-fast: 140ms cubic-bezier(0.2, 0, 0, 1);
+  --transition: 180ms cubic-bezier(0.2, 0, 0, 1);
+
+  /* Status Semantics (Calibrated for both Light & Dark surfaces) */
+  --success: #059669;
+  --success-soft: rgba(5, 150, 105, 0.12);
+  --success-border: rgba(5, 150, 105, 0.28);
+
+  --warning: #d97706;
+  --warning-soft: rgba(217, 119, 6, 0.12);
+  --warning-border: rgba(217, 119, 6, 0.28);
+
+  --error: #dc2626;
+  --error-soft: rgba(220, 38, 38, 0.11);
+  --error-border: rgba(220, 38, 38, 0.28);
+  --danger: var(--error);
+  --danger-soft: var(--error-soft);
+  --danger-border: var(--error-border);
+
+  --info: #0284c7;
+  --info-soft: rgba(2, 132, 199, 0.11);
+  --info-border: rgba(2, 132, 199, 0.28);
+
+  /* Default Brand Accent (Cobalt — ORG-MEGAMALL) */
+  --primary: #1d4ed8;
+  --primary-hover: #1e40af;
+  --primary-fg: #ffffff;
+  --primary-soft: rgba(29, 78, 216, 0.10);
+  --primary-border: rgba(29, 78, 216, 0.28);
+  --accent: #0f766e;
+
+  /* Default Surface Fallback (Clean Light) */
+  --bg-canvas: #f8fafc;
+  --bg-deep: var(--bg-canvas);
+  --bg-surface: #ffffff;
+  --bg-muted: #f1f5f9;
+  --bg-subtle: var(--bg-muted);
+  --bg-elevated: #f8fafc;
+  --bg-input: #ffffff;
+
+  --text-main: #0f172a;
+  --text-secondary: #334155;
+  --text-muted: #64748b;
+  --text-dim: #94a3b8;
+
+  --border-subtle: #e2e8f0;
+  --border-color: var(--border-subtle);
+  --border-highlight: #cbd5e1;
+  --border-strong: #94a3b8;
+
+  --shadow-xs: 0 1px 2px rgba(15, 23, 42, 0.04);
+  --shadow-sm: 0 1px 3px rgba(15, 23, 42, 0.06), 0 1px 2px rgba(15, 23, 42, 0.04);
+  --shadow-md: 0 6px 16px -4px rgba(15, 23, 42, 0.08), 0 2px 6px -2px rgba(15, 23, 42, 0.04);
+  --shadow-lg: 0 16px 32px -8px rgba(15, 23, 42, 0.12), 0 4px 10px -3px rgba(15, 23, 42, 0.05);
+
+  /* Default Density (Comfortable) */
+  --card-pad: 1.35rem;
+  --row-py: 0.8rem;
+  --row-px: 1rem;
+  --control-h: 2.5rem;
+  --control-px: 0.85rem;
+  --table-font: 0.875rem;
+}
+
+/* Font Scale */
+html[data-font-scale='sm'] {
+  font-size: 14px;
+}
+
+html[data-font-scale='md'] {
+  font-size: 15px;
+}
+
+html[data-font-scale='lg'] {
+  font-size: 16px;
+}
+
+/* ==========================================================================
+   ACCENT PRESETS (Organization-Driven or User-Overridden)
+   ========================================================================== */
+
+[data-accent='cobalt'] {
+  --primary: #1d4ed8;
+  --primary-hover: #1e40af;
+  --primary-fg: #ffffff;
+  --primary-soft: rgba(29, 78, 216, 0.10);
+  --primary-border: rgba(29, 78, 216, 0.28);
+}
+
+[data-accent='cyan'] {
+  --primary: #0284c7;
+  --primary-hover: #0369a1;
+  --primary-fg: #ffffff;
+  --primary-soft: rgba(2, 132, 199, 0.11);
+  --primary-border: rgba(2, 132, 199, 0.30);
+}
+
+[data-accent='emerald'] {
+  --primary: #059669;
+  --primary-hover: #047857;
+  --primary-fg: #ffffff;
+  --primary-soft: rgba(5, 150, 105, 0.11);
+  --primary-border: rgba(5, 150, 105, 0.30);
+}
+
+[data-accent='violet'] {
+  --primary: #6d28d9;
+  --primary-hover: #5b21b6;
+  --primary-fg: #ffffff;
+  --primary-soft: rgba(109, 40, 217, 0.11);
+  --primary-border: rgba(109, 40, 217, 0.28);
+}
+
+[data-accent='amber'] {
+  --primary: #d97706;
+  --primary-hover: #b45309;
+  --primary-fg: #ffffff;
+  --primary-soft: rgba(217, 119, 6, 0.12);
+  --primary-border: rgba(217, 119, 6, 0.30);
+}
+
+[data-accent='rose'] {
+  --primary: #be185d;
+  --primary-hover: #9d174d;
+  --primary-fg: #ffffff;
+  --primary-soft: rgba(190, 24, 93, 0.10);
+  --primary-border: rgba(190, 24, 93, 0.28);
+}
+
+[data-accent='gold'] {
+  --primary: #b8860b;
+  --primary-hover: #9a6e06;
+  --primary-fg: #ffffff;
+  --primary-soft: rgba(184, 134, 11, 0.12);
+  --primary-border: rgba(184, 134, 11, 0.34);
+}
+
+[data-accent='indigo'] {
+  --primary: #4f46e5;
+  --primary-hover: #4338ca;
+  --primary-fg: #ffffff;
+  --primary-soft: rgba(79, 70, 229, 0.11);
+  --primary-border: rgba(79, 70, 229, 0.30);
+}
+
+[data-accent='orange'] {
+  --primary: #ea580c;
+  --primary-hover: #c2410c;
+  --primary-fg: #ffffff;
+  --primary-soft: rgba(234, 88, 12, 0.11);
+  --primary-border: rgba(234, 88, 12, 0.30);
+}
+
+[data-accent='plum'] {
+  --primary: #7e22ce;
+  --primary-hover: #6b21a8;
+  --primary-fg: #ffffff;
+  --primary-soft: rgba(126, 34, 206, 0.10);
+  --primary-border: rgba(126, 34, 206, 0.28);
+}
+
+/* ==========================================================================
+   SURFACE 1: STOREFRONT B2C (Bright Retail Default + Optional Dark Luxe)
+   ========================================================================== */
+
+[data-shell='storefront'],
+[data-shell='storefront'][data-theme='light'] {
+  color-scheme: light;
+  --bg-canvas: #f8fafc;
+  --bg-deep: #f8fafc;
+  --bg-surface: #ffffff;
+  --bg-muted: #f1f5f9;
+  --bg-elevated: #f8fafc;
+  --bg-input: #ffffff;
+
+  --text-main: #0f172a;
+  --text-secondary: #334155;
+  --text-muted: #64748b;
+  --text-dim: #64748b;
+
+  --border-subtle: #e2e8f0;
+  --border-highlight: #cbd5e1;
+  --border-strong: #94a3b8;
+
+  --product-stage-bg: #ffffff;
+  --deal-accent: #ea580c;
+  --deal-soft: rgba(234, 88, 12, 0.10);
+}
+
+[data-shell='storefront'][data-theme='dark'] {
+  color-scheme: dark;
+  --bg-canvas: #0b1120;
+  --bg-deep: #0b1120;
+  --bg-surface: #111827;
+  --bg-muted: #1e293b;
+  --bg-elevated: #1f2937;
+  --bg-input: #0f172a;
+
+  --text-main: #f8fafc;
+  --text-secondary: #cbd5e1;
+  --text-muted: #94a3b8;
+  --text-dim: #94a3b8;
+
+  --border-subtle: #1f2937;
+  --border-highlight: #334155;
+  --border-strong: #475569;
+
+  --product-stage-bg: #ffffff; /* Giữ nền trắng cho khung ảnh sản phẩm thương mại */
+  --deal-accent: #f97316;
+  --deal-soft: rgba(249, 115, 22, 0.16);
+
+  --success: #10b981;
+  --warning: #f59e0b;
+  --error: #f87171;
+  --info: #38bdf8;
+
+  --shadow-sm: 0 2px 6px rgba(0, 0, 0, 0.35);
+  --shadow-md: 0 10px 24px -6px rgba(0, 0, 0, 0.45);
+  --shadow-lg: 0 20px 38px -10px rgba(0, 0, 0, 0.55);
+}
+
+/* ==========================================================================
+   SURFACE 2: ADMIN BACKOFFICE ERP B2B
+   1. Enterprise Slate (Default): Graphite Sidebar + Crisp Light Workspace
+   2. Pure Light: Unified Minimal Light Sidebar + Light Workspace
+   3. Carbon Dark: High-Discipline Matte Dark Ops
+   ========================================================================== */
+
+[data-shell='admin'],
+[data-shell='admin'][data-theme='slate'] {
+  color-scheme: light;
+  --bg-canvas: #f1f5f9;
+  --bg-deep: #f1f5f9;
+  --bg-surface: #ffffff;
+  --bg-muted: #f8fafc;
+  --bg-elevated: #f1f5f9;
+  --bg-input: #ffffff;
+
+  --text-main: #0f172a;
+  --text-secondary: #334155;
+  --text-muted: #64748b;
+  --text-dim: #64748b;
+
+  --border-subtle: #e2e8f0;
+  --border-highlight: #cbd5e1;
+  --border-strong: #94a3b8;
+
+  /* Contrasting Graphite Navigation Rail */
+  --sidebar-bg: #0f172a;
+  --sidebar-surface: #1e293b;
+  --sidebar-hover: rgba(255, 255, 255, 0.06);
+  --sidebar-active-bg: rgba(255, 255, 255, 0.11);
+  --sidebar-text: #cbd5e1;
+  --sidebar-muted: #94a3b8;
+  --sidebar-text-active: #ffffff;
+  --sidebar-border: #1e293b;
+}
+
+[data-shell='admin'][data-theme='light'] {
+  color-scheme: light;
+  --bg-canvas: #f8fafc;
+  --bg-deep: #f8fafc;
+  --bg-surface: #ffffff;
+  --bg-muted: #f1f5f9;
+  --bg-elevated: #f1f5f9;
+  --bg-input: #ffffff;
+
+  --text-main: #0f172a;
+  --text-secondary: #334155;
+  --text-muted: #64748b;
+  --text-dim: #64748b;
+
+  --border-subtle: #e2e8f0;
+  --border-highlight: #cbd5e1;
+  --border-strong: #94a3b8;
+
+  --sidebar-bg: #ffffff;
+  --sidebar-surface: #f8fafc;
+  --sidebar-hover: #f1f5f9;
+  --sidebar-active-bg: var(--primary-soft);
+  --sidebar-text: #334155;
+  --sidebar-muted: #64748b;
+  --sidebar-text-active: var(--primary);
+  --sidebar-border: #e2e8f0;
+}
+
+[data-shell='admin'][data-theme='carbon'] {
+  color-scheme: dark;
+  --bg-canvas: #0b0f17;
+  --bg-deep: #0b0f17;
+  --bg-surface: #111827;
+  --bg-muted: #161f30;
+  --bg-elevated: #1f2937;
+  --bg-input: #0d1320;
+
+  --text-main: #f1f5f9;
+  --text-secondary: #cbd5e1;
+  --text-muted: #94a3b8;
+  --text-dim: #94a3b8;
+
+  --border-subtle: #1f2937;
+  --border-highlight: #334155;
+  --border-strong: #475569;
+
+  --sidebar-bg: #080b12;
+  --sidebar-surface: #111827;
+  --sidebar-hover: rgba(255, 255, 255, 0.05);
+  --sidebar-active-bg: var(--primary-soft);
+  --sidebar-text: #cbd5e1;
+  --sidebar-muted: #94a3b8;
+  --sidebar-text-active: #ffffff;
+  --sidebar-border: #1f2937;
+
+  --success: #10b981;
+  --success-soft: rgba(16, 185, 129, 0.16);
+  --warning: #f59e0b;
+  --warning-soft: rgba(245, 158, 11, 0.16);
+  --error: #f87171;
+  --error-soft: rgba(248, 113, 113, 0.16);
+  --info: #38bdf8;
+  --info-soft: rgba(56, 189, 248, 0.16);
+
+  --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.3);
+  --shadow-sm: 0 2px 6px rgba(0, 0, 0, 0.36);
+  --shadow-md: 0 10px 22px -6px rgba(0, 0, 0, 0.48);
+  --shadow-lg: 0 20px 36px -10px rgba(0, 0, 0, 0.6);
+}
+
+/* Tune primary contrast on Carbon / Dark themes for Cobalt & Violet */
+[data-theme='carbon'][data-accent='cobalt'],
+[data-theme='dark'][data-accent='cobalt'] {
+  --primary: #3b82f6;
+  --primary-hover: #2563eb;
+  --primary-soft: rgba(59, 130, 246, 0.16);
+  --primary-border: rgba(59, 130, 246, 0.36);
+}
+
+[data-theme='carbon'][data-accent='violet'],
+[data-theme='dark'][data-accent='violet'] {
+  --primary: #8b5cf6;
+  --primary-hover: #7c3aed;
+  --primary-soft: rgba(139, 92, 246, 0.16);
+  --primary-border: rgba(139, 92, 246, 0.36);
+}
+
+/* ==========================================================================
+   DENSITY MODES (Comfortable vs High-Density Compact ERP)
+   ========================================================================== */
+
+[data-density='comfortable'] {
+  --card-pad: 1.35rem;
+  --row-py: 0.78rem;
+  --row-px: 1rem;
+  --control-h: 2.45rem;
+  --control-px: 0.85rem;
+  --table-font: 0.875rem;
+}
+
+[data-density='compact'] {
+  --card-pad: 0.95rem;
+  --row-py: 0.46rem;
+  --row-px: 0.75rem;
+  --control-h: 2.1rem;
+  --control-px: 0.68rem;
+  --table-font: 0.8125rem;
+}

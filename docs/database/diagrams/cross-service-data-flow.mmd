@@ -1,0 +1,22 @@
+flowchart LR
+    ORD["OrderService (:5103)"]
+    INV["InventoryService (:5165)"]
+    PUR["PurchaseService (:5104)"]
+    CRM["CrmService (:5105)"]
+    ACC["AccountingService (:5108)"]
+    PLT["PlatformService (:5107)"]
+    CAT["ProductService (:5102)"]
+    IAM["IdentityService (:5101)"]
+    RMQ["RabbitMQ (Optional HTTP)"]
+    MEILI["Meilisearch (Optional)"]
+
+    ORD -- "Sync HTTP Saga: /reserve, /release, /issue, /restock, /avg-cost" --> INV
+    INV -- "Sync HTTP: POST /api/purchaseorders/record-receipt" --> PUR
+    ORD -- "OutboxRelay HTTP Bridge: OrderPaid / OrderReturned" --> CRM
+    ORD -- "OutboxRelay HTTP Bridge: OrderPaid / OrderReturned" --> ACC
+    ORD -- "OutboxRelay HTTP Bridge: /api/notifications/events" --> PLT
+    ORD -. "Optional Publish" .-> RMQ
+    IAM -. "IdentityOutboxWorker: UserSessionRevoked / RolePermissionsChanged" .-> RMQ
+    CAT -. "API Snapshot Sync: /catalog-snapshot" .-> INV
+    CAT -. "Optional Batch Sync" .-> MEILI
+    IAM -. "JWT Claims (org_id, perm, wh_scope, sid)" .-> ORD & INV & PUR & CRM & ACC & PLT & CAT

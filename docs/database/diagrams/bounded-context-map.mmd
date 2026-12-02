@@ -1,0 +1,23 @@
+flowchart TB
+    subgraph CORE["Core Commercial Contexts"]
+        BC_CAT["Catalog & Pricing Context<br/>(ProductService / Shop_CatalogDb)"]
+        BC_INV["Warehouse & Inventory Context<br/>(InventoryService / Shop_InventoryDb)"]
+        BC_ORD["Order-to-Cash Context<br/>(OrderService / Shop_OrderDb)"]
+        BC_PUR["Procure-to-Pay Context<br/>(PurchaseService / Shop_PurchaseDb)"]
+        BC_CRM["Customer & Loyalty Context<br/>(CrmService / Shop_CrmDb)"]
+        BC_ACC["General Ledger TT200 Context<br/>(AccountingService / Shop_AccountingDb)"]
+    end
+    subgraph SUPPORT["Supporting & Platform Contexts"]
+        BC_IAM["Identity & Tenant Governance Context<br/>(IdentityService / Shop_IdentityDb)"]
+        BC_CFG["Configuration & Feature Flag Context<br/>(SettingsService / Shop_SettingsDb)"]
+        BC_PLT["SaaS Platform & Workflow Context<br/>(PlatformService / Shop_PlatformDb)"]
+        BC_QA["Enterprise QA Governance Context<br/>(ERP.QA / Shop_QaDb)"]
+    end
+
+    BC_IAM -->|"Upstream Auth/Tenant (OHS/JWT)"| CORE
+    BC_IAM -->|"Upstream Auth/Tenant"| BC_CFG & BC_PLT
+    BC_CAT -->|"Conformist / Snapshot Replica"| BC_INV
+    BC_ORD -->|"Sync Saga Orchestration"| BC_INV
+    BC_INV -->|"Sync PO Receipt Sync"| BC_PUR
+    BC_ORD -->|"Event Bridge (OrderPaid/Returned)"| BC_CRM & BC_ACC & BC_PLT
+    BC_QA -. "Read-Only Audit & Probes" .-> CORE & BC_IAM

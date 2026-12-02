@@ -1,0 +1,89 @@
+using ERP.BuildingBlocks.Security;
+using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging;
+
+namespace ERP.BuildingBlocks.Middleware
+{
+    /// <summary>
+    /// Middleware tạo/kế thừa X-Correlation-Id cho mọi HTTP request để truy vết tập trung xuyên Microservices.
+    /// </summary>
+    public class CorrelationIdMiddleware
+    {
+        public const string HeaderName = "X-Correlation-Id";
+        private readonly RequestDelegate _next;
+        private readonly ILogger<CorrelationIdMiddleware> _logger;
+
+        public CorrelationIdMiddleware(RequestDelegate next, ILogger<CorrelationIdMiddleware> logger)
+        {
+            _next = next;
+            _logger = logger;
+        }
+
+        public async Task InvokeAsync(HttpContext context)
+        {
+            var correlationId = context.Request.Headers.TryGetValue(HeaderName, out var existing) && !string.IsNullOrWhiteSpace(existing)
+                ? existing.ToString().Trim()
+                : Guid.NewGuid().ToString("N");
+
+            context.Items[HeaderName] = correlationId;
+            context.TraceIdentifier = correlationId;
+            context.Response.OnStarting(() =>
+            {
+                context.Response.Headers[HeaderName] = correlationId;
+                return Task.CompletedTask;
+            });
+
+            using (_logger.BeginScope(new Dictionary<string, object> { ["CorrelationId"] = correlationId }))
+            {
+                await _next(context);
+            }
+        }
+    }
+
+    /// <summary>
+    /// DelegatingHandler tự động chuyển tiếp X-Correlation-Id khi service này gọi HTTP sang service khác (Saga).
+    /// </summary>
+    public class CorrelationIdDelegatingHandler : DelegatingHandler
+    {
+        private readonly IHttpContextAccessor _httpContextAccessor;
+        private readonly IConfiguration _configuration;
+
+        public CorrelationIdDelegatingHandler(IHttpContextAccessor httpContextAccessor, IConfiguration configuration)
+        {
+            _httpContextAccessor = httpContextAccessor;
+            _configuration = configuration;
+        }
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            var http = _httpContextAccessor.HttpContext;
+            var cid = http?.Items[CorrelationIdMiddleware.HeaderName]?.ToString() ?? Guid.NewGuid().ToString("N");
+            if (!request.Headers.Contains(CorrelationIdMiddleware.HeaderName))
+                request.Headers.TryAddWithoutValidation(CorrelationIdMiddleware.HeaderName, cid);
+
+            var hasForwardedAuth = false;
+            if (http != null)
+            {
+                if (http.Request.Headers.TryGetValue("Authorization", out var auth) && !string.IsNullOrWhiteSpace(auth))
+                {
+                    if (!request.Headers.Contains("Authorization"))
+                        request.Headers.TryAddWithoutValidation("Authorization", auth.ToString());
+                    hasForwardedAuth = true;
+                }
+
+                if (http.Request.Headers.TryGetValue("X-Organization-Id", out var org) && !request.Headers.Contains("X-Organization-Id"))
+                    request.Headers.TryAddWithoutValidation("X-Organization-Id", org.ToString());
+            }
+
+            // Khi chạy từ Background Worker (không có HttpContext) hoặc nội bộ không có user token -> tự cấp System Service JWT ngắn hạn
+            if (!hasForwardedAuth && !request.Headers.Contains("Authorization"))
+            {
+                var sysJwt = InternalServiceTokenHelper.GenerateSystemToken(_configuration);
+                request.Headers.TryAddWithoutValidation("Authorization", $"Bearer {sysJwt}");
+            }
+
+            return base.SendAsync(request, cancellationToken);
+        }
+    }
+}

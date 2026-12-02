@@ -1,0 +1,42 @@
+{
+  "schemaVersion": "1.0.0",
+  "generatedAtUtc": "2026-11-28T17:03:22Z",
+  "service": {
+    "serviceId": "SVC-GATEWAY",
+    "slug": "api-gateway",
+    "name": "ApiGateway",
+    "projectPath": "API/API_GATEWAY/ApiGateway/ApiGateway.csproj",
+    "technology": ".NET 8 / Custom Reverse Proxy + Round-Robin LB + SlidingWindowRateLimiter",
+    "port": 5100,
+    "databaseName": null,
+    "dbId": null,
+    "dbContext": "Not Applicable (Stateless Gateway)",
+    "dbContextPath": null,
+    "boundedContext": "Edge Routing, Rate Limiting, Security Headers & Internal Event Route Isolation",
+    "responsibility": "Cổng vào duy nhất (port 5100) điều tuyến tới 9 cụm Microservices theo URL prefix, cân bằng tải Round-Robin kèm Passive Health Circuit (20s), giới hạn tốc độ theo IP (180 req/phút chung, 20 req/phút login), chèn OWASP headers, giới hạn body 15MB và chặn tuyệt đối truy cập bên ngoài vào /api/events & */events/* (HTTP 403).",
+    "ownership": "No Database (Stateless)",
+    "dataClassification": "Not Applicable",
+    "criticality": "Tier-0 (Critical Edge)",
+    "workers": [],
+    "cache": "In-memory ConcurrentDictionary (roundRobinCounters, unhealthyNodes)",
+    "messaging": "None",
+    "sqlPrimaryFiles": [],
+    "sourceStatus": "Active",
+    "verificationStatus": "VERIFIED_SOURCE",
+    "csFileCount": 1,
+    "modelCount": 0,
+    "endpointCount": 0,
+    "spCalledCount": 0,
+    "spCalledList": [],
+    "httpClients": [
+      "Proxy"
+    ],
+    "sessionContextCalls": 0
+  },
+  "database": null,
+  "tables": [],
+  "constraints": [],
+  "indexes": [],
+  "relationships": [],
+  "verificationStatus": "VERIFIED_SOURCE"
+}

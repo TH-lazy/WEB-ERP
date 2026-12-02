@@ -1,0 +1,1173 @@
+{
+  "projectName": "ERP ELITE",
+  "documentVersion": "1.0.0",
+  "generatedAtUtc": "2026-11-28T17:03:22Z",
+  "sourceCommitHash": "NOT_APPLICABLE (Workspace is not a Git repository; verified via deploy.manifest.json & .deploy-state.json lastSqlDeployUtc=2026-11-28T15:30:11Z)",
+  "scope": "Full workspace (API/ERP_ELITE.sln, QA/src/ERP.QA.sln, SQL/, QA/sql/, WEB/, scripts/scraper/) + Live Read-Only SQL Server ADMIN (9 Online ERP DBs)",
+  "wordSpecificationPath": "docs/database/reports/DATABASE_ARCHITECTURE_AND_DESIGN_SPECIFICATION.docx",
+  "fileCount": 219,
+  "coverage": {
+    "servicesDiscovered": 11,
+    "servicesDocumented": 11,
+    "serviceCoveragePercent": 100.0,
+    "databasesDiscovered": 10,
+    "databasesDocumented": 10,
+    "databaseCoveragePercent": 100.0,
+    "tablesDiscovered": 138,
+    "tablesDocumented": 138,
+    "tableCoveragePercent": 100.0,
+    "columnsDiscovered": 1567,
+    "columnsDocumented": 1567,
+    "columnCoveragePercent": 100.0
+  },
+  "totals": {
+    "microservicesCount": 11,
+    "servicesWithDatabase": 10,
+    "statelessServices": 1,
+    "nonServiceComponentsCount": 4,
+    "nonRelationalStoresCount": 5,
+    "databasesTotal": 10,
+    "databasesRuntimeVerified": 9,
+    "databasesMigrationVerified": 1,
+    "schemasTotal": 36,
+    "schemasRuntime": 28,
+    "tablesTotal": 138,
+    "tablesRuntime": 123,
+    "tablesDomainOnly": 136,
+    "columnsTotal": 1567,
+    "columnsRuntime": 1407,
+    "primaryKeysTotal": 138,
+    "foreignKeysTotal": 135,
+    "uniqueConstraintsTotal": 47,
+    "checkConstraintsTotal": 35,
+    "defaultConstraintsTotal": 492,
+    "constraintsTotal": 847,
+    "indexesTotal": 283,
+    "storedProceduresTotal": 200,
+    "viewsTotal": 5,
+    "functionsTotal": 4,
+    "triggersTotal": 2,
+    "tvpsTotal": 13,
+    "rlsPoliciesTotal": 1,
+    "relationshipsPhysical": 135,
+    "relationshipsLogical": 19,
+    "relationshipsTotal": 154,
+    "businessRulesTotal": 29,
+    "eventsTotal": 5,
+    "testCasesTotal": 25,
+    "risksTotal": 14,
+    "risksBySeverity": {
+      "Critical": 4,
+      "High": 5,
+      "Medium": 4,
+      "Low": 1
+    },
+    "technicalDebtTotal": 8,
+    "schemaDriftsTotal": 7,
+    "findingsTotal": 14
+  },
+  "verificationStatus": {
+    "runtimeVerifiedDatabases": 9,
+    "migrationVerifiedDatabases": 1,
+    "sourceVerifiedServices": 11,
+    "overallArchitectureScore": 3.01
+  },
+  "knownLimitations": [
+    "Workspace is not a Git repository (sourceCommitHash = NOT_APPLICABLE).",
+    "Shop_QaDb is verified from SQL DDL migrations & procedures (VERIFIED_MIGRATION); local QA defaults to JsonFile.",
+    "Performance analysis is Static Analysis + Runtime Catalog Sizes (no production execution plans/wait stats).",
+    "Destructive/write database test cases were not executed against live databases per Safety Gate."
+  ],
+  "files": [
+    {
+      "path": "docs/database/architecture/DATA_DESIGN_STANDARDS.md",
+      "sizeBytes": 3498,
+      "sha256": "badefda5b5d67c6f3f6fb2e6f380f932c053f4e05af66a0c998ae2dfa0ba9d81"
+    },
+    {
+      "path": "docs/database/architecture/DATA_GOVERNANCE.md",
+      "sizeBytes": 4626,
+      "sha256": "d566fa06db20907dc56f2002f44ac1b1e8584ca3658ecd6b0ad6ef6a2e3df0b6"
+    },
+    {
+      "path": "docs/database/architecture/DATA_OWNERSHIP.md",
+      "sizeBytes": 33062,
+      "sha256": "32d2dfb81d828a5fc6a127e733ad4d376ac434d7dfea6c9e82ef06db07bcb8fc"
+    },
+    {
+      "path": "docs/database/architecture/DATABASE_ARCHITECTURE.md",
+      "sizeBytes": 15893,
+      "sha256": "85e588c667e43688d4f184cece1ec7f75b067032aead2edc8bbb218c3724d27c"
+    },
+    {
+      "path": "docs/database/architecture/DATABASE_INVENTORY.md",
+      "sizeBytes": 16925,
+      "sha256": "e883955c7be8df4cf351b58391c4f2cc9ab21ce7132fe2b9fc9b088ab293a5ec"
+    },
+    {
+      "path": "docs/database/architecture/MULTI_TENANCY.md",
+      "sizeBytes": 4770,
+      "sha256": "65d47933f3589d3fd22aff3a4ef4ae877ea6b052b8118e6c56de887628ff6fa9"
+    },
+    {
+      "path": "docs/database/architecture/SERVICE_INVENTORY.md",
+      "sizeBytes": 11200,
+      "sha256": "dbfc27f2e6fcd40b8d6a06aa2847f1940d725520b0077708c90b9b2ae7b353fb"
+    },
+    {
+      "path": "docs/database/assessment/ARCHITECTURE_SCORECARD.md",
+      "sizeBytes": 6493,
+      "sha256": "9a87bb5c140a4c4e5aab71559dccc365a692ac1a0c0c25820a7ec0b4f01c2d3a"
+    },
+    {
+      "path": "docs/database/assessment/COVERAGE_REPORT.md",
+      "sizeBytes": 1586,
+      "sha256": "24076a2a28cda7f4fbfde0c34596c3278d22b3a741ac0ce3ebf49d04359ae772"
+    },
+    {
+      "path": "docs/database/assessment/CURRENT_STATE.md",
+      "sizeBytes": 1758,
+      "sha256": "ef65d6219a12da27abb6b5d7a4d065b1dca38f631254c705aecb502be2306f9c"
+    },
+    {
+      "path": "docs/database/assessment/GAP_ANALYSIS.md",
+      "sizeBytes": 10928,
+      "sha256": "b97d1391fb2259e1a5f071bd2900b7611b229c7c5bd6d15e77259effdaf496e3"
+    },
+    {
+      "path": "docs/database/assessment/IMPROVEMENT_ROADMAP.md",
+      "sizeBytes": 5476,
+      "sha256": "18df2ca07de1851b687fdf5247ae9b96e26c5055447d65280a96ee0782a67829"
+    },
+    {
+      "path": "docs/database/assessment/RISK_REGISTER.md",
+      "sizeBytes": 9757,
+      "sha256": "d969d3d214cda8bc616087a2ab8ccf26911083ba2e7c12b636d720e6cfc77235"
+    },
+    {
+      "path": "docs/database/assessment/SCHEMA_DRIFT.md",
+      "sizeBytes": 5156,
+      "sha256": "a2bb256c14066e3493100d5efc3b881cb504175a95974eee8b98297676ee6680"
+    },
+    {
+      "path": "docs/database/assessment/TECHNICAL_DEBT.md",
+      "sizeBytes": 2757,
+      "sha256": "f66294098d1a36f68b4d5501cb2d4ed5fbe022f926c68fb4afcb53a9d8881f02"
+    },
+    {
+      "path": "docs/database/CHANGELOG.md",
+      "sizeBytes": 1164,
+      "sha256": "0a15abe8330db1c0fc8cea7bbdfbd947bc6b1caffc5b679de341959651bb59f4"
+    },
+    {
+      "path": "docs/database/diagrams/accounting-service-erd.mmd",
+      "sizeBytes": 896,
+      "sha256": "2c836a94bf8517514f11752cc69e39d2ddad0e43db8b6bea6357c4190d37cccf"
+    },
+    {
+      "path": "docs/database/diagrams/bounded-context-map.mmd",
+      "sizeBytes": 1397,
+      "sha256": "e758e11d8fdaa09de7bc211422b0b26e6ea0e756063be6785e9d1e19a06df00d"
+    },
+    {
+      "path": "docs/database/diagrams/crm-service-erd.mmd",
+      "sizeBytes": 1979,
+      "sha256": "fab86af3ab68f1210fc7b18b8f1a8618ed041c5551f2b6786a3497c66bd7cbf0"
+    },
+    {
+      "path": "docs/database/diagrams/cross-service-data-flow.mmd",
+      "sizeBytes": 1079,
+      "sha256": "6bef727c8d437993545ef2e65fb41362edb90830884cd86619f1a88fbfa043f9"
+    },
+    {
+      "path": "docs/database/diagrams/data-ownership.mmd",
+      "sizeBytes": 1711,
+      "sha256": "41eaaea2d6df5caf9d3376499f48ae640d24869af0ae9036bd0cec986dae4be2"
+    },
+    {
+      "path": "docs/database/diagrams/identity-service-erd.mmd",
+      "sizeBytes": 7957,
+      "sha256": "d57137c390c3ed14df7cb1a0e0b5bcef941fca47ef0432445dd095934cdf78c9"
+    },
+    {
+      "path": "docs/database/diagrams/inventory-service-erd.mmd",
+      "sizeBytes": 9366,
+      "sha256": "a21e80369586966f8c0e18a230e9380318fd8af2c11ff8b6beae05443cc68468"
+    },
+    {
+      "path": "docs/database/diagrams/order-service-erd.mmd",
+      "sizeBytes": 4007,
+      "sha256": "6e58c71ce7d0d61d0b5692db708db5494a07720a9cdfd9cbe7908b3eb9e9d781"
+    },
+    {
+      "path": "docs/database/diagrams/platform-service-erd.mmd",
+      "sizeBytes": 1818,
+      "sha256": "5837cdf9db36c4f3fb738f61c0f3432a39125cfbb4d22d680efb84ee4c9e54cc"
+    },
+    {
+      "path": "docs/database/diagrams/product-service-erd.mmd",
+      "sizeBytes": 5206,
+      "sha256": "4a64a0ad58f079cbdebb73c61539bdab4cd6c97f524140a55978de704959a933"
+    },
+    {
+      "path": "docs/database/diagrams/purchase-service-erd.mmd",
+      "sizeBytes": 1718,
+      "sha256": "633ac6fbdb00a42189d5216faec722467f381d3391b3e457e9539d2a61dfa21e"
+    },
+    {
+      "path": "docs/database/diagrams/qa-platform-erd.mmd",
+      "sizeBytes": 3370,
+      "sha256": "52507ccb7569e463c0d290d8d669e438f69e11d7b8d419d6b51ace8b2a3dfebe"
+    },
+    {
+      "path": "docs/database/diagrams/sequence-o2c-saga.mmd",
+      "sizeBytes": 1745,
+      "sha256": "64933961f101785f03207380246eddf02b0f7935a1635bec6370a662b7152abb"
+    },
+    {
+      "path": "docs/database/diagrams/sequence-p2p-receipt.mmd",
+      "sizeBytes": 950,
+      "sha256": "5a087a07a4a97990bc164dc0712483382f748e3a6b5657f0fc01a2f031ca63dd"
+    },
+    {
+      "path": "docs/database/diagrams/service-to-database.mmd",
+      "sizeBytes": 883,
+      "sha256": "1ebbcbf54f08ae5b43f24cc248c50d652fbb82bc3c9faf0dee81d87acd44c884"
+    },
+    {
+      "path": "docs/database/diagrams/settings-service-erd.mmd",
+      "sizeBytes": 2286,
+      "sha256": "a3e5b9de94a1c046aa648624306eb07e5c01425f7c663d5d651f19b6f4b983f4"
+    },
+    {
+      "path": "docs/database/diagrams/storage-topology.mmd",
+      "sizeBytes": 1001,
+      "sha256": "edb4c228bfc2863d38a77bf16758a80453b23ae91984349e3de6e6b3f2d4cd0b"
+    },
+    {
+      "path": "docs/database/diagrams/system-database.mmd",
+      "sizeBytes": 2648,
+      "sha256": "7a0e0223622d6cba1c99ad1629837b2be0e916ee7510d657821dcdbfbe8de9ae"
+    },
+    {
+      "path": "docs/database/evidence/SOURCE_REFERENCES.md",
+      "sizeBytes": 3883,
+      "sha256": "f1e7ac5b2af30eb50f29272f9a912e5174daba97dd521a43ca46206938d5466a"
+    },
+    {
+      "path": "docs/database/evidence/UNRESOLVED_ITEMS.md",
+      "sizeBytes": 1818,
+      "sha256": "ea43545aac6e5eada0901f263bb2d5f8d930fa48da6cb00c5ea6e1fd5ba1ad27"
+    },
+    {
+      "path": "docs/database/evidence/VERIFICATION_LOG.md",
+      "sizeBytes": 1472,
+      "sha256": "e8cf189834d3b1fadb3d65dc6205c0403511113873b7963d78f417f49cb163bc"
+    },
+    {
+      "path": "docs/database/exports/business-rule-catalog.csv",
+      "sizeBytes": 18803,
+      "sha256": "c4457b4076bb85d2156021dea8dbd05d2cf40122ca1046bc415b76afe59d3bf4"
+    },
+    {
+      "path": "docs/database/exports/column-inventory.csv",
+      "sizeBytes": 581468,
+      "sha256": "53f6c0e9cac8efe0a2754d8a4576e8fe6aa76c30805ec749dceb390435ab7631"
+    },
+    {
+      "path": "docs/database/exports/constraint-inventory.csv",
+      "sizeBytes": 199236,
+      "sha256": "e8aa0f2f57ac3fb6c925f2995c313c7d13a3889ab7ca5d80ab720f878e345e5f"
+    },
+    {
+      "path": "docs/database/exports/database-inventory.csv",
+      "sizeBytes": 6268,
+      "sha256": "85119f67db2e7d50ed9ce3d98d589522de1b04a74fe2ea2950e1cdc5f0a6a065"
+    },
+    {
+      "path": "docs/database/exports/index-inventory.csv",
+      "sizeBytes": 73159,
+      "sha256": "921d23373b9249377190ef3aead96ad4accb7e0623182a9e3f10f32e488d7d24"
+    },
+    {
+      "path": "docs/database/exports/relationship-inventory.csv",
+      "sizeBytes": 41449,
+      "sha256": "f890a58e4586d76e895f8caced26fa2189b991ce88bf23c80dad4f7db663e66d"
+    },
+    {
+      "path": "docs/database/exports/table-inventory.csv",
+      "sizeBytes": 39538,
+      "sha256": "0fb2b011a5d60367f9589babf0a4062fd88664680b9741750666bef326fc3d0b"
+    },
+    {
+      "path": "docs/database/integration/CROSS_SERVICE_REFERENCES.md",
+      "sizeBytes": 9509,
+      "sha256": "3e6e7aeb921f767b07656cc9d3c4979c085acc217a1a0168f0eb0e9d189e3eb8"
+    },
+    {
+      "path": "docs/database/integration/DATA_CONSISTENCY.md",
+      "sizeBytes": 2365,
+      "sha256": "9f37b4bb1e8742c09d8e8c0365ab5a041b75d7f65e21eaf2e5c5dda62a38b39d"
+    },
+    {
+      "path": "docs/database/integration/DATA_LINEAGE.md",
+      "sizeBytes": 1683,
+      "sha256": "1f7cba2b9399fb417fc7d795c024fc950a2466a011db73e3fc81fb1bb28bcdde"
+    },
+    {
+      "path": "docs/database/integration/DATA_SYNCHRONIZATION.md",
+      "sizeBytes": 1788,
+      "sha256": "5295fd9e7aea243d585423f0293d38847f2469b9ec71d0efde7744fb3202b67a"
+    },
+    {
+      "path": "docs/database/integration/DISTRIBUTED_TRANSACTIONS.md",
+      "sizeBytes": 4914,
+      "sha256": "8485e61a0160b27cd1f666c1807903e0ad121dcf30b8812878a66428d46f76b1"
+    },
+    {
+      "path": "docs/database/integration/EVENT_CATALOG.md",
+      "sizeBytes": 5503,
+      "sha256": "297c61dc3d981920765848dcfbbe040869c61e791b6f88dd796a90b761d2f912"
+    },
+    {
+      "path": "docs/database/operations/AUDIT.md",
+      "sizeBytes": 16998,
+      "sha256": "8742b2ec820bcdbbef96ef5458744cb99d1b38227054a803b0cd9aff5adab05b"
+    },
+    {
+      "path": "docs/database/operations/BACKUP_RESTORE.md",
+      "sizeBytes": 1340,
+      "sha256": "de7f3615b65e214f9d59fe4632e53309e1509998fc42d5612dfd2d620f1ddb97"
+    },
+    {
+      "path": "docs/database/operations/DATA_RETENTION.md",
+      "sizeBytes": 1510,
+      "sha256": "d905190f4119cb673c4aa0b58e47e5024fa627f06cd9f258d4f48238e3fffd1e"
+    },
+    {
+      "path": "docs/database/operations/DISASTER_RECOVERY.md",
+      "sizeBytes": 1403,
+      "sha256": "ccbfc8f8c2b184393b31fe706bc676a58ce92e7dd7b3df507bfce377d8be8ee4"
+    },
+    {
+      "path": "docs/database/operations/MONITORING.md",
+      "sizeBytes": 1686,
+      "sha256": "28a968a6c0d8b8a31aa6d72588741a2ee440ae79857ee80e97372584d490957e"
+    },
+    {
+      "path": "docs/database/operations/PERFORMANCE.md",
+      "sizeBytes": 2551,
+      "sha256": "11abc12adc44984a23bb5a41b3fb0fb7820c8a316a6b2c9d105caa030f342969"
+    },
+    {
+      "path": "docs/database/operations/SECURITY.md",
+      "sizeBytes": 16365,
+      "sha256": "dd01d09526dd9a39806f95f7c9183279b8aa220dbc7d7ea2a1c7865ac65bc0b0"
+    },
+    {
+      "path": "docs/database/README.md",
+      "sizeBytes": 6185,
+      "sha256": "4a4292cce7bb0e98b7a8987ad09f5a773e57539e2b9ba73c5639ddf7f3a9d97e"
+    },
+    {
+      "path": "docs/database/reports/DATABASE_ARCHITECTURE_AND_DESIGN_SPECIFICATION.docx",
+      "sizeBytes": 4178796,
+      "sha256": "1e9ca8c349aa20d9e8060577dc8787154c48400e921b759774946da1fc67fda0"
+    },
+    {
+      "path": "docs/database/schemas/accounting-service.schema.json",
+      "sizeBytes": 70762,
+      "sha256": "e6895b80fad22617596355273d4c3806a9549dc46cb126126814c2997c835c36"
+    },
+    {
+      "path": "docs/database/schemas/api-gateway.schema.json",
+      "sizeBytes": 1716,
+      "sha256": "578ab6fc6370005fef731241b32fe3fe39dff0b28df00bb040ec962a33c4df4c"
+    },
+    {
+      "path": "docs/database/schemas/crm-service.schema.json",
+      "sizeBytes": 149972,
+      "sha256": "7eec50adc46f2a58fdaf57ed24357bd28f850ba18660f4764cae1e0f3063802b"
+    },
+    {
+      "path": "docs/database/schemas/identity-service.schema.json",
+      "sizeBytes": 648164,
+      "sha256": "acaaedbcac3cfa984bf5dd2af9967704cd80f997912a80f65ef905c3ffc5dc67"
+    },
+    {
+      "path": "docs/database/schemas/inventory-service.schema.json",
+      "sizeBytes": 818769,
+      "sha256": "d6ac700451cf408175f6e74843347830040158ab9e14ff71518c22e780bb124a"
+    },
+    {
+      "path": "docs/database/schemas/order-service.schema.json",
+      "sizeBytes": 365440,
+      "sha256": "9a29c62d1d1a4690616be3f263c6f259366c33e579755eb84d19b5090aec7247"
+    },
+    {
+      "path": "docs/database/schemas/platform-service.schema.json",
+      "sizeBytes": 186967,
+      "sha256": "7a254337e42d06d6ca38d08ced3f087e873e17743d08839a3a9149ff0350d7f9"
+    },
+    {
+      "path": "docs/database/schemas/product-service.schema.json",
+      "sizeBytes": 363251,
+      "sha256": "6068c351f0072c097b3f01234572bbffe9a8759b06c51f4b19c6a52f3f5eb0a0"
+    },
+    {
+      "path": "docs/database/schemas/purchase-service.schema.json",
+      "sizeBytes": 146042,
+      "sha256": "e9a0dedf4cdb8a064279ef0c732fb8e4808f3f9882cf5e12a3230de959d16e6a"
+    },
+    {
+      "path": "docs/database/schemas/qa-platform.schema.json",
+      "sizeBytes": 331231,
+      "sha256": "d4c4dfe12f3838e1583fbec739907916ff2c5234833124585ae7e4eb97e2eee7"
+    },
+    {
+      "path": "docs/database/schemas/settings-service.schema.json",
+      "sizeBytes": 147172,
+      "sha256": "6a1adc6a5e29ce0cf405b1fb6a470f180a9f87607627990fab6de47cec74ae1d"
+    },
+    {
+      "path": "docs/database/scripts/documentation/__pycache__/generate_diagrams.cpython-312.pyc",
+      "sizeBytes": 54629,
+      "sha256": "4d3f29378ab3e571b30749acf2a00b965d641498410ad4725e4a3abd132e971d"
+    },
+    {
+      "path": "docs/database/scripts/documentation/__pycache__/generate_word_report.cpython-312.pyc",
+      "sizeBytes": 95226,
+      "sha256": "cb11d53f7e6fab359fb676ca356e68640357ba4d0fffb239ac3ef69543cdea20"
+    },
+    {
+      "path": "docs/database/scripts/documentation/generate_diagrams.py",
+      "sizeBytes": 44354,
+      "sha256": "19e590e6c80095b53286b94c5a9bd84cb8706d42d4fde7904807d7b4b7d60c6a"
+    },
+    {
+      "path": "docs/database/scripts/documentation/generate_markdown_docs.py",
+      "sizeBytes": 129724,
+      "sha256": "2a20d01c478e68b66c44097edb00706227e9b705bf8b002df66f3c3634b408c2"
+    },
+    {
+      "path": "docs/database/scripts/documentation/generate_word_report.py",
+      "sizeBytes": 74019,
+      "sha256": "b3e73f75240b2f1185aada638254080933b476741e08ec8de4a68efee7063270"
+    },
+    {
+      "path": "docs/database/scripts/metadata/build_canonical_metadata.py",
+      "sizeBytes": 173238,
+      "sha256": "387b1fb65500264cfe98c07cf6f860e3640393aa1dfa6074233e843540813e2c"
+    },
+    {
+      "path": "docs/database/scripts/metadata/extract_runtime_metadata.py",
+      "sizeBytes": 17509,
+      "sha256": "4c7d3181bc886183dda0a5b75527acca886270dc717a8ef82ccbd09c567f99dc"
+    },
+    {
+      "path": "docs/database/scripts/metadata/extract_source_metadata.py",
+      "sizeBytes": 14285,
+      "sha256": "fdd89d9f0a4c6d1924ffede2c83146935d447cd32f9e6ec27c1571cd6fccd16a"
+    },
+    {
+      "path": "docs/database/scripts/README.md",
+      "sizeBytes": 3134,
+      "sha256": "ff70890b583afc78dc1127c72fad0d6b5dcd46f7167a1c08e62641fc2a6976c0"
+    },
+    {
+      "path": "docs/database/scripts/validation/__pycache__/validate_framework.cpython-312.pyc",
+      "sizeBytes": 14983,
+      "sha256": "e1689949f631376dee8bee91d94d2e841492f7979b25f025c381b90c497c2502"
+    },
+    {
+      "path": "docs/database/scripts/validation/validate_framework.py",
+      "sizeBytes": 11220,
+      "sha256": "2ec46535bfcb3044665fd3744b9dadfd85e604831d86c4d3bf9b74f5f9864095"
+    },
+    {
+      "path": "docs/database/services/accounting-service/ASSESSMENT.md",
+      "sizeBytes": 4861,
+      "sha256": "be58954b4ebac02ba504721dda3a4153cfd9b4f798743c5da9f455995ae44cd8"
+    },
+    {
+      "path": "docs/database/services/accounting-service/BUSINESS_RULES.md",
+      "sizeBytes": 1249,
+      "sha256": "07d36077d57afc2ac944a3b13966cb986e8791d514fadff0b5be129f4ee0cba3"
+    },
+    {
+      "path": "docs/database/services/accounting-service/CONSTRAINTS.md",
+      "sizeBytes": 4521,
+      "sha256": "2c4789c17b4aad36764c4d3b731066dc9aaebe31a218160988cf86ea37fedde2"
+    },
+    {
+      "path": "docs/database/services/accounting-service/DATA_DICTIONARY.md",
+      "sizeBytes": 15553,
+      "sha256": "6e3111321d0f5bcc9d85bc288a760902d41376f38f6e3bec0b7fcf391b0249a6"
+    },
+    {
+      "path": "docs/database/services/accounting-service/DATA_LIFECYCLE.md",
+      "sizeBytes": 1338,
+      "sha256": "4ed29ca2d13cc1d09baf8938c3842ef8ed6105a5c972fb07f815fa21831fe8f4"
+    },
+    {
+      "path": "docs/database/services/accounting-service/DATA_MODEL.md",
+      "sizeBytes": 2297,
+      "sha256": "2be706e648a1570cdccb0fd86fbafa94cdb231f239cf5a4dbaec902827df4542"
+    },
+    {
+      "path": "docs/database/services/accounting-service/ERD.md",
+      "sizeBytes": 1722,
+      "sha256": "16eaa791bad0fc4662af218af24bd90789a21bc32113c1e87bbca93b6c5dea80"
+    },
+    {
+      "path": "docs/database/services/accounting-service/INDEXES.md",
+      "sizeBytes": 2305,
+      "sha256": "ef31f297384fd3ea489c379e9106b46ded2d7d76e98292542ba8b2070601e1f4"
+    },
+    {
+      "path": "docs/database/services/accounting-service/INTEGRATION.md",
+      "sizeBytes": 3173,
+      "sha256": "32ac9e69fb94390941383a9b41c8bd0c67ddde1c85dc8e412170bc7f7e62224f"
+    },
+    {
+      "path": "docs/database/services/accounting-service/MIGRATIONS.md",
+      "sizeBytes": 1286,
+      "sha256": "c3a83efe621d7f6aff470eef6b44975e0e556514fd2cedb64dd624e10978dc1c"
+    },
+    {
+      "path": "docs/database/services/accounting-service/OVERVIEW.md",
+      "sizeBytes": 3457,
+      "sha256": "4ba482855301e36db9fc4e5a78e1788e36079ce6a9e4a3200ff794e667194c15"
+    },
+    {
+      "path": "docs/database/services/accounting-service/SECURITY.md",
+      "sizeBytes": 1077,
+      "sha256": "17ab0d7b0f1061dc044bef72be9d684f06008d3b8f7a7fabbaf02dca3df45a38"
+    },
+    {
+      "path": "docs/database/services/api-gateway/ASSESSMENT.md",
+      "sizeBytes": 842,
+      "sha256": "88b82ecce78786e75d7c84e9c55d3f904aa0fc7cdbf9ce624f54446c15f1321b"
+    },
+    {
+      "path": "docs/database/services/api-gateway/BUSINESS_RULES.md",
+      "sizeBytes": 1047,
+      "sha256": "37e841220f2e3925344c6a8fe40b0b5dc4a20c33a8fcb82bcb51e6a7809c8e8e"
+    },
+    {
+      "path": "docs/database/services/api-gateway/CONSTRAINTS.md",
+      "sizeBytes": 162,
+      "sha256": "be5421130c9923e16df0454c68bc4e74d350bdd6bec1e37d9d085928fa4589ad"
+    },
+    {
+      "path": "docs/database/services/api-gateway/DATA_DICTIONARY.md",
+      "sizeBytes": 166,
+      "sha256": "c042de8c7a39eb162e3a162705310d397aa649e97d95651e17ee8e7c2f249748"
+    },
+    {
+      "path": "docs/database/services/api-gateway/DATA_LIFECYCLE.md",
+      "sizeBytes": 165,
+      "sha256": "4da7bb5b9b80eeb91774a3e96a4cfb29767c972f8afb805c80117016f9db7369"
+    },
+    {
+      "path": "docs/database/services/api-gateway/DATA_MODEL.md",
+      "sizeBytes": 196,
+      "sha256": "ac1b4ce2b11fe1bb6079eb318f6d9e591b5c71a1877aaf0e03f7d7854ce13329"
+    },
+    {
+      "path": "docs/database/services/api-gateway/ERD.md",
+      "sizeBytes": 184,
+      "sha256": "9273d1314bf0991f9ef40acb229216d7feeca9110fd4b90bc2cc87ce5d7d84d1"
+    },
+    {
+      "path": "docs/database/services/api-gateway/INDEXES.md",
+      "sizeBytes": 158,
+      "sha256": "c21dbfb80d054f24c098e1078eb0a13441e60f4a8a9388b99704348b3b05063b"
+    },
+    {
+      "path": "docs/database/services/api-gateway/INTEGRATION.md",
+      "sizeBytes": 734,
+      "sha256": "7ffa09d02211411094f11b626f5284fcb1a81f5076b06cd1abdb1c39b4a60794"
+    },
+    {
+      "path": "docs/database/services/api-gateway/MIGRATIONS.md",
+      "sizeBytes": 192,
+      "sha256": "e11d8bc456fa0010b04203ccbaca3ab1ec3c46f2ba754c4a8c91109244e62c01"
+    },
+    {
+      "path": "docs/database/services/api-gateway/OVERVIEW.md",
+      "sizeBytes": 1087,
+      "sha256": "0df1012848b3511809e47f837cd8feb72828b657ac4bfe951c9e12d710b82a61"
+    },
+    {
+      "path": "docs/database/services/api-gateway/SECURITY.md",
+      "sizeBytes": 606,
+      "sha256": "e75a5c4d6a2d89686f888c534cde290fb32ab320cc82b82df144381f67d103a5"
+    },
+    {
+      "path": "docs/database/services/crm-service/ASSESSMENT.md",
+      "sizeBytes": 5241,
+      "sha256": "76dcdf384364a04fc95ce45c225fd9d33ec138f1273c31a9da36544a277e7aa0"
+    },
+    {
+      "path": "docs/database/services/crm-service/BUSINESS_RULES.md",
+      "sizeBytes": 2200,
+      "sha256": "5eb6402854d7dd76e0e007625e446c0acddaf6c6ec424275264c66157ffec0b5"
+    },
+    {
+      "path": "docs/database/services/crm-service/CONSTRAINTS.md",
+      "sizeBytes": 8210,
+      "sha256": "2208577a49e62a3d3e5ab1d0e491a54028c76c86fbf44707e89d02a16ec88148"
+    },
+    {
+      "path": "docs/database/services/crm-service/DATA_DICTIONARY.md",
+      "sizeBytes": 34840,
+      "sha256": "da06bfa0eccac6ef24c87cb6db187812bcad807104c6dd05f8b00045e110ee39"
+    },
+    {
+      "path": "docs/database/services/crm-service/DATA_LIFECYCLE.md",
+      "sizeBytes": 2098,
+      "sha256": "6a4cb6dae16dff35085d02774bc7788372cd148e94ef9e3da7fd17013ff625fe"
+    },
+    {
+      "path": "docs/database/services/crm-service/DATA_MODEL.md",
+      "sizeBytes": 2489,
+      "sha256": "7afa1c5e388492efd21daef1db2c15b71ec35cee4bcdf43685f00396234e99ec"
+    },
+    {
+      "path": "docs/database/services/crm-service/ERD.md",
+      "sizeBytes": 3108,
+      "sha256": "e81e3bfe88fe60364f4e1eb6d05173185de384abeca7edaad85b4832d562ad06"
+    },
+    {
+      "path": "docs/database/services/crm-service/INDEXES.md",
+      "sizeBytes": 2994,
+      "sha256": "ececd0c74357a7431534c072634c12c1b1e325fb18f0e9949bc8dcc0b30bb6ca"
+    },
+    {
+      "path": "docs/database/services/crm-service/INTEGRATION.md",
+      "sizeBytes": 3015,
+      "sha256": "68b15d7301dddc3af9b2497b5402d386f8d3a30c4036fee89c9348c0a04983c9"
+    },
+    {
+      "path": "docs/database/services/crm-service/MIGRATIONS.md",
+      "sizeBytes": 1526,
+      "sha256": "b1a0e10b7e2fd191ce97d24a55b0fd4386bd89f9fbcb819d21171c49c4a2eba3"
+    },
+    {
+      "path": "docs/database/services/crm-service/OVERVIEW.md",
+      "sizeBytes": 4022,
+      "sha256": "dc121461a7fddcf430910f46bcacb479fcea6a10d2a6ea1a8665f7873af139a7"
+    },
+    {
+      "path": "docs/database/services/crm-service/SECURITY.md",
+      "sizeBytes": 2086,
+      "sha256": "e54fe1c3ca514ba6efe2dadcdf47486eb1ba03c6e865c1772a7cbf6afdc14394"
+    },
+    {
+      "path": "docs/database/services/identity-service/ASSESSMENT.md",
+      "sizeBytes": 6751,
+      "sha256": "95a1675681b72013deb4fca741874642b44ec864e7a34bb96bf0d26ea335a783"
+    },
+    {
+      "path": "docs/database/services/identity-service/BUSINESS_RULES.md",
+      "sizeBytes": 3762,
+      "sha256": "fa8a44eb3ae4d78e3fba95219bab372d76e5055eecfc1e3de833ceb7ecfe8734"
+    },
+    {
+      "path": "docs/database/services/identity-service/CONSTRAINTS.md",
+      "sizeBytes": 33490,
+      "sha256": "4d566c98ab6f5680fe272162200a34ed26731a91c68d97214ba9704507e04b51"
+    },
+    {
+      "path": "docs/database/services/identity-service/DATA_DICTIONARY.md",
+      "sizeBytes": 147268,
+      "sha256": "092fa7c8d8fa168eb0a45d4cbfad983c81a63ad2d4e963da1886c6961853fa04"
+    },
+    {
+      "path": "docs/database/services/identity-service/DATA_LIFECYCLE.md",
+      "sizeBytes": 6585,
+      "sha256": "1359498d6478d8448f7e4b24a79273394c9bc25c25dd8c8867843b65fdaf0f82"
+    },
+    {
+      "path": "docs/database/services/identity-service/DATA_MODEL.md",
+      "sizeBytes": 3356,
+      "sha256": "5120b007927c5fe7c5be997679f5a77346b2a5ca80a918037b5299bb76d56180"
+    },
+    {
+      "path": "docs/database/services/identity-service/ERD.md",
+      "sizeBytes": 11158,
+      "sha256": "8a0a99196c95627f3ab3c242b33f74c5bc5554cc604ab5f7e3379a46cb6bbcbf"
+    },
+    {
+      "path": "docs/database/services/identity-service/INDEXES.md",
+      "sizeBytes": 13852,
+      "sha256": "015cdc1b5667410e8b6ef9f4cd96382b621228982b72ca87162277f75f84e4ed"
+    },
+    {
+      "path": "docs/database/services/identity-service/INTEGRATION.md",
+      "sizeBytes": 5008,
+      "sha256": "252aee3f4f90f27a9ae565a169f939ae2ca3f4b258544dca0df0ef8718234a48"
+    },
+    {
+      "path": "docs/database/services/identity-service/MIGRATIONS.md",
+      "sizeBytes": 1537,
+      "sha256": "c09ebef4596a4a44f2fb4f626de092a08efe602a2223b35d003ffdfcb83e5b22"
+    },
+    {
+      "path": "docs/database/services/identity-service/OVERVIEW.md",
+      "sizeBytes": 8718,
+      "sha256": "36ffb921afe04eacf71bbd7e3ca7448389a61a02db41953047ab8a2806103b93"
+    },
+    {
+      "path": "docs/database/services/identity-service/SECURITY.md",
+      "sizeBytes": 4730,
+      "sha256": "da800ff9a5b527759a2fa0430e1c5b388fbb811849f2392132e39e5890ebbf11"
+    },
+    {
+      "path": "docs/database/services/inventory-service/ASSESSMENT.md",
+      "sizeBytes": 6969,
+      "sha256": "dd2ef74f2cd691fe97d79b6f1013ad15a2008f03db51d582e25644d95825f7dc"
+    },
+    {
+      "path": "docs/database/services/inventory-service/BUSINESS_RULES.md",
+      "sizeBytes": 3157,
+      "sha256": "70f1a48be4515b91a641b839b7378a987fe2a0dd0e62dd5dbe23e1b7c2c00aed"
+    },
+    {
+      "path": "docs/database/services/inventory-service/CONSTRAINTS.md",
+      "sizeBytes": 36455,
+      "sha256": "fbefd8e7655e62804d0a615eacffbab55ef93b2a350fa049432ea108ca7e8120"
+    },
+    {
+      "path": "docs/database/services/inventory-service/DATA_DICTIONARY.md",
+      "sizeBytes": 182211,
+      "sha256": "369f89a56e0904ef27a5fc0c68c17064c21ed3f2bf993893806ca3ebe40e9715"
+    },
+    {
+      "path": "docs/database/services/inventory-service/DATA_LIFECYCLE.md",
+      "sizeBytes": 5658,
+      "sha256": "ef90c6cae404079bfd0a4bb4920d4e27e5bc29d5795c9d550ad3276c52dd6198"
+    },
+    {
+      "path": "docs/database/services/inventory-service/DATA_MODEL.md",
+      "sizeBytes": 3798,
+      "sha256": "029026e6c7e78116d1a9191f0ce81d6ab841d79dad0a2cab868ca66d87810ad3"
+    },
+    {
+      "path": "docs/database/services/inventory-service/ERD.md",
+      "sizeBytes": 15426,
+      "sha256": "a1fc9186849166734c6f41fd4be6937c2fa2f5e871eaa3e5687d47b1fbf735f1"
+    },
+    {
+      "path": "docs/database/services/inventory-service/INDEXES.md",
+      "sizeBytes": 13910,
+      "sha256": "d4dcb2a5e8cdb981d7b969de4ea7fb40fe4feac58d31881d2f248932956c6b2f"
+    },
+    {
+      "path": "docs/database/services/inventory-service/INTEGRATION.md",
+      "sizeBytes": 3452,
+      "sha256": "22c0decef87d0b84b789a695fb12146de7a1ba0b5378cccc6fd1ad671444e92d"
+    },
+    {
+      "path": "docs/database/services/inventory-service/MIGRATIONS.md",
+      "sizeBytes": 1599,
+      "sha256": "fd19c8a46ec6311f4bd3aba65cfa11859806564b667356ed415f91da0030b4e8"
+    },
+    {
+      "path": "docs/database/services/inventory-service/OVERVIEW.md",
+      "sizeBytes": 7832,
+      "sha256": "714fa55681b2a23bf423df9ddfe88d2bc3e07716680a8970d48c734d1800a334"
+    },
+    {
+      "path": "docs/database/services/inventory-service/SECURITY.md",
+      "sizeBytes": 1969,
+      "sha256": "096bbf66d3feb03c773ebcde75ec1ca44f93eabe523afa94a7ad077230a3ada0"
+    },
+    {
+      "path": "docs/database/services/order-service/ASSESSMENT.md",
+      "sizeBytes": 6876,
+      "sha256": "43c98df4a9f4ad5fb100fbd655acefafa6bf0f503e94f3826835092e6a2a3428"
+    },
+    {
+      "path": "docs/database/services/order-service/BUSINESS_RULES.md",
+      "sizeBytes": 3692,
+      "sha256": "85349afc5b03057390a61501cb3b8ad1b9cdb30f4c5b19001bd17e7be8dbc644"
+    },
+    {
+      "path": "docs/database/services/order-service/CONSTRAINTS.md",
+      "sizeBytes": 19981,
+      "sha256": "2a45fea7b35fcb8743f96305d2d296d4a4c3b9477f25f0303726654483a0eb14"
+    },
+    {
+      "path": "docs/database/services/order-service/DATA_DICTIONARY.md",
+      "sizeBytes": 80287,
+      "sha256": "87216dfc751c9cdda485034fecd3d753207c8824fa537659ed1ed7644dceb13c"
+    },
+    {
+      "path": "docs/database/services/order-service/DATA_LIFECYCLE.md",
+      "sizeBytes": 3305,
+      "sha256": "6cec652520b994f3a53cf335f83397b40fa991fd4f7b50d9c03eb65c95307e6a"
+    },
+    {
+      "path": "docs/database/services/order-service/DATA_MODEL.md",
+      "sizeBytes": 2408,
+      "sha256": "098584ebbdfc251b7476ac5f973c905a83a3816ac9edb19e157769353100cb8f"
+    },
+    {
+      "path": "docs/database/services/order-service/ERD.md",
+      "sizeBytes": 6308,
+      "sha256": "a096f52149be5223c56f47f6d8d7bd9432b72af7514f78500098a7fd551b8103"
+    },
+    {
+      "path": "docs/database/services/order-service/INDEXES.md",
+      "sizeBytes": 6043,
+      "sha256": "e2149b0a1abe0c0915e9fc56ca642d158fb8876f5326c0b3f4acc275db8596e9"
+    },
+    {
+      "path": "docs/database/services/order-service/INTEGRATION.md",
+      "sizeBytes": 4549,
+      "sha256": "d2595e4d07701135065fdfa53ca87253bdb1b45848baa2b824b1cae3a447f3bc"
+    },
+    {
+      "path": "docs/database/services/order-service/MIGRATIONS.md",
+      "sizeBytes": 1408,
+      "sha256": "fb49eff29bf97b573f19a86b4bdb8d377d0c2453b1adddf55d56fa197230dc38"
+    },
+    {
+      "path": "docs/database/services/order-service/OVERVIEW.md",
+      "sizeBytes": 5397,
+      "sha256": "a6e5ecebd9bc0cf14f524683aedbd8cec70d25488421293dae0faf8cb5a050cf"
+    },
+    {
+      "path": "docs/database/services/order-service/SECURITY.md",
+      "sizeBytes": 1521,
+      "sha256": "f899d71ca726e5f9f2846470dc17fa3d69feb9ee7d46967e973c75250938cd5b"
+    },
+    {
+      "path": "docs/database/services/platform-service/ASSESSMENT.md",
+      "sizeBytes": 5281,
+      "sha256": "3c06cf8268b5861d3121e65a19a4aa3183d156044db20393bc849e31fed3d8ed"
+    },
+    {
+      "path": "docs/database/services/platform-service/BUSINESS_RULES.md",
+      "sizeBytes": 1504,
+      "sha256": "5cfb202b08228cea33fd95d793bfecee33881a711c42ed5166bfef92746931f4"
+    },
+    {
+      "path": "docs/database/services/platform-service/CONSTRAINTS.md",
+      "sizeBytes": 11781,
+      "sha256": "810f50e6aa8a9756a41e4fb104ba1b4471729faeb9266c2be2b1473b5ffd8e58"
+    },
+    {
+      "path": "docs/database/services/platform-service/DATA_DICTIONARY.md",
+      "sizeBytes": 40227,
+      "sha256": "e3d97a2307ae4c719cd73c43b076c13dfceb92190203f3379f5f2a70a7a0ad77"
+    },
+    {
+      "path": "docs/database/services/platform-service/DATA_LIFECYCLE.md",
+      "sizeBytes": 1948,
+      "sha256": "00ca1af27eda555494761f73c53211ed252e0de5886459c46fbfdcb7f1e0d444"
+    },
+    {
+      "path": "docs/database/services/platform-service/DATA_MODEL.md",
+      "sizeBytes": 2292,
+      "sha256": "b7e3153512b63dde425da74d161720b7465c74145f415f15954922d3dda3b1f1"
+    },
+    {
+      "path": "docs/database/services/platform-service/ERD.md",
+      "sizeBytes": 2746,
+      "sha256": "dd2592e2225882e10aeb385edd6590786025cad919044528316534af9482a5b2"
+    },
+    {
+      "path": "docs/database/services/platform-service/INDEXES.md",
+      "sizeBytes": 3306,
+      "sha256": "9bfc9c1781b4c66965c26c6986c72c59d1463da0f333ea9cd3134ccf418ac079"
+    },
+    {
+      "path": "docs/database/services/platform-service/INTEGRATION.md",
+      "sizeBytes": 3068,
+      "sha256": "afb3e4f581afdd5172ccda17f65ee2dbb086a607c1f94eca72789ffe88cf96db"
+    },
+    {
+      "path": "docs/database/services/platform-service/MIGRATIONS.md",
+      "sizeBytes": 1283,
+      "sha256": "0389d043d29328f2fc8e9a5070b4a95bc060eb8542d723f99c38fb9fbec3f397"
+    },
+    {
+      "path": "docs/database/services/platform-service/OVERVIEW.md",
+      "sizeBytes": 4299,
+      "sha256": "999686e5a9f9f27b05b6f071c382e94190e9e70b70dd9cfaa00b606287eb2102"
+    },
+    {
+      "path": "docs/database/services/platform-service/SECURITY.md",
+      "sizeBytes": 1075,
+      "sha256": "ddd83cabfef86d34997e257ee4cd8f7a633fd5d403ed1279901bc0ea3c7554fd"
+    },
+    {
+      "path": "docs/database/services/product-service/ASSESSMENT.md",
+      "sizeBytes": 5766,
+      "sha256": "5abf191f8cd389ff08e5723d03876ae51bbf6ce680bc7a4ac136318001fb471f"
+    },
+    {
+      "path": "docs/database/services/product-service/BUSINESS_RULES.md",
+      "sizeBytes": 2642,
+      "sha256": "f0efb1d26724cb59d84f88e7436d96379e5b5a5e7e1d85999b5e99dfff0bb139"
+    },
+    {
+      "path": "docs/database/services/product-service/CONSTRAINTS.md",
+      "sizeBytes": 19621,
+      "sha256": "f25cb49756f8d51631d8a783d3cfcd75326316dc279457545c72455b8f83c82f"
+    },
+    {
+      "path": "docs/database/services/product-service/DATA_DICTIONARY.md",
+      "sizeBytes": 81285,
+      "sha256": "444926bf8747500ce19f550908147c0d0cfae09248525e94f172edb2af4e58c5"
+    },
+    {
+      "path": "docs/database/services/product-service/DATA_LIFECYCLE.md",
+      "sizeBytes": 3980,
+      "sha256": "b002e5a182ef1102a1164436e4cb6234d392f60f20c6381fc68dc3067c0c8d04"
+    },
+    {
+      "path": "docs/database/services/product-service/DATA_MODEL.md",
+      "sizeBytes": 3716,
+      "sha256": "dec6486ed0d8732991076826e7d41bcf63593fd30a63b818ef99ce2cdc6515c9"
+    },
+    {
+      "path": "docs/database/services/product-service/ERD.md",
+      "sizeBytes": 8306,
+      "sha256": "75782f64b6e9d3ba6696fbc230384e6602a3fa81b7a380239f0b65782e2b54b4"
+    },
+    {
+      "path": "docs/database/services/product-service/INDEXES.md",
+      "sizeBytes": 7404,
+      "sha256": "4ec8a15d9724fcedf4d0f8697e48dfa1fee2f0729d3b2504c45699f6548031af"
+    },
+    {
+      "path": "docs/database/services/product-service/INTEGRATION.md",
+      "sizeBytes": 2560,
+      "sha256": "a5bbff18e6810ae22d6fe6b5c0e6c0d82da7829bbefad00c087a1d3199215708"
+    },
+    {
+      "path": "docs/database/services/product-service/MIGRATIONS.md",
+      "sizeBytes": 1636,
+      "sha256": "28f2396d24328663b0b189d4d6fb18ec02604ba83dfd6cb7f99f5d1bdc5d2b53"
+    },
+    {
+      "path": "docs/database/services/product-service/OVERVIEW.md",
+      "sizeBytes": 6014,
+      "sha256": "767526aa9b0331428d74895f72d10e2725d23a358bd362811df01bb8c24e612b"
+    },
+    {
+      "path": "docs/database/services/product-service/SECURITY.md",
+      "sizeBytes": 1215,
+      "sha256": "449e7eafda92635465e96ff05cdc6f8741a996d9fe2c92b56804eb7410c08d68"
+    },
+    {
+      "path": "docs/database/services/purchase-service/ASSESSMENT.md",
+      "sizeBytes": 5425,
+      "sha256": "d3b026286671daa3e921ecb59e067e13719e06ef96a430f197c8548b360f75f7"
+    },
+    {
+      "path": "docs/database/services/purchase-service/BUSINESS_RULES.md",
+      "sizeBytes": 2386,
+      "sha256": "a648cb4ff5709bbf3317bd27d9f7c98bec3e172a69e680412dccb9f52676f00d"
+    },
+    {
+      "path": "docs/database/services/purchase-service/CONSTRAINTS.md",
+      "sizeBytes": 7712,
+      "sha256": "ff94e4576b76f9235dead6bb9e646dfc6fefdd7f792a90cb407dae2e5967c8d1"
+    },
+    {
+      "path": "docs/database/services/purchase-service/DATA_DICTIONARY.md",
+      "sizeBytes": 32964,
+      "sha256": "d646a71034d24f5a8d79221b9750a890ea48ff383cd591be4b2edd0f8e02f9c8"
+    },
+    {
+      "path": "docs/database/services/purchase-service/DATA_LIFECYCLE.md",
+      "sizeBytes": 1732,
+      "sha256": "45848cb8a40f91205d809e43a22801651daa09de831ed2b2c1b0a81a26c9a28b"
+    },
+    {
+      "path": "docs/database/services/purchase-service/DATA_MODEL.md",
+      "sizeBytes": 2541,
+      "sha256": "922b10fcb1610ad97ade1d018b89215776c298b233bae6127a67987f99f3cf96"
+    },
+    {
+      "path": "docs/database/services/purchase-service/ERD.md",
+      "sizeBytes": 2888,
+      "sha256": "815e24d1107755dc9605a2eafc9b4a849921092bb815061621ae71a697b0fc5a"
+    },
+    {
+      "path": "docs/database/services/purchase-service/INDEXES.md",
+      "sizeBytes": 2306,
+      "sha256": "4fbc91a70a3993eb4f145735b973fa8620c943bea5fa09feba87e95c432b1262"
+    },
+    {
+      "path": "docs/database/services/purchase-service/INTEGRATION.md",
+      "sizeBytes": 2193,
+      "sha256": "1fde029e02aa668bf067ab3c06809c7890be7928a732dabfd74b7c905a8c6c16"
+    },
+    {
+      "path": "docs/database/services/purchase-service/MIGRATIONS.md",
+      "sizeBytes": 1478,
+      "sha256": "60b3c6a26561ebbff957827365ec0c49737bb26874e250e4837df0987f41c9ca"
+    },
+    {
+      "path": "docs/database/services/purchase-service/OVERVIEW.md",
+      "sizeBytes": 3655,
+      "sha256": "17a00380f335e49fbc6aa8f0ea5b3758ab7647a8bf4c062d0e524379be9447dd"
+    },
+    {
+      "path": "docs/database/services/purchase-service/SECURITY.md",
+      "sizeBytes": 1867,
+      "sha256": "4e5183e72dfb4ac01fe6e8a90b50264a81e5303d605b8a3b72fe755b7e0897f3"
+    },
+    {
+      "path": "docs/database/services/qa-platform/ASSESSMENT.md",
+      "sizeBytes": 4842,
+      "sha256": "8c3a2e77f9ed32bde0e06c20ee541a0e1d705d74e413cd677b583e35d6f83504"
+    },
+    {
+      "path": "docs/database/services/qa-platform/BUSINESS_RULES.md",
+      "sizeBytes": 1392,
+      "sha256": "e6d86c44b85aede426bb147be09542106f9b554461e9b5efcda0107759d93222"
+    },
+    {
+      "path": "docs/database/services/qa-platform/CONSTRAINTS.md",
+      "sizeBytes": 18934,
+      "sha256": "ce00fba3c7745615e22a5bfa77c0101abe877923e9b1cbab4d375787b05615ed"
+    },
+    {
+      "path": "docs/database/services/qa-platform/DATA_DICTIONARY.md",
+      "sizeBytes": 72275,
+      "sha256": "461b61b49338ad00a470f9dfcd8ea96de6a48289687e36459c51eb502039233c"
+    },
+    {
+      "path": "docs/database/services/qa-platform/DATA_LIFECYCLE.md",
+      "sizeBytes": 3503,
+      "sha256": "9e025af3ad65b5f74fdefebe1b0f559d70301fb70c542fbba8fb093440d51c93"
+    },
+    {
+      "path": "docs/database/services/qa-platform/DATA_MODEL.md",
+      "sizeBytes": 2129,
+      "sha256": "3fab7143304edf02890fa461f931440c741a88e6aa898d08a16bb51300f18818"
+    },
+    {
+      "path": "docs/database/services/qa-platform/ERD.md",
+      "sizeBytes": 4799,
+      "sha256": "e3c2bbd486ef1f665b2e6b6fd0402c4389037ec87f3e00d781cc1617d9c8d5b4"
+    },
+    {
+      "path": "docs/database/services/qa-platform/INDEXES.md",
+      "sizeBytes": 5784,
+      "sha256": "1e256c1a03b1316b0e8814beeac00dc56307ab82f108d4b6c978f86a16ad9fec"
+    },
+    {
+      "path": "docs/database/services/qa-platform/INTEGRATION.md",
+      "sizeBytes": 1270,
+      "sha256": "e2617320797e7824e6daba6e419951a5c04b88c75242bf6b59ad9bc62ea89b48"
+    },
+    {
+      "path": "docs/database/services/qa-platform/MIGRATIONS.md",
+      "sizeBytes": 1349,
+      "sha256": "58041d8601f43a30382c6c21a7114b303d7c4f506453f24622fcb8ceb6d0eb09"
+    },
+    {
+      "path": "docs/database/services/qa-platform/OVERVIEW.md",
+      "sizeBytes": 5887,
+      "sha256": "a4ae44edd81990780fa6783b9f343a865084ea71fa3bee51758a1403cb70e4e3"
+    },
+    {
+      "path": "docs/database/services/qa-platform/SECURITY.md",
+      "sizeBytes": 1005,
+      "sha256": "1500d7f20e2011cf0761d81343f182bb6a8a252d303ca778599e0ab66b1af517"
+    },
+    {
+      "path": "docs/database/services/settings-service/ASSESSMENT.md",
+      "sizeBytes": 4503,
+      "sha256": "d38ed18e62996390710407f58459a40a47d43f0e81ca021c469b57ef5975e8b6"
+    },
+    {
+      "path": "docs/database/services/settings-service/BUSINESS_RULES.md",
+      "sizeBytes": 1171,
+      "sha256": "480a602989b4fdd9872470c6f58bbb68f44d595d0e4bb32b50f4ed93d81ef987"
+    },
+    {
+      "path": "docs/database/services/settings-service/CONSTRAINTS.md",
+      "sizeBytes": 7602,
+      "sha256": "5773d944a85e1ccc176d7736b5731c5954cc343895565e448c9884cb840a1fe6"
+    },
+    {
+      "path": "docs/database/services/settings-service/DATA_DICTIONARY.md",
+      "sizeBytes": 37346,
+      "sha256": "d1b048fbe1fa14d0a1df8d0ec25c3c57bc6cf2c8a3cfcf22faa0c9dbc218f6ed"
+    },
+    {
+      "path": "docs/database/services/settings-service/DATA_LIFECYCLE.md",
+      "sizeBytes": 2484,
+      "sha256": "f48962fd4b71c9e5d701e5443e33bb0cd2d215d372b1461a769bda3db78b491f"
+    },
+    {
+      "path": "docs/database/services/settings-service/DATA_MODEL.md",
+      "sizeBytes": 2043,
+      "sha256": "e2e7fec72c72cd2bd717513769091be73565065b0d99f69e15e442158423d791"
+    },
+    {
+      "path": "docs/database/services/settings-service/ERD.md",
+      "sizeBytes": 3566,
+      "sha256": "1fc0618ded9dae55fe93c325c7a321886b5a971f662232580315932c0f57658b"
+    },
+    {
+      "path": "docs/database/services/settings-service/INDEXES.md",
+      "sizeBytes": 2650,
+      "sha256": "2bad5560f9739109b31d28ff8a551f5a932aac27d39d72de109a5186e5d2824e"
+    },
+    {
+      "path": "docs/database/services/settings-service/INTEGRATION.md",
+      "sizeBytes": 1632,
+      "sha256": "3e070cb75c2447834cdd74d2120a582d328162a398aa4ea3d1aecdbb7483fe16"
+    },
+    {
+      "path": "docs/database/services/settings-service/MIGRATIONS.md",
+      "sizeBytes": 1310,
+      "sha256": "cdd6dcf02417146865f311234441d05387e2d4a3d7b81372daf16fc979efc67f"
+    },
+    {
+      "path": "docs/database/services/settings-service/OVERVIEW.md",
+      "sizeBytes": 4389,
+      "sha256": "68888a2289a8185703983f3258ee730d6e7cc27864845d3f74042c0522fcec76"
+    },
+    {
+      "path": "docs/database/services/settings-service/SECURITY.md",
+      "sizeBytes": 1268,
+      "sha256": "a37beb2c4ca3527a90ea934f55bf961e898e1d0753588a450b9e64d61266c915"
+    },
+    {
+      "path": "docs/database/testing/DATA_QUALITY_RULES.md",
+      "sizeBytes": 2075,
+      "sha256": "95e63e1e0001480b31034ffa983a76e278ec08594052f17a40c4dc504d4b7df1"
+    },
+    {
+      "path": "docs/database/testing/DATABASE_TEST_CASES.md",
+      "sizeBytes": 11527,
+      "sha256": "ca43a28db792343ce3cbc9c9ed060386d009200a848e7d40c6204578ad1c78e5"
+    },
+    {
+      "path": "docs/database/testing/DATABASE_TEST_STRATEGY.md",
+      "sizeBytes": 1720,
+      "sha256": "939a4ef18cf183e179f0f894fef09009c2dfb557b179a1d6ca8f7e7599a34615"
+    },
+    {
+      "path": "docs/database/testing/test-catalog.yaml",
+      "sizeBytes": 18925,
+      "sha256": "961926ed6a44d0bd15d419dbc9c18e56ebd15656d63cb02dc3088a935a0e7aa4"
+    },
+    {
+      "path": "docs/database/testing/TEST_DATA_SPECIFICATION.md",
+      "sizeBytes": 1022,
+      "sha256": "aabdfaaf710ded227be6fb6c54dacc30042457c91d430d5eb4580f314a8ea6dc"
+    }
+  ]
+}

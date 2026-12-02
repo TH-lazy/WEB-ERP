@@ -1,0 +1,25 @@
+flowchart TB
+    subgraph SOT["Source of Truth (Write Owners)"]
+        O_IAM["IdentityService<br/>Users, Organizations, Ecosystems, Roles, Permissions, Sessions, SecurityAudit"]
+        O_CFG["SettingsService<br/>SettingDefinitions, 5-Level Settings, FeatureFlags"]
+        O_CAT["ProductService<br/>Products, Variants, Categories, Brands, Units, PricingFormulas"]
+        O_INV["InventoryService<br/>Warehouses, InventoryBalances, Ledger Txns, Serials, Lots"]
+        O_ORD["OrderService<br/>SalesOrders, Payments, Refunds, Shipments, Returns, Invoices"]
+        O_PUR["PurchaseService<br/>Suppliers, PurchaseOrders, SupplierDebts (AP)"]
+        O_CRM["CrmService<br/>Customers, LoyaltyWallets, EcosystemWallets, CustomerDebts (AR)"]
+        O_PLT["PlatformService<br/>Notifications, StoredFiles, Plans, Subscriptions, Approvals"]
+        O_ACC["AccountingService<br/>ChartOfAccounts (TT200), JournalEntries, JournalLines (GL)"]
+        O_QA["ERP.QA<br/>TestCases, Suites, Runs, Jobs, Results, Defects, QualityGates"]
+    end
+
+    subgraph REP["Local Replicas / Snapshots (Read Consumers)"]
+        R_ORG["Shop_InventoryDb.inv.Organizations<br/>(Static Seed Replica — No Live Sync)"]
+        R_CAT["Shop_InventoryDb.inv.CatalogVariantSnapshots<br/>(74,294 rows — Manual/API Upsert)"]
+        R_COGS["Shop_OrderDb.ord.SalesOrderLines.UnitCostSnapshot<br/>(Best-Effort HTTP AvgCost Snapshot)"]
+        R_MEILI["Meilisearch products Index<br/>(Optional Dry-Run Read Index)"]
+    end
+
+    O_IAM -. "Seed / Logical OrgId" .-> R_ORG
+    O_CAT -. "Seed / API Snapshot Sync" .-> R_CAT
+    O_CAT -. "Optional Dry-Run Push" .-> R_MEILI
+    O_INV -. "GET /avg-cost (Best-Effort)" .-> R_COGS

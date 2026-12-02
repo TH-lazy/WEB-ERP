@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.11.1" />
+    <PackageReference Include="xunit" Version="2.9.2" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\..\API\INFRASTRUCTURE\ERP.BuildingBlocks\ERP.BuildingBlocks.csproj" />
+    <ProjectReference Include="..\..\..\..\API\ORDER_SERVICE\OrderService\OrderService.csproj" />
+    <ProjectReference Include="..\..\..\..\API\INVENTORY_SERVICE\InventoryService\InventoryService.csproj" />
+    <ProjectReference Include="..\..\..\..\API\PRODUCT_SERVICE\ProductService\ProductService.csproj" />
+    <ProjectReference Include="..\..\..\..\API\CRM_SERVICE\CrmService\CrmService.csproj" />
+    <ProjectReference Include="..\..\..\..\API\PURCHASE_SERVICE\PurchaseService\PurchaseService.csproj" />
+    <ProjectReference Include="..\..\..\..\API\ACCOUNTING_SERVICE\AccountingService\AccountingService.csproj" />
+    <ProjectReference Include="..\..\..\..\API\PLATFORM_SERVICE\PlatformService\PlatformService.csproj" />
+    <ProjectReference Include="..\..\..\..\API\SETTINGS_SERVICE\SettingsService\SettingsService.csproj" />
+    <ProjectReference Include="..\..\..\..\API\IDENTITY_SERVICE\IdentityService\IdentityService\IdentityService.csproj" />
+  </ItemGroup>
+
+</Project>

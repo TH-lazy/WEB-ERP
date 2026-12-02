@@ -1,0 +1,252 @@
+using ERP.BuildingBlocks.Caching;
+using ERP.BuildingBlocks.Common;
+using ERP.BuildingBlocks.Exceptions;
+using ERP.BuildingBlocks.Validation;
+using Microsoft.Data.SqlClient;
+using ProductService.Models;
+using ProductService.Repositories;
+
+namespace ProductService.Services
+{
+    public class MasterDataService
+    {
+        private readonly MasterDataRepository _repo;
+        private readonly IAppCacheService _cache;
+        private static readonly TimeSpan CacheTtl = TimeSpan.FromMinutes(5);
+
+        public MasterDataService(MasterDataRepository repo, IAppCacheService cache)
+        {
+            _repo = repo;
+            _cache = cache;
+        }
+
+        private static Exception MapSqlException(SqlException ex) => ex.Number switch
+        {
+            50001 => new NotFoundException(ex.Message),
+            50003 => new BusinessException(ex.Message, ErrorCodes.Conflict, ex),
+            >= 50000 and <= 50099 => new BusinessException(ex.Message, ErrorCodes.ValidationError, ex),
+            _ => ex
+        };
+
+        public async Task<List<CategoryDto>> GetCategoriesAsync(Guid? organizationId = null, string? industryCode = null, bool includeInactive = false)
+        {
+            var ind = string.IsNullOrWhiteSpace(industryCode) ? "" : industryCode.Trim().ToUpperInvariant();
+            return (await _cache.GetOrSetAsync($"cat:list:{organizationId}:{ind}:{includeInactive}", () => _repo.GetCategoriesAsync(organizationId, industryCode, includeInactive), CacheTtl)) ?? new();
+        }
+
+        public async Task<List<CategoryTreeNode>> GetCategoryTreeAsync(Guid? organizationId = null, string? industryCode = null, bool includeInactive = false)
+        {
+            var ind = string.IsNullOrWhiteSpace(industryCode) ? "" : industryCode.Trim().ToUpperInvariant();
+            return (await _cache.GetOrSetAsync($"cat:tree:{organizationId}:{ind}:{includeInactive}", async () =>
+            {
+                var flat = await _repo.GetCategoriesAsync(organizationId, industryCode, includeInactive);
+                var nodes = flat.ToDictionary(
+                    c => c.CategoryId,
+                    c => new CategoryTreeNode
+                    {
+                        CategoryId = c.CategoryId,
+                        OrganizationId = c.OrganizationId,
+                        IndustryCode = c.IndustryCode,
+                        CategoryCode = c.CategoryCode,
+                        CategoryName = c.CategoryName,
+                        ParentCategoryId = c.ParentCategoryId,
+                        DisplayOrder = c.DisplayOrder,
+                        AttributeSchemaJson = c.AttributeSchemaJson,
+                        DefaultVatRate = c.DefaultVatRate,
+                        ShowOnBackoffice = c.ShowOnBackoffice,
+                        ShowOnStorefront = c.ShowOnStorefront,
+                        IsActive = c.IsActive,
+                        ProductCount = c.ProductCount,
+                        TotalProductCount = c.TotalProductCount
+                    });
+
+                var roots = new List<CategoryTreeNode>();
+                foreach (var node in nodes.Values)
+                {
+                    if (node.ParentCategoryId.HasValue && nodes.TryGetValue(node.ParentCategoryId.Value, out var parent))
+                        parent.Children.Add(node);
+                    else
+                        roots.Add(node);
+                }
+
+                return roots;
+            }, CacheTtl)) ?? new();
+        }
+
+        public async Task<Guid> CreateCategoryAsync(CreateCategoryRequest request, Guid? organizationId = null)
+        {
+            request.CategoryCode = MasterDataValidator.ValidateCode(request.CategoryCode, "Mã danh mục ngành");
+            if (string.IsNullOrWhiteSpace(request.CategoryName))
+                throw new BusinessException("Tên danh mục ngành không được để trống.");
+            MasterDataValidator.ValidateVatRate(request.DefaultVatRate);
+
+            try
+            {
+                var id = await _repo.CreateCategoryAsync(Guid.NewGuid(), request, organizationId);
+                await InvalidateCategoryCacheAsync(organizationId, request.IndustryCode);
+                return id;
+            }
+            catch (SqlException ex)
+            {
+                throw MapSqlException(ex);
+            }
+        }
+
+        public async Task UpdateCategoryAsync(Guid categoryId, UpdateCategoryRequest request, Guid? organizationId = null)
+        {
+            if (string.IsNullOrWhiteSpace(request.CategoryName))
+                throw new BusinessException("Tên danh mục ngành không được để trống.");
+            MasterDataValidator.ValidateVatRate(request.DefaultVatRate);
+
+            try
+            {
+                await _repo.UpdateCategoryAsync(categoryId, request, organizationId);
+                await InvalidateCategoryCacheAsync(organizationId, request.IndustryCode);
+            }
+            catch (SqlException ex)
+            {
+                throw MapSqlException(ex);
+            }
+        }
+
+        public async Task<int> MergeCategoriesAsync(Guid? organizationId, MergeCategoryRequest request)
+        {
+            if (request.SourceCategoryId == Guid.Empty || request.TargetCategoryId == Guid.Empty)
+                throw new BusinessException("Vui lòng chọn cả danh mục nguồn và danh mục đích.");
+
+            try
+            {
+                var moved = await _repo.MergeCategoriesAsync(organizationId, request);
+                await InvalidateCategoryCacheAsync(organizationId, null);
+                return moved;
+            }
+            catch (SqlException ex)
+            {
+                throw MapSqlException(ex);
+            }
+        }
+
+        public Task<List<PriceScheduleDto>> GetPriceSchedulesAsync(Guid? organizationId, string? industryCode, DateTime? atUtc, bool includeHistory)
+            => _repo.GetPriceSchedulesAsync(organizationId, industryCode, atUtc, includeHistory);
+
+        public async Task<Guid> UpsertPriceScheduleAsync(Guid organizationId, UpsertPriceScheduleRequest request, string? createdBy)
+        {
+            if (organizationId == Guid.Empty)
+                throw new BusinessException("Thiếu OrganizationId cửa hàng hiện tại.");
+            if (string.IsNullOrWhiteSpace(request.ItemCode) || string.IsNullOrWhiteSpace(request.ItemName))
+                throw new BusinessException("Mã mặt hàng (ItemCode) và Tên mặt hàng (ItemName) không được để trống.");
+            if (request.SellPrice < 0 || request.BuyPrice < 0)
+                throw new BusinessException("Đơn giá không được âm.");
+
+            try
+            {
+                var id = request.PriceScheduleId.HasValue && request.PriceScheduleId.Value != Guid.Empty
+                    ? request.PriceScheduleId.Value
+                    : Guid.NewGuid();
+                return await _repo.UpsertPriceScheduleAsync(id, organizationId, request, createdBy);
+            }
+            catch (SqlException ex)
+            {
+                throw MapSqlException(ex);
+            }
+        }
+
+        public async Task DeactivatePriceScheduleAsync(Guid scheduleId, Guid? organizationId)
+        {
+            try
+            {
+                await _repo.DeactivatePriceScheduleAsync(scheduleId, organizationId);
+            }
+            catch (SqlException ex)
+            {
+                throw MapSqlException(ex);
+            }
+        }
+
+        public Task<List<PricingFormulaDto>> GetPricingFormulasAsync(Guid? organizationId, string? industryCode, bool includeInactive)
+            => _repo.GetPricingFormulasAsync(organizationId, industryCode, includeInactive);
+
+        public async Task<Guid> UpsertPricingFormulaAsync(Guid organizationId, UpsertPricingFormulaRequest request)
+        {
+            if (organizationId == Guid.Empty)
+                throw new BusinessException("Thiếu OrganizationId cửa hàng hiện tại.");
+            if (string.IsNullOrWhiteSpace(request.FormulaCode) || string.IsNullOrWhiteSpace(request.FormulaName))
+                throw new BusinessException("Mã công thức và Tên công thức không được để trống.");
+
+            try
+            {
+                var id = request.FormulaId.HasValue && request.FormulaId.Value != Guid.Empty
+                    ? request.FormulaId.Value
+                    : Guid.NewGuid();
+                return await _repo.UpsertPricingFormulaAsync(id, organizationId, request);
+            }
+            catch (SqlException ex)
+            {
+                throw MapSqlException(ex);
+            }
+        }
+
+        public async Task<IEnumerable<dynamic>> GetBrandsAsync(Guid? organizationId = null, string? industryCode = null, bool includeInactive = false)
+        {
+            var ind = string.IsNullOrWhiteSpace(industryCode) ? "" : industryCode.Trim().ToUpperInvariant();
+            return (await _cache.GetOrSetAsync($"brand:list:{organizationId}:{ind}:{includeInactive}", async () => (await _repo.GetBrandsAsync(organizationId, industryCode, includeInactive)).ToList(), CacheTtl)) ?? new();
+        }
+
+        public async Task<Guid> CreateBrandAsync(CreateBrandRequest request, Guid? organizationId = null)
+        {
+            if (string.IsNullOrWhiteSpace(request.BrandCode) || string.IsNullOrWhiteSpace(request.BrandName))
+                throw new BusinessException("BrandCode và BrandName không được để trống.");
+
+            try
+            {
+                var id = await _repo.CreateBrandAsync(Guid.NewGuid(), request, organizationId);
+                await _cache.RemoveAsync($"brand:list:{organizationId}::False");
+                await _cache.RemoveAsync($"brand:list:{organizationId}::True");
+                return id;
+            }
+            catch (SqlException ex)
+            {
+                throw MapSqlException(ex);
+            }
+        }
+
+        public async Task<IEnumerable<dynamic>> GetUnitsAsync(Guid? organizationId = null, string? industryCode = null, bool includeInactive = false)
+        {
+            var ind = string.IsNullOrWhiteSpace(industryCode) ? "" : industryCode.Trim().ToUpperInvariant();
+            return (await _cache.GetOrSetAsync($"unit:list:{organizationId}:{ind}:{includeInactive}", async () => (await _repo.GetUnitsAsync(organizationId, industryCode, includeInactive)).ToList(), CacheTtl)) ?? new();
+        }
+
+        public async Task<Guid> CreateUnitAsync(CreateUnitRequest request)
+        {
+            if (string.IsNullOrWhiteSpace(request.UnitCode) || string.IsNullOrWhiteSpace(request.UnitName))
+                throw new BusinessException("UnitCode và UnitName không được để trống.");
+
+            try
+            {
+                var id = await _repo.CreateUnitAsync(Guid.NewGuid(), request);
+                await _cache.RemoveAsync("unit:list:False");
+                await _cache.RemoveAsync("unit:list:True");
+                return id;
+            }
+            catch (SqlException ex)
+            {
+                throw MapSqlException(ex);
+            }
+        }
+
+        private async Task InvalidateCategoryCacheAsync(Guid? organizationId, string? industryCode)
+        {
+            var ind = string.IsNullOrWhiteSpace(industryCode) ? "" : industryCode.Trim().ToUpperInvariant();
+            var scopes = new[] { "", ind }.Distinct();
+            foreach (var s in scopes)
+            {
+                await _cache.RemoveAsync($"cat:list:{organizationId}:{s}:False");
+                await _cache.RemoveAsync($"cat:list:{organizationId}:{s}:True");
+                await _cache.RemoveAsync($"cat:tree:{organizationId}:{s}:False");
+                await _cache.RemoveAsync($"cat:tree:{organizationId}:{s}:True");
+                await _cache.RemoveAsync($"cat:list::{s}:False");
+                await _cache.RemoveAsync($"cat:list::{s}:True");
+            }
+        }
+    }
+}

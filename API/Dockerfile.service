@@ -1,0 +1,17 @@
+# Multi-stage Dockerfile dùng chung cho mọi .NET 8 Microservice của ERP ELITE
+# Ví dụ build: docker build -f API/Dockerfile.service --build-arg PROJECT_PATH=PRODUCT_SERVICE/ProductService/ProductService.csproj --build-arg DLL_NAME=ProductService.dll API
+FROM mcr.microsoft.com/dotnet/sdk:8.0 AS build
+ARG PROJECT_PATH
+WORKDIR /src
+COPY . .
+RUN dotnet restore "$PROJECT_PATH"
+RUN dotnet publish "$PROJECT_PATH" -c Release -o /app/publish --no-restore
+
+FROM mcr.microsoft.com/dotnet/aspnet:8.0 AS runtime
+ARG DLL_NAME
+ENV ENTRY_DLL=$DLL_NAME
+ENV ASPNETCORE_URLS=http://+:8080
+WORKDIR /app
+COPY --from=build /app/publish .
+EXPOSE 8080
+ENTRYPOINT ["sh", "-c", "exec dotnet \"$ENTRY_DLL\""]

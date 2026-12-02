@@ -1,0 +1,12 @@
+flowchart LR
+    GW["ApiGateway (:5100)"] -. "Stateless (No DB)" .-> NODB["No Database"]
+    ID["IdentityService (:5101)"] --> DB_ID[("Shop_IdentityDb (31T / 301C)")]
+    SET["SettingsService (:5106)"] --> DB_SET[("Shop_SettingsDb (10T / 69C)")]
+    CAT["ProductService (:5102)"] --> DB_CAT[("Shop_CatalogDb (17T / 171C)")]
+    INV["InventoryService (:5165)"] --> DB_INV[("Shop_InventoryDb (25T / 427C)")]
+    ORD["OrderService (:5103)"] --> DB_ORD[("Shop_OrderDb (14T / 182C)")]
+    PUR["PurchaseService (:5104)"] --> DB_PUR[("Shop_PurchaseDb (6T / 71C)")]
+    CRM["CrmService (:5105)"] --> DB_CRM[("Shop_CrmDb (8T / 70C)")]
+    PLT["PlatformService (:5107)"] --> DB_PLT[("Shop_PlatformDb (8T / 88C)")]
+    ACC["AccountingService (:5108)"] --> DB_ACC[("Shop_AccountingDb (4T / 28C)")]
+    QA["ERP.QA Api+Worker (:5200)"] --> DB_QA[("Shop_QaDb (15T / 160C) / JsonFile")]

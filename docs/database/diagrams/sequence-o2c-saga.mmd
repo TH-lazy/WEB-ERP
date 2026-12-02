@@ -1,0 +1,39 @@
+sequenceDiagram
+    autonumber
+    actor Client as Storefront / POS Client
+    participant GW as ApiGateway (:5100)
+    participant ORD as OrderService (:5103)
+    participant ODB as Shop_OrderDb
+    participant INV as InventoryService (:5165)
+    participant IDB as Shop_InventoryDb
+    participant WKR as OutboxRelayWorker (15s)
+    participant CRM as CrmService (:5105)
+    participant ACC as AccountingService (:5108)
+    participant PLT as PlatformService (:5107)
+
+    Client->>GW: POST /api/orders (IdempotencyKey)
+    GW->>ORD: Forward + X-Correlation-Id
+    ORD->>ODB: Check IdempotencyKey
+    loop Sorted by (WarehouseRef, VariantRef) ASC (Anti-Deadlock)
+        ORD->>INV: POST /api/InventoryBalance/reserve (MessageId)
+        INV->>IDB: SP Reserve (UPDLOCK, HOLDLOCK + Inbox Check)
+        IDB-->>INV: Reserved OK
+        INV-->>ORD: 200 OK
+    end
+    ORD->>ODB: SP ord.usp_Order_Create (TVP Lines, Status=RESERVED)
+    alt SQL Failure after Reserve
+        ORD->>INV: Best-Effort Compensate POST /release
+    end
+    ORD-->>Client: 200 Created (OrderNo, ExpiresAtUtc)
+
+    Client->>GW: POST /api/payments (IdempotencyKey)
+    GW->>ORD: RecordPaymentAsync
+    ORD->>ODB: SP ord.usp_Payment_Record (COMMIT Transaction 1)
+    Note over ORD,ODB: RISK-TXN-001: Enqueue OrderPaid runs in SEPARATE SQL call!
+    ORD->>ODB: SP ord.usp_Outbox_EnqueueEvent (OrderPaid)
+
+    WKR->>ODB: Poll msg.OutboxMessages (Status=Pending)
+    WKR->>CRM: POST /api/events/order-paid (Inbox Idempotent -> Loyalty + AR)
+    WKR->>ACC: POST /api/accounting/events/order-paid (Inbox -> TT200 GL)
+    WKR->>PLT: POST /api/notifications/events (Inbox -> Notification)
+    WKR->>ODB: MarkOutboxProcessed (Status=Processed)

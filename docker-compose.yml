@@ -1,0 +1,179 @@
+# ERP ELITE — Full Microservices Stack (Docker Compose)
+# Chạy: docker compose up --build -d
+services:
+  sqlserver:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    container_name: erp-sqlserver
+    environment:
+      ACCEPT_EULA: "Y"
+      MSSQL_SA_PASSWORD: "${ERP_SQL_PASSWORD:?ERP_SQL_PASSWORD environment variable is required}"
+    ports:
+      - "1433:1433"
+    volumes:
+      - erp_sql_data:/var/opt/mssql
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P \"$${MSSQL_SA_PASSWORD}\" -C -Q 'SELECT 1' || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    container_name: erp-redis
+    ports:
+      - "6379:6379"
+
+  rabbitmq:
+    image: rabbitmq:3-management-alpine
+    container_name: erp-rabbitmq
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+
+  meilisearch:
+    image: getmeili/meilisearch:v1.11
+    container_name: erp-meilisearch
+    environment:
+      MEILI_ENV: development
+    ports:
+      - "7700:7700"
+
+  identity-service:
+    build:
+      context: ./API
+      dockerfile: Dockerfile.service
+      args:
+        PROJECT_PATH: IDENTITY_SERVICE/IdentityService/IdentityService/IdentityService.csproj
+        DLL_NAME: IdentityService.dll
+    environment:
+      ConnectionStrings__DefaultConnection: "Server=sqlserver;Database=Shop_IdentityDb;User Id=sa;Password=${ERP_SQL_PASSWORD:?ERP_SQL_PASSWORD environment variable is required};TrustServerCertificate=True"
+    ports: ["5101:8080"]
+    depends_on: [sqlserver, redis]
+
+  product-service:
+    build:
+      context: ./API
+      dockerfile: Dockerfile.service
+      args:
+        PROJECT_PATH: PRODUCT_SERVICE/ProductService/ProductService.csproj
+        DLL_NAME: ProductService.dll
+    environment:
+      ConnectionStrings__DefaultConnection: "Server=sqlserver;Database=Shop_CatalogDb;User Id=sa;Password=${ERP_SQL_PASSWORD:?ERP_SQL_PASSWORD environment variable is required};TrustServerCertificate=True"
+    ports: ["5102:8080"]
+    depends_on: [sqlserver, redis]
+
+  inventory-service:
+    build:
+      context: ./API
+      dockerfile: Dockerfile.service
+      args:
+        PROJECT_PATH: INVENTORY_SERVICE/InventoryService/InventoryService.csproj
+        DLL_NAME: InventoryService.dll
+    environment:
+      ConnectionStrings__DefaultConnection: "Server=sqlserver;Database=Shop_InventoryDb;User Id=sa;Password=${ERP_SQL_PASSWORD:?ERP_SQL_PASSWORD environment variable is required};TrustServerCertificate=True"
+    ports: ["5165:8080"]
+    depends_on: [sqlserver]
+
+  order-service:
+    build:
+      context: ./API
+      dockerfile: Dockerfile.service
+      args:
+        PROJECT_PATH: ORDER_SERVICE/OrderService/OrderService.csproj
+        DLL_NAME: OrderService.dll
+    environment:
+      ConnectionStrings__DefaultConnection: "Server=sqlserver;Database=Shop_OrderDb;User Id=sa;Password=${ERP_SQL_PASSWORD:?ERP_SQL_PASSWORD environment variable is required};TrustServerCertificate=True"
+      Services__InventoryBaseUrl: "http://inventory-service:8080"
+    ports: ["5103:8080"]
+    depends_on: [sqlserver, inventory-service, rabbitmq]
+
+  purchase-service:
+    build:
+      context: ./API
+      dockerfile: Dockerfile.service
+      args:
+        PROJECT_PATH: PURCHASE_SERVICE/PurchaseService/PurchaseService.csproj
+        DLL_NAME: PurchaseService.dll
+    environment:
+      ConnectionStrings__DefaultConnection: "Server=sqlserver;Database=Shop_PurchaseDb;User Id=sa;Password=${ERP_SQL_PASSWORD:?ERP_SQL_PASSWORD environment variable is required};TrustServerCertificate=True"
+    ports: ["5104:8080"]
+    depends_on: [sqlserver]
+
+  crm-service:
+    build:
+      context: ./API
+      dockerfile: Dockerfile.service
+      args:
+        PROJECT_PATH: CRM_SERVICE/CrmService/CrmService.csproj
+        DLL_NAME: CrmService.dll
+    environment:
+      ConnectionStrings__DefaultConnection: "Server=sqlserver;Database=Shop_CrmDb;User Id=sa;Password=${ERP_SQL_PASSWORD:?ERP_SQL_PASSWORD environment variable is required};TrustServerCertificate=True"
+    ports: ["5105:8080"]
+    depends_on: [sqlserver]
+
+  settings-service:
+    build:
+      context: ./API
+      dockerfile: Dockerfile.service
+      args:
+        PROJECT_PATH: SETTINGS_SERVICE/SettingsService/SettingsService.csproj
+        DLL_NAME: SettingsService.dll
+    environment:
+      ConnectionStrings__DefaultConnection: "Server=sqlserver;Database=Shop_SettingsDb;User Id=sa;Password=${ERP_SQL_PASSWORD:?ERP_SQL_PASSWORD environment variable is required};TrustServerCertificate=True"
+    ports: ["5106:8080"]
+    depends_on: [sqlserver, redis]
+
+  platform-service:
+    build:
+      context: ./API
+      dockerfile: Dockerfile.service
+      args:
+        PROJECT_PATH: PLATFORM_SERVICE/PlatformService/PlatformService.csproj
+        DLL_NAME: PlatformService.dll
+    environment:
+      ConnectionStrings__DefaultConnection: "Server=sqlserver;Database=Shop_PlatformDb;User Id=sa;Password=${ERP_SQL_PASSWORD:?ERP_SQL_PASSWORD environment variable is required};TrustServerCertificate=True"
+    ports: ["5107:8080"]
+    depends_on: [sqlserver, rabbitmq]
+
+  accounting-service:
+    build:
+      context: ./API
+      dockerfile: Dockerfile.service
+      args:
+        PROJECT_PATH: ACCOUNTING_SERVICE/AccountingService/AccountingService.csproj
+        DLL_NAME: AccountingService.dll
+    environment:
+      ConnectionStrings__DefaultConnection: "Server=sqlserver;Database=Shop_AccountingDb;User Id=sa;Password=${ERP_SQL_PASSWORD:?ERP_SQL_PASSWORD environment variable is required};TrustServerCertificate=True"
+    ports: ["5108:8080"]
+    depends_on: [sqlserver, rabbitmq]
+
+  api-gateway:
+    build:
+      context: ./API
+      dockerfile: Dockerfile.service
+      args:
+        PROJECT_PATH: API_GATEWAY/ApiGateway/ApiGateway.csproj
+        DLL_NAME: ApiGateway.dll
+    environment:
+      Clusters__Identity__Destinations__0: "http://identity-service:8080"
+      Clusters__Settings__Destinations__0: "http://settings-service:8080"
+      Clusters__Product__Destinations__0: "http://product-service:8080"
+      Clusters__Inventory__Destinations__0: "http://inventory-service:8080"
+      Clusters__Order__Destinations__0: "http://order-service:8080"
+      Clusters__Purchase__Destinations__0: "http://purchase-service:8080"
+      Clusters__Crm__Destinations__0: "http://crm-service:8080"
+      Clusters__Platform__Destinations__0: "http://platform-service:8080"
+      Clusters__Accounting__Destinations__0: "http://accounting-service:8080"
+    ports: ["5100:8080"]
+    depends_on: [identity-service, settings-service, product-service, inventory-service, order-service, purchase-service, crm-service, platform-service, accounting-service]
+
+  web:
+    build:
+      context: ./WEB
+      args:
+        VITE_API_BASE_URL: "http://localhost:5100"
+    ports: ["5173:80"]
+    depends_on: [api-gateway]
+
+volumes:
+  erp_sql_data:

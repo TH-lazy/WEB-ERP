@@ -1,0 +1,132 @@
+{
+  "schemaVersion": 1,
+  "projectName": "ERP ELITE",
+  "sqlServer": "localhost",
+  "gatewayPort": 5100,
+  "forbiddenPorts": [5000],
+  "solutionPath": "API/ERP_ELITE.sln",
+  "testProjectPath": "API/TESTS/ERP.UnitTests/ERP.UnitTests.csproj",
+  "frontendDir": "WEB",
+  "stateFile": ".deploy-state.json",
+  "sqlBootstrap": [
+    {
+      "database": "Shop_IdentityDb",
+      "createIfMissing": true,
+      "script": "SQL/Table/IdentityDb_01_Tables.sql"
+    }
+  ],
+  "sqlScripts": [
+    "SQL/Table/CatalogDb_01_Tables.sql",
+    "SQL/Table/InventoryDb_01_Tables.sql",
+    "SQL/Table/OrderDb_01_Tables.sql",
+    "SQL/Table/Purchase_Crm_01_Tables.sql",
+    "SQL/Table/SettingsDb_01_Tables.sql",
+    "SQL/Indexing/index.sql",
+    "SQL/Table/Dữ liệu mẫu/00_MultiIndustry_Seed_AllDb.sql",
+    "SQL/Table/01_MultiOrg_Tenant_Upgrade.sql",
+    "SQL/Table/02_Iam_Authorization_Upgrade.sql",
+    "SQL/Table/03_MultiStore_SingleIndustry_Ecosystem.sql",
+    "SQL/Table/Dữ liệu mẫu/02_Scraped_Catalog_Seed.sql",
+    "SQL/Table/03_MultiStore_SingleIndustry_Ecosystem.sql",
+    "SQL/Table/04_V4_Workflows_Serial_Fefo_Reports.sql",
+    "SQL/Table/05_V5_Events_Cogs_SupplierAp_Rls.sql",
+    "SQL/Table/06_V6_PlatformDb_Level4.sql",
+    "SQL/Table/07_V6_AccountingDb_Level4.sql",
+    "SQL/Table/08_V6_Iam_Security_Hardening.sql",
+    "SQL/Table/09_V6_Catalog_Industry_Cleanup.sql",
+    "SQL/Table/10_V6_Catalog_Category_Consolidation.sql",
+    "SQL/Table/11_V6_Category_And_Formula_Pricing.sql",
+    "SQL/Table/12_V6_Strict_Tenant_Industry_Isolation.sql",
+    "SQL/Table/13_V6_MasterData_Business_Enrichment.sql",
+    "SQL/Func/02_Auth.sql",
+    "SQL/Func/02_Iam_Admin.sql",
+    "SQL/Func/03_Master.sql",
+    "SQL/Func/04_CRM.sql",
+    "SQL/Func/05_Inventory_Api_Queries.sql",
+    "SQL/Func/06_InventoryReceipt_Procedures.sql",
+    "SQL/Func/06_Purchase.sql",
+    "SQL/Func/07_Sales.sql",
+    "SQL/Func/08_Settings.sql"
+  ],
+  "services": [
+    {
+      "name": "IdentityService",
+      "kind": "dotnet",
+      "dir": "API/IDENTITY_SERVICE/IdentityService/IdentityService",
+      "port": 5101,
+      "processName": "IdentityService"
+    },
+    {
+      "name": "ProductService",
+      "kind": "dotnet",
+      "dir": "API/PRODUCT_SERVICE/ProductService",
+      "port": 5102,
+      "processName": "ProductService"
+    },
+    {
+      "name": "OrderService",
+      "kind": "dotnet",
+      "dir": "API/ORDER_SERVICE/OrderService",
+      "port": 5103,
+      "processName": "OrderService"
+    },
+    {
+      "name": "PurchaseService",
+      "kind": "dotnet",
+      "dir": "API/PURCHASE_SERVICE/PurchaseService",
+      "port": 5104,
+      "processName": "PurchaseService"
+    },
+    {
+      "name": "CrmService",
+      "kind": "dotnet",
+      "dir": "API/CRM_SERVICE/CrmService",
+      "port": 5105,
+      "processName": "CrmService"
+    },
+    {
+      "name": "SettingsService",
+      "kind": "dotnet",
+      "dir": "API/SETTINGS_SERVICE/SettingsService",
+      "port": 5106,
+      "processName": "SettingsService"
+    },
+    {
+      "name": "PlatformService",
+      "kind": "dotnet",
+      "dir": "API/PLATFORM_SERVICE/PlatformService",
+      "port": 5107,
+      "processName": "PlatformService"
+    },
+    {
+      "name": "AccountingService",
+      "kind": "dotnet",
+      "dir": "API/ACCOUNTING_SERVICE/AccountingService",
+      "port": 5108,
+      "processName": "AccountingService"
+    },
+    {
+      "name": "InventoryService",
+      "kind": "dotnet",
+      "dir": "API/INVENTORY_SERVICE/InventoryService",
+      "port": 5165,
+      "processName": "InventoryService"
+    },
+    {
+      "name": "ApiGateway",
+      "kind": "dotnet",
+      "dir": "API/API_GATEWAY/ApiGateway",
+      "port": 5100,
+      "processName": "ApiGateway",
+      "healthUrl": "http://localhost:5100/health"
+    },
+    {
+      "name": "FrontendWeb",
+      "kind": "vite",
+      "dir": "WEB",
+      "port": 5173,
+      "processName": "node",
+      "healthUrl": "http://localhost:5173"
+    }
+  ]
+}

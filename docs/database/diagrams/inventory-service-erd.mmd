@@ -1,0 +1,239 @@
+erDiagram
+    inv_CatalogVariantSnapshots {
+        uniqueidentifier VariantSnapshotId PK
+        uniqueidentifier ProductId
+        uniqueidentifier ProductVariantId
+        varchar ProductCode
+        varchar VariantCode
+        bit IsActive
+    }
+    inv_DocumentStatusLkp {
+        varchar StatusCode PK
+        nvarchar StatusName
+        bit IsFinal
+        bit IsEditable
+    }
+    inv_DocumentTypeLkp {
+        varchar DocumentType PK
+        nvarchar DocumentTypeName
+        varchar Direction
+        bit IsActive
+    }
+    inv_InventoryBalances {
+        uniqueidentifier InventoryBalanceId PK
+        uniqueidentifier OrganizationId FK
+        uniqueidentifier WarehouseId FK
+        uniqueidentifier LocationId FK
+        uniqueidentifier VariantSnapshotId FK
+        timestamp RowVer
+    }
+    inv_InventoryDocumentLines {
+        uniqueidentifier DocumentLineId PK
+        uniqueidentifier DocumentId FK
+        int LineNumber
+        uniqueidentifier VariantSnapshotId FK
+        uniqueidentifier ConversionSnapshotId FK
+    }
+    inv_InventoryDocuments {
+        uniqueidentifier DocumentId PK
+        varchar DocumentNo
+        varchar DocumentType FK
+        varchar DocumentStatus
+        uniqueidentifier OrganizationId FK
+        uniqueidentifier WarehouseId FK
+        uniqueidentifier FromWarehouseId FK
+        uniqueidentifier ToWarehouseId FK
+    }
+    inv_InventoryLots {
+        uniqueidentifier LotId PK
+        uniqueidentifier OrganizationId
+        uniqueidentifier WarehouseId
+        uniqueidentifier VariantRef
+        varchar SkuCode
+    }
+    inv_InventoryReasonCodes {
+        varchar ReasonCode PK
+        nvarchar ReasonName
+        varchar ReasonGroup
+        bit AllowPositiveQty
+        bit AllowNegativeQty
+        bit IsActive
+    }
+    inv_InventoryReservationHeaders {
+        uniqueidentifier ReservationHeaderId PK
+        varchar ReservationCode
+        uniqueidentifier OrganizationId FK
+        uniqueidentifier WarehouseId FK
+        varchar RefType
+        varchar Status FK
+    }
+    inv_InventoryReservationLines {
+        uniqueidentifier ReservationLineId PK
+        uniqueidentifier ReservationHeaderId FK
+        int LineNumber
+        uniqueidentifier LocationId FK
+        uniqueidentifier VariantSnapshotId FK
+        uniqueidentifier ConversionSnapshotId FK
+        varchar Status FK
+    }
+    inv_InventoryTxnLines {
+        uniqueidentifier InventoryTxnLineId PK
+        uniqueidentifier InventoryTxnId FK
+        uniqueidentifier DocumentLineId FK
+        int LineNumber
+        uniqueidentifier OrganizationId FK
+        uniqueidentifier WarehouseId FK
+        uniqueidentifier LocationId FK
+        uniqueidentifier VariantSnapshotId FK
+        uniqueidentifier ConversionSnapshotId FK
+    }
+    inv_InventoryTxns {
+        uniqueidentifier InventoryTxnId PK
+        varchar TxnCode
+        varchar TxnType
+        varchar TxnSubType
+        varchar TxnStatus
+        varchar ReasonCode FK
+        uniqueidentifier OrganizationId FK
+        uniqueidentifier SourceWarehouseId FK
+        uniqueidentifier TargetWarehouseId FK
+        uniqueidentifier DocumentId FK
+    }
+    inv_Organizations {
+        uniqueidentifier OrganizationId PK
+        varchar OrganizationCode
+        nvarchar OrganizationName
+        varchar TaxCode
+        nvarchar AddressLine
+        bit IsActive
+        timestamp RowVer
+    }
+    inv_ProductUnitConversionSnapshots {
+        uniqueidentifier ConversionSnapshotId PK
+        uniqueidentifier ProductId
+        uniqueidentifier VariantSnapshotId FK
+        uniqueidentifier FromUnitRef
+        uniqueidentifier ToUnitRef
+        bit IsActive
+    }
+    inv_ReservationStatusLkp {
+        varchar StatusCode PK
+        nvarchar StatusName
+        bit IsFinal
+    }
+    inv_SerialItems {
+        uniqueidentifier SerialItemId PK
+        uniqueidentifier OrganizationId
+        uniqueidentifier WarehouseId
+        uniqueidentifier VariantRef
+        varchar SkuCode
+    }
+    inv_StockAdjustments {
+        uniqueidentifier AdjustmentId PK
+        varchar AdjustmentNo
+        uniqueidentifier OrganizationId
+        uniqueidentifier WarehouseId
+        uniqueidentifier VariantRef
+        varchar Status
+    }
+    inv_StocktakeHeaders {
+        uniqueidentifier StocktakeHeaderId PK
+        varchar StocktakeCode
+        uniqueidentifier OrganizationId FK
+        uniqueidentifier WarehouseId FK
+        datetime2 StocktakeDateUtc
+        varchar Status
+    }
+    inv_StocktakeLines {
+        uniqueidentifier StocktakeLineId PK
+        uniqueidentifier StocktakeHeaderId FK
+        int LineNumber
+        uniqueidentifier OrganizationId FK
+        uniqueidentifier WarehouseId FK
+        uniqueidentifier LocationId FK
+        uniqueidentifier VariantSnapshotId FK
+    }
+    inv_StockTransfers {
+        uniqueidentifier TransferId PK
+        varchar TransferNo
+        uniqueidentifier OrganizationId
+        uniqueidentifier FromWarehouseId
+        uniqueidentifier ToWarehouseId
+    }
+    inv_StorageLocations {
+        uniqueidentifier LocationId PK
+        uniqueidentifier WarehouseId FK
+        varchar LocationCode
+        nvarchar LocationName
+        varchar LocationType
+        uniqueidentifier ParentLocationId FK
+        bit IsActive
+    }
+    inv_Warehouses {
+        uniqueidentifier WarehouseId PK
+        uniqueidentifier OrganizationId FK
+        varchar WarehouseCode
+        nvarchar WarehouseName
+        varchar WarehouseType
+        bit IsActive
+        timestamp RowVer
+    }
+    msg_InboxMessages {
+        bigint InboxMessageId PK
+        uniqueidentifier MessageId
+        varchar EventName
+        varchar ConsumerName
+        uniqueidentifier CorrelationId
+        varchar Status
+    }
+    msg_OutboxMessages {
+        bigint OutboxMessageId PK
+        uniqueidentifier MessageId
+        varchar EventName
+        varchar AggregateType
+        varchar AggregateId
+        varchar Status
+    }
+    inv_StorageLocations ||--o{ inv_InventoryBalances : "LocationId"
+    inv_Organizations ||--}| inv_InventoryBalances : "OrganizationId"
+    inv_CatalogVariantSnapshots ||--}| inv_InventoryBalances : "VariantSnapshotId"
+    inv_Warehouses ||--}| inv_InventoryBalances : "WarehouseId"
+    inv_ProductUnitConversionSnapshots ||--o{ inv_InventoryDocumentLines : "ConversionSnapshotId"
+    inv_InventoryDocuments ||--}| inv_InventoryDocumentLines : "DocumentId"
+    inv_CatalogVariantSnapshots ||--}| inv_InventoryDocumentLines : "VariantSnapshotId"
+    inv_DocumentTypeLkp ||--}| inv_InventoryDocuments : "DocumentType"
+    inv_Warehouses ||--o{ inv_InventoryDocuments : "FromWarehouseId"
+    inv_Organizations ||--}| inv_InventoryDocuments : "OrganizationId"
+    inv_Warehouses ||--o{ inv_InventoryDocuments : "ToWarehouseId"
+    inv_Warehouses ||--o{ inv_InventoryDocuments : "WarehouseId"
+    inv_Organizations ||--}| inv_InventoryReservationHeaders : "OrganizationId"
+    inv_ReservationStatusLkp ||--}| inv_InventoryReservationHeaders : "Status"
+    inv_Warehouses ||--}| inv_InventoryReservationHeaders : "WarehouseId"
+    inv_ProductUnitConversionSnapshots ||--o{ inv_InventoryReservationLines : "ConversionSnapshotId"
+    inv_InventoryReservationHeaders ||--}| inv_InventoryReservationLines : "ReservationHeaderId"
+    inv_StorageLocations ||--o{ inv_InventoryReservationLines : "LocationId"
+    inv_ReservationStatusLkp ||--}| inv_InventoryReservationLines : "Status"
+    inv_CatalogVariantSnapshots ||--}| inv_InventoryReservationLines : "VariantSnapshotId"
+    inv_ProductUnitConversionSnapshots ||--o{ inv_InventoryTxnLines : "ConversionSnapshotId"
+    inv_InventoryDocumentLines ||--o{ inv_InventoryTxnLines : "DocumentLineId"
+    inv_InventoryTxns ||--}| inv_InventoryTxnLines : "InventoryTxnId"
+    inv_StorageLocations ||--o{ inv_InventoryTxnLines : "LocationId"
+    inv_Organizations ||--}| inv_InventoryTxnLines : "OrganizationId"
+    inv_CatalogVariantSnapshots ||--}| inv_InventoryTxnLines : "VariantSnapshotId"
+    inv_Warehouses ||--}| inv_InventoryTxnLines : "WarehouseId"
+    inv_InventoryDocuments ||--o{ inv_InventoryTxns : "DocumentId"
+    inv_Organizations ||--}| inv_InventoryTxns : "OrganizationId"
+    inv_InventoryReasonCodes ||--}| inv_InventoryTxns : "ReasonCode"
+    inv_Warehouses ||--o{ inv_InventoryTxns : "SourceWarehouseId"
+    inv_Warehouses ||--o{ inv_InventoryTxns : "TargetWarehouseId"
+    inv_CatalogVariantSnapshots ||--o{ inv_ProductUnitConversionSnapshots : "VariantSnapshotId"
+    inv_Organizations ||--}| inv_StocktakeHeaders : "OrganizationId"
+    inv_Warehouses ||--}| inv_StocktakeHeaders : "WarehouseId"
+    inv_StocktakeHeaders ||--}| inv_StocktakeLines : "StocktakeHeaderId"
+    inv_StorageLocations ||--o{ inv_StocktakeLines : "LocationId"
+    inv_Organizations ||--}| inv_StocktakeLines : "OrganizationId"
+    inv_CatalogVariantSnapshots ||--}| inv_StocktakeLines : "VariantSnapshotId"
+    inv_Warehouses ||--}| inv_StocktakeLines : "WarehouseId"
+    inv_StorageLocations ||--o{ inv_StorageLocations : "ParentLocationId"
+    inv_Warehouses ||--}| inv_StorageLocations : "WarehouseId"
+    inv_Organizations ||--}| inv_Warehouses : "OrganizationId"

@@ -1,0 +1,88 @@
+using ERP.BuildingBlocks.Messaging;
+using ERP.BuildingBlocks.Middleware;
+using ERP.BuildingBlocks.Observability;
+using ERP.BuildingBlocks.Resilience;
+using ERP.BuildingBlocks.Security.Authorization;
+using ERP.BuildingBlocks.Tenancy;
+using OrderService.Data;
+using OrderService.Repositories;
+using OrderService.Services;
+using OrderService.Workers;
+
+var builder = WebApplication.CreateBuilder(args);
+
+builder.Services.AddControllers();
+builder.Services.AddEndpointsApiExplorer();
+builder.Services.AddSwaggerGen();
+builder.Services.AddTransient<CorrelationIdDelegatingHandler>();
+builder.Services.AddTransient<ResilientHttpDelegatingHandler>();
+builder.Services.AddSingleton<IEventBusPublisher, RabbitMqEventPublisher>();
+
+builder.Services.AddCors(o => o.AddPolicy("AllowFrontend", p =>
+    p.WithOrigins("http://localhost:5173", "http://127.0.0.1:5173", "http://localhost:3000", "http://localhost:5000", "http://localhost:5100")
+     .AllowAnyHeader()
+     .AllowAnyMethod()
+     .WithExposedHeaders("X-Correlation-Id")));
+
+builder.Services.AddErpSecurity(builder.Configuration);
+
+var invUrl = builder.Configuration["Services:InventoryBaseUrl"] ?? "http://localhost:5165";
+builder.Services.AddHttpClient("InventoryApi", c =>
+{
+    c.BaseAddress = new Uri(invUrl);
+    c.Timeout = TimeSpan.FromSeconds(10);
+}).AddHttpMessageHandler<CorrelationIdDelegatingHandler>()
+  .AddHttpMessageHandler<ResilientHttpDelegatingHandler>();
+
+var crmUrl = builder.Configuration["Services:CrmBaseUrl"] ?? "http://localhost:5105";
+builder.Services.AddHttpClient("CrmApi", c =>
+{
+    c.BaseAddress = new Uri(crmUrl);
+    c.Timeout = TimeSpan.FromSeconds(10);
+}).AddHttpMessageHandler<CorrelationIdDelegatingHandler>()
+  .AddHttpMessageHandler<ResilientHttpDelegatingHandler>();
+
+var accountingUrl = builder.Configuration["Services:AccountingBaseUrl"] ?? "http://localhost:5108";
+builder.Services.AddHttpClient("AccountingApi", c =>
+{
+    c.BaseAddress = new Uri(accountingUrl);
+    c.Timeout = TimeSpan.FromSeconds(10);
+}).AddHttpMessageHandler<CorrelationIdDelegatingHandler>()
+  .AddHttpMessageHandler<ResilientHttpDelegatingHandler>();
+
+var platformUrl = builder.Configuration["Services:PlatformBaseUrl"] ?? "http://localhost:5107";
+builder.Services.AddHttpClient("PlatformApi", c =>
+{
+    c.BaseAddress = new Uri(platformUrl);
+    c.Timeout = TimeSpan.FromSeconds(10);
+}).AddHttpMessageHandler<CorrelationIdDelegatingHandler>()
+  .AddHttpMessageHandler<ResilientHttpDelegatingHandler>();
+
+// Dependency Injection (4-layer architecture)
+builder.Services.AddSingleton<OrderDbContext>();
+builder.Services.AddScoped<OrderRepository>();
+builder.Services.AddScoped<PaymentRepository>();
+builder.Services.AddScoped<OrderAppService>();
+builder.Services.AddScoped<PaymentAppService>();
+
+// Background Workers (Auto-Cancel Expired Orders + Outbox Relay)
+builder.Services.AddHostedService<OrderExpirationWorker>();
+builder.Services.AddHostedService<OutboxRelayWorker>();
+
+var app = builder.Build();
+app.UseErpMetrics("order-service");
+app.UseMiddleware<CorrelationIdMiddleware>();
+app.UseMiddleware<GlobalExceptionMiddleware>();
+if (app.Environment.IsDevelopment()) { app.UseSwagger(); app.UseSwaggerUI(); }
+app.UseCors("AllowFrontend");
+app.UseAuthentication();
+app.UseMiddleware<TenantContextMiddleware>();
+app.UseAuthorization();
+app.MapGet("/health", () => Results.Ok(new
+{
+    status = "healthy",
+    service = "ERP-ELITE Order Service V2 (Pagination + HMAC Webhook + Workers)",
+    timestampUtc = DateTime.UtcNow
+}));
+app.MapControllers();
+app.Run();

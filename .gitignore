@@ -1,0 +1,77 @@
+# SQL scripts & database assets (excluded from remote repository)
+SQL/
+
+# GitHub Actions workflows (excluded for OAuth push without workflow scope)
+.github/workflows/
+
+# Local AI agent tooling, skills, governance & session scratch files
+.agent/
+.agents/
+.ai/
+.claude/
+AGENTS.md
+Rules.md
+skills-lock.json
+task_plan.md
+findings.md
+progress.md
+project-structure.json
+.tmp/
+
+# Personal notes, interview prep & draft documents
+docs/Cauhoi_PV.txt
+docs/ERP_ELITE_Cam_Nang_Phong_Van_Microservices.docx
+docs/doc.docx
+docs/superpowers/
+
+# Local auto-deploy hash state cache
+.deploy-state.json
+
+# .NET build outputs & IDE
+**/bin/
+**/obj/
+.vs/
+*.user
+
+# Node / Vite
+node_modules/
+WEB/dist/
+
+# Python tooling
+scripts/scraper/.venv/
+scripts/scraper/.pytest_tmp/
+scripts/scraper/data/
+**/__pycache__/
+.pytest_cache/
+
+# Office / Word temporary lock files
+~$*
+
+# Secrets & local environment overrides (NEVER commit real secrets)
+**/.env
+**/.env.*
+!**/.env.example
+**/appsettings.Development.json
+**/appsettings.Local.json
+**/appsettings.Production.json
+**/appsettings.Staging.json
+**/secrets.json
+*.secret
+*.pfx
+*.p12
+*.pem
+*.key
+*.jks
+*.ppk
+id_rsa*
+id_ed25519*
+
+# QA & MCP runtime artifacts and generated reports
+.playwright-mcp/
+QA/artifacts/
+QA/reports/
+QA/web/dist/
+**/playwright-report/
+**/test-results/
+
+

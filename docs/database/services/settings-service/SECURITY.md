@@ -1,0 +1,20 @@
+# SettingsService — 26-29. Multi-Tenancy, Security, Audit & Cache
+
+## 26. Multi-Tenancy
+- **Chiến lược:** Shared Database / Shared Schema (OrganizationId discriminator)
+- **Số lệnh gọi `sp_set_session_context` trong mã nguồn:** `0` (`VERIFIED_SOURCE`).
+- **Số RLS Security Policy đang bật trên DB:** `0` (`VERIFIED_RUNTIME`).
+
+## 27. Security & Sensitive Data Inventory (1 cột nhạy cảm)
+- **Xác thực ứng dụng:** JWT Bearer (`AddErpSecurity`) + `DynamicPermissionPolicyProvider` + `PermissionAuthorizationHandler`.
+- **Xác thực kết nối DB:** Local dùng Windows Integrated Security (`ADMIN`); Docker Compose dùng `sa` (**vi phạm Least Privilege** — 0 SQL user/role riêng theo service).
+| Table | Column | Classification | Current Protection |
+| --- | --- | --- | --- |
+| cfg.SettingDefinitions | DisplayName | Internal-Confidential / PII | Application RBAC + Tenant Filter |
+
+
+## 28. Audit
+- **Audit Tables / Triggers:** Không có Immutable Trigger trên DB này; theo dõi qua cột CreatedAtUtc/UpdatedAtUtc và X-Correlation-Id.
+
+## 29. Cache
+- **Hiện trạng Cache:** HybridCacheService (IMemoryCache ONLY — keys cfg:definitions [15m], cfg:eff:{org}:{br}:{uid} [3m], cfg:features:{org} [3m])

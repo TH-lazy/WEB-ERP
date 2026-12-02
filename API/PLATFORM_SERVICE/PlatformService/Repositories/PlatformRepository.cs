@@ -1,0 +1,189 @@
+using System.Data;
+using Dapper;
+using PlatformService.Data;
+using PlatformService.Models;
+
+namespace PlatformService.Repositories
+{
+    public class PlatformRepository
+    {
+        private readonly PlatformDbContext _db;
+
+        public PlatformRepository(PlatformDbContext db) => _db = db;
+
+        public async Task<(IReadOnlyList<dynamic> Items, int TotalCount, int UnreadCount)> GetNotificationsPagedAsync(
+            Guid? organizationId, bool onlyUnread, int page, int pageSize)
+        {
+            using var conn = _db.CreateConnection();
+            using var multi = await conn.QueryMultipleAsync(
+                "ntf.usp_Notification_GetPaged",
+                new { OrganizationId = organizationId, OnlyUnread = onlyUnread, Page = page, PageSize = pageSize },
+                commandType: CommandType.StoredProcedure);
+            var items = (await multi.ReadAsync<dynamic>()).ToList();
+            var counts = await multi.ReadFirstOrDefaultAsync<dynamic>() as IDictionary<string, object>;
+            int total = counts != null && counts.TryGetValue("TotalCount", out var tc) && tc != null ? Convert.ToInt32(tc) : 0;
+            int unread = counts != null && counts.TryGetValue("UnreadCount", out var uc) && uc != null ? Convert.ToInt32(uc) : 0;
+            return (items, total, unread);
+        }
+
+        public async Task<dynamic?> CreateNotificationIdempotentAsync(NotificationEventRequest req)
+        {
+            using var conn = _db.CreateConnection();
+            return await conn.QueryFirstOrDefaultAsync<dynamic>(
+                "ntf.usp_Notification_CreateIdempotent",
+                new
+                {
+                    req.MessageId,
+                    req.OrganizationId,
+                    req.RecipientRef,
+                    req.Channel,
+                    req.Category,
+                    req.Severity,
+                    req.Title,
+                    req.Body,
+                    req.ReferenceType,
+                    req.ReferenceNo
+                },
+                commandType: CommandType.StoredProcedure);
+        }
+
+        public async Task<int> MarkNotificationReadAsync(Guid? notificationId, Guid? organizationId)
+        {
+            using var conn = _db.CreateConnection();
+            var res = await conn.QueryFirstOrDefaultAsync<dynamic>(
+                "ntf.usp_Notification_MarkRead",
+                new { NotificationId = notificationId, OrganizationId = organizationId },
+                commandType: CommandType.StoredProcedure);
+            return res != null ? (int)res.AffectedRows : 0;
+        }
+
+        public async Task<StoredFileDto?> SaveFileMetadataAsync(StoredFileDto dto)
+        {
+            using var conn = _db.CreateConnection();
+            return await conn.QueryFirstOrDefaultAsync<StoredFileDto>(
+                "fil.usp_File_SaveMetadata",
+                new
+                {
+                    dto.FileId,
+                    dto.OrganizationId,
+                    dto.Category,
+                    dto.OriginalFileName,
+                    dto.StoredPath,
+                    dto.ContentType,
+                    dto.SizeBytes,
+                    dto.Sha256Hash,
+                    dto.ReferenceType,
+                    dto.ReferenceId,
+                    dto.UploadedBy
+                },
+                commandType: CommandType.StoredProcedure);
+        }
+
+        public async Task<(IReadOnlyList<StoredFileDto> Items, int TotalCount)> GetFilesPagedAsync(
+            Guid? organizationId, string? category, int page, int pageSize)
+        {
+            using var conn = _db.CreateConnection();
+            using var multi = await conn.QueryMultipleAsync(
+                "fil.usp_File_GetPaged",
+                new { OrganizationId = organizationId, Category = category, Page = page, PageSize = pageSize },
+                commandType: CommandType.StoredProcedure);
+            var items = (await multi.ReadAsync<StoredFileDto>()).ToList();
+            var total = await multi.ReadFirstOrDefaultAsync<int>();
+            return (items, total);
+        }
+
+        public async Task<StoredFileDto?> GetFileByIdAsync(Guid fileId)
+        {
+            using var conn = _db.CreateConnection();
+            return await conn.QueryFirstOrDefaultAsync<StoredFileDto>(
+                "fil.usp_File_GetById",
+                new { FileId = fileId },
+                commandType: CommandType.StoredProcedure);
+        }
+
+        public async Task<int> SoftDeleteFileAsync(Guid fileId, Guid? organizationId)
+        {
+            using var conn = _db.CreateConnection();
+            var res = await conn.QueryFirstOrDefaultAsync<dynamic>(
+                "fil.usp_File_SoftDelete",
+                new { FileId = fileId, OrganizationId = organizationId },
+                commandType: CommandType.StoredProcedure);
+            return res != null ? (int)res.AffectedRows : 0;
+        }
+
+        public async Task<IReadOnlyList<dynamic>> GetPlansAsync()
+        {
+            using var conn = _db.CreateConnection();
+            return (await conn.QueryAsync<dynamic>("sub.usp_Plan_GetAll", commandType: CommandType.StoredProcedure)).ToList();
+        }
+
+        public async Task<dynamic?> GetSubscriptionByOrgAsync(Guid organizationId)
+        {
+            using var conn = _db.CreateConnection();
+            return await conn.QueryFirstOrDefaultAsync<dynamic>(
+                "sub.usp_Subscription_GetByOrg",
+                new { OrganizationId = organizationId },
+                commandType: CommandType.StoredProcedure);
+        }
+
+        public async Task<dynamic?> ChangePlanAsync(Guid organizationId, string organizationCode, string planCode, string billingCycle)
+        {
+            using var conn = _db.CreateConnection();
+            return await conn.QueryFirstOrDefaultAsync<dynamic>(
+                "sub.usp_Subscription_ChangePlan",
+                new { OrganizationId = organizationId, OrganizationCode = organizationCode, PlanCode = planCode, BillingCycle = billingCycle },
+                commandType: CommandType.StoredProcedure);
+        }
+
+        public async Task<IReadOnlyList<dynamic>> GetWorkflowDefinitionsAsync()
+        {
+            using var conn = _db.CreateConnection();
+            return (await conn.QueryAsync<dynamic>("wf.usp_Workflow_GetDefinitions", commandType: CommandType.StoredProcedure)).ToList();
+        }
+
+        public async Task<(IReadOnlyList<dynamic> Items, int TotalCount)> GetApprovalsPagedAsync(
+            Guid? organizationId, string? status, int page, int pageSize)
+        {
+            using var conn = _db.CreateConnection();
+            using var multi = await conn.QueryMultipleAsync(
+                "wf.usp_Approval_GetPaged",
+                new { OrganizationId = organizationId, Status = status, Page = page, PageSize = pageSize },
+                commandType: CommandType.StoredProcedure);
+            var items = (await multi.ReadAsync<dynamic>()).ToList();
+            var total = await multi.ReadFirstOrDefaultAsync<int>();
+            return (items, total);
+        }
+
+        public async Task<dynamic?> SubmitApprovalAsync(Guid organizationId, SubmitApprovalRequest req)
+        {
+            using var conn = _db.CreateConnection();
+            return await conn.QueryFirstOrDefaultAsync<dynamic>(
+                "wf.usp_Approval_Submit",
+                new
+                {
+                    OrganizationId = organizationId,
+                    req.WorkflowCode,
+                    req.DocumentNo,
+                    req.Amount,
+                    req.Summary,
+                    req.RequestedBy
+                },
+                commandType: CommandType.StoredProcedure);
+        }
+
+        public async Task<dynamic?> DecideApprovalAsync(Guid requestId, DecideApprovalRequest req)
+        {
+            using var conn = _db.CreateConnection();
+            return await conn.QueryFirstOrDefaultAsync<dynamic>(
+                "wf.usp_Approval_Decide",
+                new
+                {
+                    RequestId = requestId,
+                    req.Decision,
+                    req.Actor,
+                    req.Comment
+                },
+                commandType: CommandType.StoredProcedure);
+        }
+    }
+}

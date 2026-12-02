@@ -1,0 +1,255 @@
+namespace ProductService.Models
+{
+    public class ProductFilterQuery
+    {
+        public Guid? OrganizationId { get; set; }
+        public string? IndustryCode { get; set; }
+        public string? Search { get; set; }
+        public Guid? CategoryId { get; set; }
+        public Guid? BrandId { get; set; }
+        public decimal? MinPrice { get; set; }
+        public decimal? MaxPrice { get; set; }
+        public bool? IsActive { get; set; } = true;
+        public bool? IsSellable { get; set; }
+        public string? InventoryTrackingType { get; set; }
+        public string SortBy { get; set; } = "code_asc"; // code_asc | name_asc | price_asc | price_desc | newest
+        public int Page { get; set; } = 1;
+        public int PageSize { get; set; } = 50;
+    }
+
+    public class CreateProductRequest
+    {
+        public Guid? OrganizationId { get; set; }
+        public string? IndustryCode { get; set; }
+        public string ProductCode { get; set; } = string.Empty;
+        public string ProductName { get; set; } = string.Empty;
+        public string? ShortName { get; set; }
+        public Guid CategoryId { get; set; }
+        public Guid? BrandId { get; set; }
+        public Guid? BaseUnitId { get; set; }
+        public string ProductType { get; set; } = "Simple"; // Simple / Variant / Service
+        public string? Barcode { get; set; }
+        public string? Sku { get; set; }
+        public string? ManufacturerPartNo { get; set; }
+        public string InventoryTrackingType { get; set; } = "STANDARD"; // STANDARD | SERIAL_IMEI | LOT_EXPIRY | WEIGHT_FORMULA | COMBO_BUNDLE
+        public int WarrantyMonths { get; set; } = 12;
+        public string WarrantyType { get; set; } = "MANUFACTURER"; // MANUFACTURER | STORE | EXCHANGE_1_1 | LIFETIME_CARE | NO_WARRANTY
+        public decimal ReorderPoint { get; set; } = 5;
+        public string? SpecificationsJson { get; set; }
+        public string? Description { get; set; }
+        public bool IsSellable { get; set; } = true;
+        public bool IsPurchasable { get; set; } = true;
+        public bool HasVariant { get; set; }
+        public decimal? DefaultPrice { get; set; }
+    }
+
+    public class UpdateProductRequest
+    {
+        public string ProductName { get; set; } = string.Empty;
+        public string? ShortName { get; set; }
+        public Guid CategoryId { get; set; }
+        public Guid? BrandId { get; set; }
+        public Guid? BaseUnitId { get; set; }
+        public string? Barcode { get; set; }
+        public string? Sku { get; set; }
+        public string? ManufacturerPartNo { get; set; }
+        public string InventoryTrackingType { get; set; } = "STANDARD";
+        public int WarrantyMonths { get; set; } = 12;
+        public string WarrantyType { get; set; } = "MANUFACTURER";
+        public decimal ReorderPoint { get; set; } = 5;
+        public string? SpecificationsJson { get; set; }
+        public string? Description { get; set; }
+        public bool IsActive { get; set; } = true;
+        public bool IsSellable { get; set; } = true;
+        public bool IsPurchasable { get; set; } = true;
+    }
+
+    public class CreateVariantRequest
+    {
+        public string VariantCode { get; set; } = string.Empty;
+        public string VariantName { get; set; } = string.Empty;
+        public string? Barcode { get; set; }
+        public string? Sku { get; set; }
+        public string? Description { get; set; }
+        public decimal? Price { get; set; }
+    }
+
+    public class SetVariantPriceRequest
+    {
+        public decimal Price { get; set; }
+    }
+
+    public class UpsertUnitConversionRequest
+    {
+        public Guid FromUnitId { get; set; }
+        public Guid ToUnitId { get; set; }
+        public decimal MultiplyValue { get; set; }
+        public string? Notes { get; set; }
+    }
+
+    public class UnitConversionEdge
+    {
+        public Guid ConversionId { get; set; }
+        public Guid ProductId { get; set; }
+        public Guid FromUnitId { get; set; }
+        public string FromUnitCode { get; set; } = string.Empty;
+        public string FromUnitName { get; set; } = string.Empty;
+        public Guid ToUnitId { get; set; }
+        public string ToUnitCode { get; set; } = string.Empty;
+        public string ToUnitName { get; set; } = string.Empty;
+        public decimal MultiplyValue { get; set; }
+        public string? Notes { get; set; }
+    }
+
+    public class UnitConversionResult
+    {
+        public Guid ProductId { get; set; }
+        public string FromUnitCode { get; set; } = string.Empty;
+        public string ToUnitCode { get; set; } = string.Empty;
+        public decimal InputQty { get; set; }
+        public decimal ConversionFactor { get; set; }
+        public decimal OutputQty { get; set; }
+        public List<string> Path { get; set; } = new();
+    }
+
+    public class CategoryDto
+    {
+        public Guid CategoryId { get; set; }
+        public Guid? OrganizationId { get; set; }
+        public string? IndustryCode { get; set; }
+        public string CategoryCode { get; set; } = string.Empty;
+        public string CategoryName { get; set; } = string.Empty;
+        public Guid? ParentCategoryId { get; set; }
+        public int DisplayOrder { get; set; }
+        public string? AttributeSchemaJson { get; set; }
+        public decimal DefaultVatRate { get; set; } = 10m;
+        public bool ShowOnBackoffice { get; set; } = true;
+        public bool ShowOnStorefront { get; set; } = true;
+        public bool IsActive { get; set; }
+        public int ProductCount { get; set; }
+        public int TotalProductCount { get; set; }
+    }
+
+    public class CategoryTreeNode : CategoryDto
+    {
+        public List<CategoryTreeNode> Children { get; set; } = new();
+    }
+
+    public class CreateCategoryRequest
+    {
+        public string CategoryCode { get; set; } = string.Empty;
+        public string CategoryName { get; set; } = string.Empty;
+        public string? IndustryCode { get; set; }
+        public Guid? ParentCategoryId { get; set; }
+        public int DisplayOrder { get; set; }
+        public string? AttributeSchemaJson { get; set; }
+        public decimal DefaultVatRate { get; set; } = 10m;
+        public bool ShowOnBackoffice { get; set; } = true;
+        public bool ShowOnStorefront { get; set; } = true;
+        public bool IsActive { get; set; } = true;
+    }
+
+    public class UpdateCategoryRequest
+    {
+        public string CategoryName { get; set; } = string.Empty;
+        public string? IndustryCode { get; set; }
+        public Guid? ParentCategoryId { get; set; }
+        public int DisplayOrder { get; set; }
+        public string? AttributeSchemaJson { get; set; }
+        public decimal DefaultVatRate { get; set; } = 10m;
+        public bool ShowOnBackoffice { get; set; } = true;
+        public bool ShowOnStorefront { get; set; } = true;
+        public bool IsActive { get; set; } = true;
+    }
+
+    public class MergeCategoryRequest
+    {
+        public Guid SourceCategoryId { get; set; }
+        public Guid TargetCategoryId { get; set; }
+        public bool DeactivateSource { get; set; } = true;
+    }
+
+    public class PriceScheduleDto
+    {
+        public Guid PriceScheduleId { get; set; }
+        public Guid OrganizationId { get; set; }
+        public string IndustryCode { get; set; } = string.Empty;
+        public string ItemCode { get; set; } = string.Empty;
+        public string ItemName { get; set; } = string.Empty;
+        public string UnitCode { get; set; } = "KG";
+        public decimal BuyPrice { get; set; }
+        public decimal SellPrice { get; set; }
+        public string PricingMode { get; set; } = "DAILY_MARKET";
+        public DateTime EffectiveFromUtc { get; set; }
+        public DateTime? EffectiveToUtc { get; set; }
+        public string? Note { get; set; }
+        public bool IsActive { get; set; }
+        public bool IsCurrentlyEffective { get; set; }
+        public string? CreatedBy { get; set; }
+        public DateTime CreatedAtUtc { get; set; }
+    }
+
+    public class UpsertPriceScheduleRequest
+    {
+        public Guid? PriceScheduleId { get; set; }
+        public string IndustryCode { get; set; } = string.Empty;
+        public string ItemCode { get; set; } = string.Empty;
+        public string ItemName { get; set; } = string.Empty;
+        public string UnitCode { get; set; } = "KG";
+        public decimal BuyPrice { get; set; }
+        public decimal SellPrice { get; set; }
+        public string PricingMode { get; set; } = "DAILY_MARKET";
+        public DateTime? EffectiveFromUtc { get; set; }
+        public DateTime? EffectiveToUtc { get; set; }
+        public string? Note { get; set; }
+    }
+
+    public class PricingFormulaDto
+    {
+        public Guid FormulaId { get; set; }
+        public Guid OrganizationId { get; set; }
+        public string IndustryCode { get; set; } = string.Empty;
+        public string FormulaCode { get; set; } = string.Empty;
+        public string FormulaName { get; set; } = string.Empty;
+        public string FormulaType { get; set; } = "JEWELRY_GOLD_CRAFT";
+        public string ExpressionText { get; set; } = string.Empty;
+        public string DefaultUnitCode { get; set; } = "CHI";
+        public decimal DefaultLaborFee { get; set; }
+        public decimal DefaultStoneFee { get; set; }
+        public decimal DefaultCraftFee { get; set; }
+        public decimal DefaultPrepFee { get; set; }
+        public decimal DefaultWastagePct { get; set; }
+        public decimal DefaultTaxRate { get; set; }
+        public bool IsActive { get; set; }
+    }
+
+    public class UpsertPricingFormulaRequest
+    {
+        public Guid? FormulaId { get; set; }
+        public string IndustryCode { get; set; } = string.Empty;
+        public string FormulaCode { get; set; } = string.Empty;
+        public string FormulaName { get; set; } = string.Empty;
+        public string FormulaType { get; set; } = "JEWELRY_GOLD_CRAFT";
+        public string ExpressionText { get; set; } = string.Empty;
+        public string DefaultUnitCode { get; set; } = "CHI";
+        public decimal DefaultLaborFee { get; set; }
+        public decimal DefaultStoneFee { get; set; }
+        public decimal DefaultCraftFee { get; set; }
+        public decimal DefaultPrepFee { get; set; }
+        public decimal DefaultWastagePct { get; set; }
+        public decimal DefaultTaxRate { get; set; }
+        public bool IsActive { get; set; } = true;
+    }
+
+    public class CreateBrandRequest
+    {
+        public string BrandCode { get; set; } = string.Empty;
+        public string BrandName { get; set; } = string.Empty;
+    }
+
+    public class CreateUnitRequest
+    {
+        public string UnitCode { get; set; } = string.Empty;
+        public string UnitName { get; set; } = string.Empty;
+    }
+}

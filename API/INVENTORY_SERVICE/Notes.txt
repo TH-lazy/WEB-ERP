@@ -1,0 +1,5 @@
+- products và inventory khác nhau chổ nào có phải nó là 2 service khác nhau?
+
+- có phải nếu update 1 lần nhiều table trong store thì phải dùng POST hay không? PUT và PATCH chỉ update trong vòng 1 object?
+
+- Idempotent là gì? //Siêu quan trọng

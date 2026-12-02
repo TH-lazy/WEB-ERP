@@ -1,0 +1,6 @@
+/* Shared table & filter primitives are loaded globally via styles/components.css */
+.stock-kpi-strip {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(195px, 1fr));
+  gap: 0.9rem;
+}

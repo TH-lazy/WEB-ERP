@@ -1,0 +1,71 @@
+# ERP ELITE — Isolated Enterprise QA Platform Stack (Zero Production Coupling)
+# Run independently: docker compose -f QA/deployment/docker-compose.qa.yml up --build -d
+# Stopping this stack has ZERO effect on ERP ELITE runtime services.
+
+services:
+  qa-sqlserver:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    container_name: erp-qa-sqlserver
+    environment:
+      ACCEPT_EULA: "Y"
+      MSSQL_SA_PASSWORD: "${QA_SQL_PASSWORD:?QA_SQL_PASSWORD environment variable is required}"
+    ports:
+      - "1434:1433"
+    volumes:
+      - erp_qa_sql_data:/var/opt/mssql
+    networks:
+      - erp-qa-net
+    mem_limit: 2g
+
+  qa-api:
+    build:
+      context: ../src
+      dockerfile: ../deployment/Dockerfile.qa-dotnet
+      args:
+        PROJECT_PATH: ERP.QA.Api/ERP.QA.Api.csproj
+        DLL_NAME: ERP.QA.Api.dll
+    container_name: erp-qa-api
+    environment:
+      ASPNETCORE_URLS: "http://+:5200"
+      QaStorage__Provider: "SqlServer"
+      ConnectionStrings__QaDatabase: "Server=qa-sqlserver;Database=Shop_QaDb;User Id=sa;Password=${QA_SQL_PASSWORD:?QA_SQL_PASSWORD environment variable is required};TrustServerCertificate=True"
+      QaPlatform__WorkspaceRoot: "/workspace"
+    ports:
+      - "5200:5200"
+    volumes:
+      - ../..:/workspace:ro
+      - erp_qa_artifacts:/app/artifacts
+    depends_on:
+      - qa-sqlserver
+    networks:
+      - erp-qa-net
+    mem_limit: 1g
+
+  qa-worker:
+    build:
+      context: ../src
+      dockerfile: ../deployment/Dockerfile.qa-dotnet
+      args:
+        PROJECT_PATH: ERP.QA.Worker/ERP.QA.Worker.csproj
+        DLL_NAME: ERP.QA.Worker.dll
+    container_name: erp-qa-worker
+    environment:
+      QaStorage__Provider: "SqlServer"
+      ConnectionStrings__QaDatabase: "Server=qa-sqlserver;Database=Shop_QaDb;User Id=sa;Password=${QA_SQL_PASSWORD:?QA_SQL_PASSWORD environment variable is required};TrustServerCertificate=True"
+      QaPlatform__WorkspaceRoot: "/workspace"
+    volumes:
+      - ../..:/workspace:ro
+      - erp_qa_artifacts:/app/artifacts
+    depends_on:
+      - qa-sqlserver
+    networks:
+      - erp-qa-net
+    mem_limit: 1g
+
+networks:
+  erp-qa-net:
+    driver: bridge
+
+volumes:
+  erp_qa_sql_data:
+  erp_qa_artifacts:

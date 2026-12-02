@@ -1,0 +1,52 @@
+/* ==========================================================================
+   BACKOFFICE ERP B2B SHELL — HIGH-PRECISION WORKSPACE + COLLAPSIBLE RAIL
+   ========================================================================== */
+
+.layout-container {
+  display: flex;
+  min-height: 100vh;
+  background: var(--bg-canvas);
+  color: var(--text-main);
+}
+
+.main-content {
+  flex: 1;
+  min-width: 0;
+  margin-left: 264px;
+  display: flex;
+  flex-direction: column;
+  background-color: var(--bg-canvas);
+  transition: margin-left var(--transition);
+}
+
+.layout-container.is-collapsed .main-content {
+  margin-left: 72px;
+}
+
+.page-wrapper {
+  flex: 1;
+  padding: 1.5rem 1.75rem 2.5rem;
+}
+
+.erp-mobile-backdrop {
+  display: none;
+}
+
+@media (max-width: 1024px) {
+  .main-content,
+  .layout-container.is-collapsed .main-content {
+    margin-left: 0;
+  }
+
+  .page-wrapper {
+    padding: 1.15rem 1rem 2rem;
+  }
+
+  .erp-mobile-backdrop {
+    display: block;
+    position: fixed;
+    inset: 0;
+    background: rgba(15, 23, 42, 0.52);
+    z-index: 95;
+  }
+}

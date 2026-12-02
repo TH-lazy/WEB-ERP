@@ -1,0 +1,115 @@
+.invoice-paper {
+  background: var(--bg-surface);
+  color: var(--text-main);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  padding: 2.5rem;
+  display: flex;
+  flex-direction: column;
+  gap: 2rem;
+  max-width: 920px;
+  box-shadow: var(--shadow-sm);
+}
+
+.invoice-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 1.5rem;
+  flex-wrap: wrap;
+  padding-bottom: 1.5rem;
+  border-bottom: 2px solid var(--border-highlight);
+}
+
+.invoice-org-block {
+  display: flex;
+  gap: 1rem;
+  align-items: flex-start;
+}
+
+.invoice-logo-mark {
+  width: 54px;
+  height: 54px;
+  background: var(--primary);
+  color: #ffffff;
+  border-radius: var(--radius-md);
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.invoice-doc-meta {
+  text-align: right;
+}
+
+.invoice-doc-meta h2 {
+  font-size: 1.5rem;
+  font-weight: 800;
+  color: var(--primary);
+  letter-spacing: 0.02em;
+}
+
+.invoice-parties {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 1.5rem;
+  flex-wrap: wrap;
+}
+
+.invoice-stamp {
+  font-size: 1.25rem;
+  font-weight: 800;
+  color: var(--success);
+  border: 2.5px solid var(--success);
+  padding: 0.35rem 1rem;
+  border-radius: var(--radius-xs);
+  letter-spacing: 0.06em;
+  transform: rotate(-6deg);
+}
+
+.invoice-bottom {
+  display: grid;
+  grid-template-columns: 1.35fr 1fr;
+  gap: 2rem;
+  padding-top: 1rem;
+}
+
+@media (max-width: 768px) {
+  .invoice-paper {
+    padding: 1.35rem;
+  }
+
+  .invoice-doc-meta {
+    text-align: left;
+  }
+
+  .invoice-bottom {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media print {
+  .hide-on-print,
+  .sidebar,
+  .erp-header {
+    display: none !important;
+  }
+
+  .layout-container,
+  .main-content,
+  .page-wrapper {
+    margin: 0 !important;
+    padding: 0 !important;
+    background: #ffffff !important;
+  }
+
+  .invoice-paper {
+    background: #ffffff !important;
+    color: #0f172a !important;
+    border: none !important;
+    box-shadow: none !important;
+    padding: 0 !important;
+    max-width: 100% !important;
+  }
+}

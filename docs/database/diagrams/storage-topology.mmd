@@ -1,0 +1,14 @@
+flowchart TB
+    subgraph LOCAL["Local Runtime Environment (ADMIN — VERIFIED_RUNTIME)"]
+        SQL19["SQL Server 2019 Express (15.0.2000.5)<br/>Recovery: SIMPLE | Collation: SQL_Latin1_General_CP1_CI_AS<br/>9 Online DBs | Total Data: ~592 MB | Total Log: ~1,096 MB"]
+        LOCAL_FS["Local Disk Storage<br/>PlatformService/Storage/Uploads<br/>QA/artifacts/evidence & qa-state.json"]
+        MEM["In-Process IMemoryCache<br/>(Identity, Product, Settings, Platform, Accounting)"]
+    end
+
+    subgraph DOCKER["Docker Compose Topology (docker-compose.yml & docker-compose.qa.yml)"]
+        SQL22["erp-sqlserver: SQL Server 2022 (:1433)<br/>Volume: erp_sql_data"]
+        QA_SQL22["erp-qa-sqlserver: SQL Server 2022 (:1434)<br/>Shop_QaDb | Volume: erp_qa_sql_data"]
+        D_REDIS["erp-redis: Redis 7 (:6379) — UNWIRED in C#"]
+        D_RMQ["erp-rabbitmq: RabbitMQ 3 (:5672/:15672) — Optional HTTP"]
+        D_MEILI["erp-meilisearch: Meilisearch v1.11 (:7700) — Dry-Run"]
+    end

@@ -1,0 +1,60 @@
+flowchart TB
+    WEB["WEB Frontend SPA (React 19 / Vite 8 :5173, 16 Multi-Store Ports)"]
+    GW["ApiGateway (:5100) — Reverse Proxy, Rate Limit, OWASP Headers, Blocks /events"]
+    WEB --> GW
+
+    subgraph ERP_SERVICES["ERP ELITE Core Microservices (.NET 8 + Dapper + 100% Stored Procedures)"]
+        ID["IdentityService (:5101)<br/>+ IdentityOutboxWorker"]
+        SET["SettingsService (:5106)"]
+        CAT["ProductService (:5102)<br/>+ MeilisearchSyncService"]
+        INV["InventoryService (:5165)"]
+        ORD["OrderService (:5103)<br/>+ OrderExpirationWorker<br/>+ OutboxRelayWorker"]
+        PUR["PurchaseService (:5104)"]
+        CRM["CrmService (:5105)"]
+        PLT["PlatformService (:5107)"]
+        ACC["AccountingService (:5108)"]
+    end
+
+    GW --> ID & SET & CAT & INV & ORD & PUR & CRM & PLT & ACC
+
+    subgraph SQL_INSTANCE["Microsoft SQL Server 2019 Express (ADMIN) — Database-per-Service"]
+        DB_ID[("Shop_IdentityDb<br/>31 tables | iam, msg")]
+        DB_SET[("Shop_SettingsDb<br/>10 tables | cfg")]
+        DB_CAT[("Shop_CatalogDb<br/>17 tables | cat, sec RLS")]
+        DB_INV[("Shop_InventoryDb<br/>25 tables | inv, msg")]
+        DB_ORD[("Shop_OrderDb<br/>14 tables | ord, msg")]
+        DB_PUR[("Shop_PurchaseDb<br/>6 tables | pur")]
+        DB_CRM[("Shop_CrmDb<br/>8 tables | crm, msg")]
+        DB_PLT[("Shop_PlatformDb<br/>8 tables | fil, ntf, sub, wf, msg")]
+        DB_ACC[("Shop_AccountingDb<br/>4 tables | acc, msg")]
+    end
+
+    ID --> DB_ID
+    SET --> DB_SET
+    CAT --> DB_CAT
+    INV --> DB_INV
+    ORD --> DB_ORD
+    PUR --> DB_PUR
+    CRM --> DB_CRM
+    PLT --> DB_PLT
+    ACC --> DB_ACC
+
+    subgraph NON_REL["Auxiliary & Non-Relational Infrastructure"]
+        REDIS["Redis 7 (:6379)<br/>Configured in Docker ONLY<br/>NOT wired in C# DI"]
+        RMQ["RabbitMQ 3 (:5672/:15672)<br/>Optional HTTP Mgmt Publish<br/>Default Enabled=false"]
+        MEILI["Meilisearch v1.11 (:7700)<br/>Optional Dry-Run Default"]
+        FS["Local File Storage<br/>PlatformService/Storage/Uploads"]
+    end
+
+    ID -. "Optional HTTP Publish" .-> RMQ
+    ORD -. "Optional HTTP Publish" .-> RMQ
+    CAT -. "Optional Dry-Run Sync" .-> MEILI
+    PLT --> FS
+
+    subgraph QA_STACK["Isolated Enterprise QA Platform (Zero Production Coupling)"]
+        QA_API["ERP.QA.Api (:5200) & ERP.QA.Worker"]
+        QA_JSON["JsonFileQaRepository (Local Default)<br/>+ LocalEvidenceStore (SHA-256)"]
+        DB_QA[("Shop_QaDb (DDL Migration 01+02)<br/>15 tables | Docker SQL 2022 :1434")]
+        QA_API --> QA_JSON
+        QA_API -. "SqlServer Provider" .-> DB_QA
+    end

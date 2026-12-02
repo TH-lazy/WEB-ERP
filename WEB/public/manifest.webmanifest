@@ -1,0 +1,16 @@
+{
+  "name": "ERP ELITE — Handheld & POS PWA",
+  "short_name": "ERP Handheld",
+  "description": "Ứng dụng PWA Mobile quét mã vạch, kiểm kê kho & bán hàng Offline-First cho chuỗi ERP ELITE.",
+  "start_url": "/admin/handheld",
+  "display": "standalone",
+  "background_color": "#0f172a",
+  "theme_color": "#0d7377",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}

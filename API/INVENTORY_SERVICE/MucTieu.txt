@@ -1,0 +1,12 @@
+- API Gateway
+- Service Registry
+- Service Layer
+- Authorization Server
+- Distributed Data Layer
+- Distributed Cache
+- Distributed Messaging
+- Monitoring (Metrics)
+- Centralized Logging
+- middleware
+- caching
+- message queue

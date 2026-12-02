@@ -1,0 +1,5 @@
+/* Shared voucher form primitives are loaded globally via styles/components.css */
+.voucher-meta-badge {
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+}

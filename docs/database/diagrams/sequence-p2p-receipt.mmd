@@ -1,0 +1,18 @@
+sequenceDiagram
+    autonumber
+    actor Staff as Warehouse Staff
+    participant INV as InventoryService (:5165)
+    participant PUR as PurchaseService (:5104)
+    participant PDB as Shop_PurchaseDb
+    participant IDB as Shop_InventoryDb
+
+    Staff->>INV: POST /api/InventoryBalance/receipt-po (BusinessDocNo=PO-...)
+    INV->>PUR: POST /api/purchaseorders/record-receipt (Lines)
+    PUR->>PDB: SP pur.usp_PurchaseOrder_RecordReceipt (UPDLOCK, HOLDLOCK)
+    Note over PUR,PDB: Blocks Over-Receiving (THROW 50002) & Auto-Creates pur.SupplierDebts (AP)
+    PDB-->>PUR: PO Updated (PARTIALLY_RECEIVED / RECEIVED) + AP Recorded
+    PUR-->>INV: 200 OK
+    INV->>IDB: SP inv.usp_ReceiptPo_Create (TVP inv.tt_ReceiptLine -> MWAC AvgCost + Ledger)
+    Note over INV,IDB: RISK-TXN-003: If InventoryDb fails here, PurchaseDb is NOT compensated!
+    IDB-->>INV: Receipt Document Created
+    INV-->>Staff: 200 OK (PurchaseOrderStatus=SYNCED)

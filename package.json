@@ -1,0 +1,23 @@
+{
+  "name": "erp-elite-workspace",
+  "private": true,
+  "scripts": {
+    "deploy": "powershell -ExecutionPolicy Bypass -File scripts/deploy-local.ps1",
+    "deploy:multiport": "powershell -ExecutionPolicy Bypass -File scripts/deploy-local.ps1 -MultiPort",
+    "deploy:watch": "powershell -ExecutionPolicy Bypass -File scripts/deploy-local.ps1 -Watch",
+    "deploy:force": "powershell -ExecutionPolicy Bypass -File scripts/deploy-local.ps1 -ForceSql -Test",
+    "deploy:sql": "powershell -ExecutionPolicy Bypass -File scripts/deploy-sql-and-seed.ps1",
+    "web:multiport": "node scripts/multi-port-web-server.mjs",
+    "stop": "powershell -ExecutionPolicy Bypass -File scripts/stop-all-dev.ps1",
+    "verify": "powershell -ExecutionPolicy Bypass -File scripts/verify-project.ps1",
+    "verify:quick": "powershell -ExecutionPolicy Bypass -File scripts/verify-project.ps1 -Quick"
+  },
+  "devDependencies": {
+    "@eslint-react/eslint-plugin": "^5.30.6",
+    "@eslint/js": "^10.0.1",
+    "eslint": "^10.15.0",
+    "globals": "^17.14.0",
+    "prettier": "^3.10.1",
+    "vitest": "^5.1.1"
+  }
+}

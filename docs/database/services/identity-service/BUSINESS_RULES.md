@@ -1,0 +1,17 @@
+# IdentityService — 16. Business Rules & 17. State Machine
+
+## 16. Business Rules Đang Được Thực thi (`ENFORCED`)
+
+| Rule ID | Rule Name | Description | Trigger | Validation | Enforcement Layer | Related Tables | Expected Result | Test Case | Evidence |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| BR-IAM-001 | Anti-Account-Enumeration & Lockout | Trả về thông báo lỗi đăng nhập chung cho mọi trường hợp sai mật khẩu/không tồn tại/bị khóa; ghi nhận số lần thất bại và khóa tài khoản tạm thời. | POST /api/auth/login | VerifyPassword PBKDF2-HMAC-SHA256 (100,000 iter) + IsLocked/LockedUntilUtc | Application + DB SP (iam.usp_Auth_RecordLoginFailure) | iam.Users | 401 Unauthorized với GenericLoginError | TEST-IAM-001 | AuthService.cs:L51-L70; JwtTokenService.cs:L166-L196 |
+| BR-IAM-002 | Refresh Token Rotation & Reuse Detection | Mỗi lần xoay Refresh Token phải vô hiệu hóa token cũ; nếu phát hiện tái sử dụng token đã thu hồi, lập tức thu hồi toàn bộ phiên và ném THROW 50008. | POST /api/auth/refresh | Kiểm tra RevokedAtUtc / ReplacedByTokenId trong SP | Database SP (iam.usp_Auth_RotateRefreshToken) | iam.RefreshTokens, iam.UserSessions | Cấp cặp token mới hoặc thu hồi toàn bộ phiên (50008) | TEST-IAM-002 | SQL/Func/02_Auth.sql:L221-L242; AuthService.cs:L221-L245 |
+| BR-IAM-003 | Multi-Store Staff Isolation vs Customer Ecosystem SSO | Tài khoản STAFF bị cô lập 100% theo OrganizationId; tài khoản CUSTOMER chỉ được đăng nhập liên cửa hàng khi cùng EcosystemId và CustomerAuthMode = ECOSYSTEM_SSO. | POST /api/auth/login | TenantAuthPolicy.EvaluateLoginScope() | Application Domain (ERP.BuildingBlocks) | iam.Users, iam.Organizations, iam.Ecosystems | Cho phép hoặc chặn (401 + Audit ACCESS_DENIED) | TEST-IAM-003 | TenantAuthPolicy.cs:L18-L66; AuthService.cs:L112-L125 |
+| BR-IAM-004 | Default Deny, Explicit DENY > ALLOW & Privilege Ceiling | Mặc định từ chối; quyền DENY tường minh luôn ghi đè ALLOW; Admin không được tự sửa quyền bản thân và không được cấp quyền vượt quá tập quyền mình sở hữu (trừ SYS_ADMIN). | Mọi API có [Authorize] & API gán quyền | PermissionEvaluator.IsAuthorized / EvaluatePrivilegeCeiling / IsAuthorizedForTargetScope | Application Security + DB SP (iam.usp_Iam_SetUserPermissionOverride) | iam.UserPermissions, iam.RolePermissions, iam.UserRoleScopes | 403 Forbidden nếu vi phạm | TEST-IAM-004 | PermissionAuthorization.cs:L53-L155; IamAdminService.cs:L77-L111 |
+| BR-IAM-005 | Immutable Security Audit Trail | Cấm tuyệt đối mọi lệnh UPDATE hoặc DELETE trên bảng iam.AuthorizationAuditLogs bằng Trigger INSTEAD OF. | UPDATE / DELETE trên iam.AuthorizationAuditLogs | Trigger iam.TR_IAM_AuthAuditLogs_Immutable | Database Trigger | iam.AuthorizationAuditLogs | Từ chối giao dịch (THROW lỗi bất biến) | TEST-IAM-005 | Shop_IdentityDb.sys.triggers (VERIFIED_RUNTIME); SQL/Table/08_V6_Iam_Security_Hardening.sql |
+| BR-IAM-006 | TOTP MFA & One-Time Recovery Codes | Nếu tài khoản đã bật MFA (IsEnabled=1), đăng nhập bắt buộc phải có mã TOTP 6 số hợp lệ hoặc Recovery Code dùng 1 lần (lưu SHA-256). | POST /api/auth/login | TotpHelper.VerifyTotp / ConsumeRecoveryCodeAsync | Application + Database SP | iam.UserMfaMethods, iam.UserRecoveryCodes | Trả MfaRequired=true nếu thiếu mã, 401 nếu sai | TEST-IAM-006 | AuthService.cs:L73-L100 |
+
+
+## 17. State Machine
+
+_Not Applicable — Service chủ yếu quản lý Master/Configuration/Ledger CRUD (trạng thái nhị phân `IsActive` hoặc Append-Only)._

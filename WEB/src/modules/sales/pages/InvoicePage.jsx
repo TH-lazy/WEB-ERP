@@ -1,0 +1,146 @@
+import { useCallback, useEffect, useState } from 'react';
+import { AlertCircle, CheckCircle, FileText, Printer, RefreshCw } from 'lucide-react';
+import { orderService } from '../../../services/orderService';
+import { useTenantAuth } from '../../../context/TenantAuthContext';
+import Pagination from '../../../components/Pagination';
+import { formatVnd } from '../../../data/multiIndustrySeed';
+
+function InvoicePage() {
+  const { activeOrg } = useTenantAuth();
+  const [invoices, setInvoices] = useState({ items: [], totalCount: 0 });
+  const [orders, setOrders] = useState([]);
+  const [selectedOrderId, setSelectedOrderId] = useState('');
+  const [buyerTaxCode, setBuyerTaxCode] = useState('');
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
+  const [feedback, setFeedback] = useState(null);
+  const [busy, setBusy] = useState(false);
+
+  const loadData = useCallback(async () => {
+    try {
+      const [invRes, ordRes] = await Promise.all([
+        orderService.getInvoices(page, pageSize),
+        orderService.getOrdersPaged({ page: 1, pageSize: 30 }),
+      ]);
+      setInvoices({ items: invRes?.items || [], totalCount: Number(invRes?.totalCount || 0) });
+      setOrders(ordRes?.items || []);
+      if (ordRes?.items?.[0] && !selectedOrderId) {
+        setSelectedOrderId(ordRes.items[0].orderId || ordRes.items[0].OrderId);
+      }
+    } catch {
+      // ignore offline
+    }
+  }, [page, pageSize, selectedOrderId]);
+
+  useEffect(() => {
+    const t = setTimeout(() => { loadData(); }, 0);
+    return () => clearTimeout(t);
+  }, [loadData, activeOrg.organizationId]);
+
+  const handleIssue = async (e) => {
+    e.preventDefault();
+    if (!selectedOrderId) return;
+    setBusy(true);
+    setFeedback(null);
+    try {
+      const res = await orderService.issueInvoice(selectedOrderId, buyerTaxCode.trim());
+      const invNo = res?.data?.invoiceNo || res?.data?.InvoiceNo || 'HĐĐT';
+      setFeedback({ type: 'success', text: `Đã phát hành Hóa đơn điện tử GTGT ${invNo} (Ký hiệu 1C26TYY theo NĐ 123/TT 78).` });
+      setBuyerTaxCode('');
+      loadData();
+    } catch (err) {
+      setFeedback({ type: 'error', text: err.message || 'Không thể phát hành hóa đơn.' });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="page-container">
+      <div className="page-header-actions">
+        <div className="header-title">
+          <h1>Hóa đơn Điện tử GTGT (Chuẩn NĐ 123 / TT 78)</h1>
+          <p>Phát hành và quản lý hóa đơn trực tiếp từ đơn hàng <code>ord.SalesInvoices</code> của <strong>{activeOrg?.organizationCode}</strong>.</p>
+        </div>
+        <div className="header-buttons">
+          <button type="button" className="btn-outline" onClick={loadData}><RefreshCw size={15} /> Làm mới</button>
+          <button type="button" className="btn-secondary" onClick={() => window.print()}><Printer size={15} /> In danh sách</button>
+        </div>
+      </div>
+
+      {feedback && (
+        <div className={`alert-banner ${feedback.type}`}>
+          {feedback.type === 'success' ? <CheckCircle size={16} /> : <AlertCircle size={16} />}
+          <span>{feedback.text}</span>
+        </div>
+      )}
+
+      <form onSubmit={handleIssue} className="card" style={{ marginBottom: '1.25rem', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '0.85rem', alignItems: 'end' }}>
+        <div className="input-field">
+          <label>Chọn đơn hàng cần xuất Hóa đơn GTGT</label>
+          <select value={selectedOrderId} onChange={(e) => setSelectedOrderId(e.target.value)} required>
+            <option value="">-- Chọn đơn hàng --</option>
+            {orders.map((o) => (
+              <option key={o.orderId || o.OrderId} value={o.orderId || o.OrderId}>
+                {o.orderNo || o.OrderNo} — {o.customerName || o.CustomerName || 'Khách lẻ'} ({formatVnd(o.grandTotal ?? o.GrandTotal ?? 0)})
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className="input-field">
+          <label>Mã số thuế người mua (tuỳ chọn)</label>
+          <input value={buyerTaxCode} onChange={(e) => setBuyerTaxCode(e.target.value)} placeholder="VD: 0312345678" />
+        </div>
+        <button type="submit" className="btn-primary" disabled={busy}>
+          <FileText size={16} /> {busy ? 'Đang phát hành...' : 'Phát hành Hóa đơn GTGT'}
+        </button>
+      </form>
+
+      <div className="card table-container">
+        <div className="table-header">
+          <h3>Sổ Hóa đơn đã phát hành ({invoices.totalCount})</h3>
+        </div>
+        <table className="data-table">
+          <thead>
+            <tr>
+              <th>Số Hóa đơn</th>
+              <th>Ký hiệu</th>
+              <th>Mã Đơn hàng</th>
+              <th>Người mua / MST</th>
+              <th className="num-cell">Tiền hàng</th>
+              <th className="num-cell">Thuế GTGT</th>
+              <th className="num-cell">Tổng thanh toán</th>
+              <th>Trạng thái</th>
+            </tr>
+          </thead>
+          <tbody>
+            {invoices.items.length === 0 ? (
+              <tr><td colSpan={8} className="text-muted" style={{ textAlign: 'center', padding: '1.5rem' }}>Chưa có hóa đơn GTGT nào được phát hành.</td></tr>
+            ) : (
+              invoices.items.map((inv) => (
+                <tr key={inv.invoiceId || inv.InvoiceId}>
+                  <td><code>{inv.invoiceNo || inv.InvoiceNo}</code></td>
+                  <td><code>{inv.invoiceSeries || inv.InvoiceSeries}</code></td>
+                  <td><code>{inv.orderNo || inv.OrderNo}</code></td>
+                  <td>
+                    <strong>{inv.buyerName || inv.BuyerName}</strong>
+                    {(inv.buyerTaxCode || inv.BuyerTaxCode) && (
+                      <div className="text-muted" style={{ fontSize: '0.76rem' }}>MST: {inv.buyerTaxCode || inv.BuyerTaxCode}</div>
+                    )}
+                  </td>
+                  <td className="num-cell tabular">{formatVnd(inv.subTotal ?? inv.SubTotal ?? 0)}</td>
+                  <td className="num-cell tabular">{formatVnd(inv.taxAmount ?? inv.TaxAmount ?? 0)}</td>
+                  <td className="num-cell tabular"><strong>{formatVnd(inv.grandTotal ?? inv.GrandTotal ?? 0)}</strong></td>
+                  <td><span className="badge badge-success">{inv.invoiceStatus || inv.InvoiceStatus}</span></td>
+                </tr>
+              ))
+            )}
+          </tbody>
+        </table>
+        <Pagination page={page} pageSize={pageSize} totalCount={invoices.totalCount} onPageChange={setPage} onPageSizeChange={(n) => { setPageSize(n); setPage(1); }} itemLabel="hóa đơn" />
+      </div>
+    </div>
+  );
+}
+
+export default InvoicePage;

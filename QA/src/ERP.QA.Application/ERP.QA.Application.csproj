@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\ERP.QA.Domain\ERP.QA.Domain.csproj" />
+    <ProjectReference Include="..\ERP.QA.Contracts\ERP.QA.Contracts.csproj" />
+    <ProjectReference Include="..\ERP.QA.RunnerAdapters\ERP.QA.RunnerAdapters.csproj" />
+  </ItemGroup>
+</Project>
