@@ -253,6 +253,72 @@ namespace InventoryService.Services
         public Task<dynamic> UpsertCatalogSnapshotAsync(CatalogSnapshotSyncRequest req) =>
             _repository.UpsertCatalogSnapshotAsync(req);
 
+        public Task<List<StorageLocationDto>> GetStorageLocationsAsync(Guid? organizationId, Guid? warehouseId = null, bool includeInactive = false) =>
+            _repository.GetStorageLocationsAsync(organizationId, warehouseId, includeInactive);
+
+        public async Task<StorageLocationDto> UpsertStorageLocationAsync(Guid organizationId, UpsertStorageLocationRequest req, string? actorUsername)
+        {
+            if (req.WarehouseId == Guid.Empty)
+                throw new BusinessException("WarehouseId không hợp lệ.");
+
+            var (code, type) = ProductProfileValidator.ValidateStorageLocation(req.LocationCode, req.LocationName, req.LocationType);
+            req.LocationCode = code;
+            req.LocationName = req.LocationName.Trim();
+            req.LocationType = type;
+
+            try
+            {
+                return await _repository.UpsertStorageLocationAsync(organizationId, req, actorUsername);
+            }
+            catch (KeyNotFoundException ex)
+            {
+                throw new NotFoundException(ex.Message);
+            }
+            catch (InvalidOperationException ex)
+            {
+                throw new BusinessException(ex.Message, ErrorCodes.Conflict, ex);
+            }
+            catch (SqlException ex)
+            {
+                throw MapV4SqlException(ex);
+            }
+        }
+
+        public Task<List<ProductWarehouseLocationDto>> GetProductLocationsAsync(Guid? organizationId, Guid? productRef, Guid? variantRef) =>
+            _repository.GetProductLocationsAsync(organizationId, productRef, variantRef);
+
+        public Task<string?> GetWarehouseCodeAsync(Guid warehouseId, Guid? organizationId) =>
+            _repository.GetWarehouseCodeAsync(warehouseId, organizationId);
+
+        public async Task<AssignStockLocationResult> AssignStockLocationAsync(Guid organizationId, AssignStockLocationRequest req, string? actorUsername)
+        {
+            if (req.WarehouseId == Guid.Empty)
+                throw new BusinessException("WarehouseId không hợp lệ.");
+            if (req.VariantRef == Guid.Empty)
+                throw new BusinessException("VariantRef không hợp lệ.");
+            if (req.TargetLocationId == Guid.Empty)
+                throw new BusinessException("Vị trí kệ đích (TargetLocationId) không hợp lệ.");
+            if (req.MoveQty.HasValue && req.MoveQty.Value <= 0)
+                throw new BusinessException("Số lượng chuyển vị trí phải lớn hơn 0.", ErrorCodes.InvalidQuantity);
+
+            try
+            {
+                return await _repository.AssignStockLocationAsync(organizationId, req, actorUsername);
+            }
+            catch (KeyNotFoundException ex)
+            {
+                throw new NotFoundException(ex.Message);
+            }
+            catch (InvalidOperationException ex)
+            {
+                throw new BusinessException(ex.Message, ErrorCodes.ValidationError, ex);
+            }
+            catch (SqlException ex)
+            {
+                throw MapV4SqlException(ex);
+            }
+        }
+
         private static Exception MapV4SqlException(SqlException ex) => ex.Number switch
         {
             50001 => new NotFoundException(ex.Message),

@@ -285,5 +285,85 @@ namespace InventoryService.Controllers
             var data = await _service.UpsertCatalogSnapshotAsync(request);
             return Ok(ApiResponse<object>.Ok(data, "Đồng bộ CatalogVariantSnapshot sang Inventory thành công."));
         }
+
+        // =====================================================================
+        // VỊ TRÍ LƯU KHO (STORAGE LOCATIONS / BIN MANAGEMENT — INTERNAL ONLY)
+        // =====================================================================
+        [HttpGet("locations")]
+        [Authorize(Policy = "inventory.stock.view")]
+        public async Task<IActionResult> GetStorageLocations(
+            [FromQuery] Guid? warehouseId = null,
+            [FromQuery] bool includeInactive = false)
+        {
+            var data = await _service.GetStorageLocationsAsync(_tenant.OrganizationId, warehouseId, includeInactive);
+            if (string.Equals(_current.GetModuleScope("INVENTORY"), "WAREHOUSE", StringComparison.OrdinalIgnoreCase))
+            {
+                if (_current.AllowedWarehouses.Count == 0)
+                    return Ok(ApiResponse<IEnumerable<StorageLocationDto>>.Ok(Array.Empty<StorageLocationDto>(), "Tài khoản chưa được phân công kho hàng nào."));
+                var allowed = new HashSet<string>(_current.AllowedWarehouses, StringComparer.OrdinalIgnoreCase);
+                data = data.Where(x => allowed.Contains(x.WarehouseCode)).ToList();
+            }
+            return Ok(ApiResponse<List<StorageLocationDto>>.Ok(data, "Lấy sơ đồ vị trí kệ lưu kho thành công."));
+        }
+
+        [HttpPost("locations")]
+        [Authorize(Policy = "inventory.stock.adjust")]
+        public async Task<IActionResult> UpsertStorageLocation([FromBody] UpsertStorageLocationRequest request)
+        {
+            var orgId = _tenant.OrganizationId ?? Guid.Empty;
+            if (string.Equals(_current.GetModuleScope("INVENTORY"), "WAREHOUSE", StringComparison.OrdinalIgnoreCase))
+            {
+                var whCode = await _service.GetWarehouseCodeAsync(request.WarehouseId, _tenant.OrganizationId);
+                if (string.IsNullOrEmpty(whCode) || !_current.CanAccessWarehouse(whCode))
+                    return Forbid();
+            }
+            var data = await _service.UpsertStorageLocationAsync(orgId, request, _current.Username);
+            return Ok(ApiResponse<StorageLocationDto>.Ok(data, "Lưu vị trí kệ lưu kho thành công."));
+        }
+
+        [HttpGet("product/{productRef:guid}/locations")]
+        [Authorize(Policy = "inventory.stock.view")]
+        public async Task<IActionResult> GetProductLocations(Guid productRef)
+        {
+            var data = await _service.GetProductLocationsAsync(_tenant.OrganizationId, productRef, null);
+            if (string.Equals(_current.GetModuleScope("INVENTORY"), "WAREHOUSE", StringComparison.OrdinalIgnoreCase))
+            {
+                if (_current.AllowedWarehouses.Count == 0)
+                    return Ok(ApiResponse<IEnumerable<ProductWarehouseLocationDto>>.Ok(Array.Empty<ProductWarehouseLocationDto>(), "Tài khoản chưa được phân công kho hàng nào."));
+                var allowed = new HashSet<string>(_current.AllowedWarehouses, StringComparer.OrdinalIgnoreCase);
+                data = data.Where(x => allowed.Contains(x.WarehouseCode)).ToList();
+            }
+            return Ok(ApiResponse<List<ProductWarehouseLocationDto>>.Ok(data, "Lấy vị trí lưu kho theo sản phẩm thành công."));
+        }
+
+        [HttpGet("variant/{variantRef:guid}/locations")]
+        [Authorize(Policy = "inventory.stock.view")]
+        public async Task<IActionResult> GetVariantLocations(Guid variantRef)
+        {
+            var data = await _service.GetProductLocationsAsync(_tenant.OrganizationId, null, variantRef);
+            if (string.Equals(_current.GetModuleScope("INVENTORY"), "WAREHOUSE", StringComparison.OrdinalIgnoreCase))
+            {
+                if (_current.AllowedWarehouses.Count == 0)
+                    return Ok(ApiResponse<IEnumerable<ProductWarehouseLocationDto>>.Ok(Array.Empty<ProductWarehouseLocationDto>(), "Tài khoản chưa được phân công kho hàng nào."));
+                var allowed = new HashSet<string>(_current.AllowedWarehouses, StringComparer.OrdinalIgnoreCase);
+                data = data.Where(x => allowed.Contains(x.WarehouseCode)).ToList();
+            }
+            return Ok(ApiResponse<List<ProductWarehouseLocationDto>>.Ok(data, "Lấy vị trí lưu kho theo biến thể SKU thành công."));
+        }
+
+        [HttpPost("locations/assign")]
+        [Authorize(Policy = "inventory.stock.adjust")]
+        public async Task<IActionResult> AssignStockLocation([FromBody] AssignStockLocationRequest request)
+        {
+            var orgId = _tenant.OrganizationId ?? Guid.Empty;
+            if (string.Equals(_current.GetModuleScope("INVENTORY"), "WAREHOUSE", StringComparison.OrdinalIgnoreCase))
+            {
+                var whCode = await _service.GetWarehouseCodeAsync(request.WarehouseId, _tenant.OrganizationId);
+                if (string.IsNullOrEmpty(whCode) || !_current.CanAccessWarehouse(whCode))
+                    return Forbid();
+            }
+            var result = await _service.AssignStockLocationAsync(orgId, request, _current.Username);
+            return Ok(ApiResponse<AssignStockLocationResult>.Ok(result, "Cập nhật vị trí kệ lưu kho cho SKU thành công."));
+        }
     }
 }

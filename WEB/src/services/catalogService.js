@@ -83,6 +83,52 @@ export const catalogService = {
     return res?.data ?? null;
   },
 
+  async getProductImages(productId) {
+    const res = await apiRequest(`/api/products/${encodeURIComponent(productId)}/images`);
+    return res?.data ?? [];
+  },
+
+  async addProductImage(productId, payload) {
+    const res = await apiRequest(`/api/products/${encodeURIComponent(productId)}/images`, {
+      method: 'POST',
+      body: payload,
+    });
+    return res?.data ?? null;
+  },
+
+  async reorderProductImages(productId, orderedImageIds) {
+    const res = await apiRequest(`/api/products/${encodeURIComponent(productId)}/images/reorder`, {
+      method: 'PUT',
+      body: { orderedImageIds },
+    });
+    return res?.data ?? [];
+  },
+
+  async deleteProductImage(productId, imageId) {
+    const res = await apiRequest(
+      `/api/products/${encodeURIComponent(productId)}/images/${encodeURIComponent(imageId)}`,
+      { method: 'DELETE' }
+    );
+    return res?.data ?? null;
+  },
+
+  async getStorefrontDisplayConfig(organizationId, industryCode) {
+    const params = new URLSearchParams();
+    if (organizationId) params.set('organizationId', organizationId);
+    if (industryCode) params.set('industryCode', industryCode);
+    const q = params.toString() ? `?${params.toString()}` : '';
+    const res = await apiRequest(`/api/products/storefront-config${q}`);
+    return res?.data ?? null;
+  },
+
+  async saveStorefrontDisplayConfig(payload) {
+    const res = await apiRequest('/api/products/storefront-config', {
+      method: 'PUT',
+      body: payload,
+    });
+    return res?.data ?? null;
+  },
+
   async getCategories(options = false) {
     const opts = typeof options === 'boolean' ? { includeInactive: options } : options || {};
     const params = new URLSearchParams();

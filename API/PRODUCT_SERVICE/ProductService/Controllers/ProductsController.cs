@@ -89,7 +89,76 @@ namespace ProductService.Controllers
         public async Task<IActionResult> GetById(Guid productId)
         {
             var detail = await _service.GetDetailByIdAsync(productId);
+            if (!_current.IsAuthenticated || !_current.HasPermission("product.products.view_cost"))
+            {
+                var productProp = detail.GetType().GetProperty("product")?.GetValue(detail);
+                if (productProp is IDictionary<string, object> dict)
+                {
+                    foreach (var f in SensitiveCostFields) dict.Remove(f);
+                }
+            }
             return Ok(ApiResponse<object>.Ok(detail, "Lấy chi tiết sản phẩm thành công."));
+        }
+
+        [HttpGet("{productId:guid}/images")]
+        [AllowAnonymous]
+        public async Task<IActionResult> GetImages(Guid productId)
+        {
+            var images = await _service.GetProductImagesAsync(productId);
+            return Ok(ApiResponse<List<ProductImageDto>>.Ok(images, "Lấy danh sách hình ảnh sản phẩm thành công."));
+        }
+
+        [HttpPost("{productId:guid}/images")]
+        [Authorize(Policy = "product.products.update")]
+        public async Task<IActionResult> AddImage(Guid productId, [FromBody] AddProductImageRequest request)
+        {
+            var created = await _service.AddProductImageAsync(productId, request);
+            return Ok(ApiResponse<ProductImageDto>.Ok(created, "Thêm hình ảnh sản phẩm thành công."));
+        }
+
+        [HttpPut("{productId:guid}/images/reorder")]
+        [Authorize(Policy = "product.products.update")]
+        public async Task<IActionResult> ReorderImages(Guid productId, [FromBody] ReorderProductImagesRequest request)
+        {
+            var updated = await _service.ReorderProductImagesAsync(productId, request);
+            return Ok(ApiResponse<List<ProductImageDto>>.Ok(updated, "Cập nhật thứ tự hình ảnh sản phẩm thành công."));
+        }
+
+        [HttpDelete("{productId:guid}/images/{imageId:guid}")]
+        [Authorize(Policy = "product.products.update")]
+        public async Task<IActionResult> DeleteImage(Guid productId, Guid imageId)
+        {
+            await _service.DeleteProductImageAsync(productId, imageId);
+            return Ok(ApiResponse<object>.Ok(new { productId, imageId }, "Đã xóa hình ảnh sản phẩm."));
+        }
+
+        /// <summary>
+        /// Đọc cấu hình hiển thị Storefront theo Doanh nghiệp & Ngành hàng (dùng cho PDP & Trang quản trị Storefront).
+        /// </summary>
+        [HttpGet("storefront-config")]
+        [AllowAnonymous]
+        public async Task<IActionResult> GetStorefrontConfig(
+            [FromQuery] Guid? organizationId = null,
+            [FromQuery] string industryCode = "IND-PC")
+        {
+            var effectiveOrg = _tenant.OrganizationId ?? organizationId ?? Guid.Empty;
+            if (effectiveOrg == Guid.Empty)
+                return Ok(ApiResponse<StorefrontDisplayConfigDto?>.Ok(null, "Sử dụng cấu hình hiển thị Storefront mặc định."));
+
+            var cfg = await _service.GetStorefrontDisplayConfigAsync(effectiveOrg, industryCode);
+            return Ok(ApiResponse<StorefrontDisplayConfigDto?>.Ok(cfg, "Lấy cấu hình hiển thị Storefront thành công."));
+        }
+
+        /// <summary>
+        /// Lưu & xuất bản cấu hình hiển thị Storefront theo Doanh nghiệp & Ngành hàng.
+        /// </summary>
+        [HttpPut("storefront-config")]
+        [Authorize(Policy = "product.products.update")]
+        public async Task<IActionResult> UpsertStorefrontConfig([FromBody] UpsertStorefrontDisplayConfigRequest request)
+        {
+            var effectiveOrg = _tenant.OrganizationId ?? request.OrganizationId ?? Guid.Empty;
+            var saved = await _service.UpsertStorefrontDisplayConfigAsync(effectiveOrg, request, _current.Username);
+            return Ok(ApiResponse<StorefrontDisplayConfigDto>.Ok(saved, "Đã lưu cấu hình hiển thị Storefront."));
         }
 
         /// <summary>

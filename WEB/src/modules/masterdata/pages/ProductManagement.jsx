@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
 import {
   AlertCircle,
   ArrowRightLeft,
@@ -7,6 +8,8 @@ import {
   Edit3,
   Image as ImageIcon,
   Layers,
+  LayoutTemplate,
+  MapPin,
   Package,
   Plus,
   RefreshCw,
@@ -16,6 +19,7 @@ import {
   X,
 } from 'lucide-react';
 import { catalogService } from '../../../services/catalogService';
+import { inventoryService } from '../../../services/inventoryService';
 import { useTenantAuth } from '../../../context/TenantAuthContext';
 import Pagination from '../../../components/Pagination';
 import { formatVnd } from '../../../data/multiIndustrySeed';
@@ -26,6 +30,12 @@ import {
   parseJsonSafe,
   validateMasterCode,
 } from '../../../utils/masterDataIndustryConfig';
+import {
+  createEmptyRichProfile,
+  parseProductSpecificationsEnvelope,
+  serializeProductSpecificationsEnvelope,
+} from '../../../utils/productRichProfile';
+import RichProductContentEditor from '../components/RichProductContentEditor';
 
 function ProductManagement() {
   const { activeOrg, activeOrgId } = useTenantAuth();
@@ -55,8 +65,11 @@ function ProductManagement() {
   const [feedback, setFeedback] = useState(null);
 
   const [showForm, setShowForm] = useState(false);
-  const [formTab, setFormTab] = useState('basic'); // basic | specs | warranty
+  const [formTab, setFormTab] = useState('basic'); // basic | specs | media | location | warranty
   const [saving, setSaving] = useState(false);
+  const [storageLocations, setStorageLocations] = useState([]);
+  const [productBinRows, setProductBinRows] = useState([]);
+  const [detailBinRows, setDetailBinRows] = useState([]);
   const [form, setForm] = useState({
     productId: null,
     productCode: '',
@@ -76,6 +89,7 @@ function ProductManagement() {
     isActive: true,
     specs: {},
     customSpecs: [],
+    richProfile: createEmptyRichProfile(),
     convFromUnitId: '',
     convMultiplyValue: '',
     convNotes: '',
@@ -128,6 +142,12 @@ function ProductManagement() {
       setBrands(Array.isArray(brs) ? brs : []);
       setUnits(Array.isArray(uns) ? uns : []);
       setApiMode('live');
+
+      // Nạp sơ đồ vị trí kệ kho (không chặn load sản phẩm nếu InventoryService chưa bật)
+      inventoryService
+        .getStorageLocations('', false)
+        .then((locs) => setStorageLocations(Array.isArray(locs) ? locs : []))
+        .catch(() => setStorageLocations([]));
     } catch {
       setProducts([]);
       setTotalCount(0);
@@ -157,6 +177,7 @@ function ProductManagement() {
   }, [selectedCategoryObj, indCfg.product.defaultAttributes]);
 
   const openCreateForm = () => {
+    setProductBinRows([]);
     setForm({
       productId: null,
       productCode: '',
@@ -176,6 +197,7 @@ function ProductManagement() {
       isActive: true,
       specs: {},
       customSpecs: [],
+      richProfile: createEmptyRichProfile(),
       convFromUnitId: '',
       convMultiplyValue: '',
       convNotes: '',
@@ -185,19 +207,29 @@ function ProductManagement() {
     setFeedback(null);
   };
 
-  const openEditForm = (prd) => {
-    const rawSpecs = parseJsonSafe(prd.specificationsJson || prd.SpecificationsJson, {});
-    const specObj = rawSpecs && typeof rawSpecs === 'object' && !Array.isArray(rawSpecs) ? rawSpecs : {};
+  const openEditForm = async (prd) => {
+    const pid = prd.productId || prd.ProductId;
+    const { flatSpecs, richProfile } = parseProductSpecificationsEnvelope(prd.specificationsJson || prd.SpecificationsJson);
     const catObj = categories.find((c) => (c.categoryId || c.CategoryId) === (prd.categoryId || prd.CategoryId));
     const catSchema = parseJsonSafe(catObj?.attributeSchemaJson || catObj?.AttributeSchemaJson, null);
     const schemaFields = (Array.isArray(catSchema) && catSchema.length > 0) ? catSchema : (indCfg.product.defaultAttributes || []);
     const knownKeys = new Set(schemaFields.map((f) => f.key));
-    const customSpecs = Object.entries(specObj)
+    const customSpecs = Object.entries(flatSpecs)
       .filter(([k]) => !knownKeys.has(k))
       .map(([key, value]) => ({ key, value: String(value ?? '') }));
 
+    // Nếu chưa có ảnh trong richProfile, tự thêm ảnh đại diện đang có
+    const primaryUrl = prd.primaryImageUrl || prd.PrimaryImageUrl;
+    const hydratedRich =
+      richProfile.galleryImages.length === 0 && primaryUrl
+        ? {
+            ...richProfile,
+            galleryImages: [{ url: primaryUrl, caption: 'Ảnh đại diện hiện tại', tag: 'PRIMARY', isPrimary: true }],
+          }
+        : richProfile;
+
     setForm({
-      productId: prd.productId || prd.ProductId,
+      productId: pid,
       productCode: prd.productCode || prd.ProductCode || '',
       productName: prd.productName || prd.ProductName || '',
       categoryId: prd.categoryId || prd.CategoryId || '',
@@ -213,8 +245,9 @@ function ProductManagement() {
       reorderPoint: Number(prd.reorderPoint ?? prd.ReorderPoint ?? 5),
       description: prd.description || prd.Description || '',
       isActive: prd.isActive ?? prd.IsActive ?? true,
-      specs: specObj,
+      specs: flatSpecs,
       customSpecs,
+      richProfile: hydratedRich,
       convFromUnitId: '',
       convMultiplyValue: '',
       convNotes: '',
@@ -222,6 +255,39 @@ function ProductManagement() {
     setFormTab('basic');
     setShowForm(true);
     setFeedback(null);
+
+    // Tải vị trí kho thực tế & danh sách ảnh từ cat.ProductImages cho sản phẩm đang sửa
+    if (pid) {
+      inventoryService
+        .getProductWarehouseLocations(pid)
+        .then((rows) => setProductBinRows(Array.isArray(rows) ? rows : []))
+        .catch(() => setProductBinRows([]));
+
+      catalogService
+        .getProductImages(pid)
+        .then((imgs) => {
+          if (Array.isArray(imgs) && imgs.length > 0 && richProfile.galleryImages.length === 0) {
+            setForm((prev) =>
+              prev.productId !== pid
+                ? prev
+                : {
+                    ...prev,
+                    richProfile: {
+                      ...prev.richProfile,
+                      galleryImages: imgs.map((im, idx) => ({
+                        imageId: im.productImageId || im.ProductImageId,
+                        url: im.imageUrl || im.ImageUrl,
+                        caption: idx === 0 ? 'Ảnh đại diện' : `Góc chụp ${idx + 1}`,
+                        tag: idx === 0 ? 'PRIMARY' : 'ANGLE',
+                        isPrimary: idx === 0,
+                      })),
+                    },
+                  }
+            );
+          }
+        })
+        .catch(() => {});
+    }
   };
 
   const handleSaveProduct = async (e) => {
@@ -244,7 +310,7 @@ function ProductManagement() {
       return setFeedback({ type: 'error', text: 'Giá bán, thời hạn bảo hành và mức tồn kho tối thiểu không được âm.' });
     }
 
-    // Gom thông số kỹ thuật cấu trúc + mở rộng
+    // Gom thông số kỹ thuật cấu trúc + mở rộng + Hồ sơ chi tiết v2 (_richProfile)
     const mergedSpecs = {};
     activeAttributeFields.forEach((f) => {
       const v = String(form.specs?.[f.key] ?? '').trim();
@@ -255,7 +321,7 @@ function ProductManagement() {
       const v = String(cs.value || '').trim();
       if (k && v) mergedSpecs[k] = v;
     });
-    const specificationsJson = Object.keys(mergedSpecs).length > 0 ? JSON.stringify(mergedSpecs) : null;
+    const specificationsJson = serializeProductSpecificationsEnvelope(mergedSpecs, form.richProfile);
 
     setSaving(true);
     try {
@@ -295,7 +361,23 @@ function ProductManagement() {
         savedProductId = created?.productId || created?.ProductId;
       }
 
-      // Lưu quy đổi đơn vị tính nếu người dùng có khai báo ở Tab 3
+      // Lưu ảnh mới lên bảng cat.ProductImages (nếu có URL mới chưa có imageId)
+      if (savedProductId && Array.isArray(form.richProfile?.galleryImages) && form.richProfile.galleryImages.length > 0) {
+        const unsynced = form.richProfile.galleryImages.filter((im) => im.url && !im.imageId);
+        for (let i = 0; i < unsynced.length; i += 1) {
+          try {
+            await catalogService.addProductImage(savedProductId, {
+              imageUrl: unsynced[i].url,
+              displayOrder: i,
+              setAsPrimary: i === 0 && Boolean(unsynced[i].isPrimary),
+            });
+          } catch {
+            // Không chặn lưu sản phẩm chính nếu ảnh đã tồn tại hoặc lỗi tạm thời
+          }
+        }
+      }
+
+      // Lưu quy đổi đơn vị tính nếu người dùng có khai báo ở Tab Bảo hành & Quy đổi
       if (
         savedProductId &&
         form.convFromUnitId &&
@@ -339,6 +421,7 @@ function ProductManagement() {
 
   const handleInspectProduct = async (productId) => {
     setConvResult(null);
+    setDetailBinRows([]);
     try {
       const detail = await catalogService.getProductById(productId);
       setDetailData(detail);
@@ -349,6 +432,10 @@ function ProductManagement() {
           qty: 1,
         });
       }
+      inventoryService
+        .getProductWarehouseLocations(productId)
+        .then((rows) => setDetailBinRows(Array.isArray(rows) ? rows : []))
+        .catch(() => setDetailBinRows([]));
     } catch (err) {
       setFeedback({ type: 'error', text: err.message || 'Không thể tải chi tiết sản phẩm từ API.' });
     }
@@ -365,10 +452,12 @@ function ProductManagement() {
     }
   };
 
-  const detailSpecs = useMemo(() => {
+  const detailParsedEnvelope = useMemo(() => {
     const raw = detailData?.product?.SpecificationsJson || detailData?.product?.specificationsJson;
-    return parseJsonSafe(raw, {});
+    return parseProductSpecificationsEnvelope(raw);
   }, [detailData]);
+  const detailSpecs = detailParsedEnvelope.flatSpecs;
+  const detailRich = detailParsedEnvelope.richProfile;
 
   return (
     <div className="page-container">
@@ -387,6 +476,9 @@ function ProductManagement() {
           <button className="btn-outline" type="button" onClick={loadData}>
             <RefreshCw size={15} /> Làm mới
           </button>
+          <Link to="/admin/master/storefront-display" className="btn-outline">
+            <LayoutTemplate size={15} /> Quản lý hiển thị Storefront
+          </Link>
           <button className="btn-primary" type="button" onClick={openCreateForm}>
             <Plus size={16} /> Thêm sản phẩm
           </button>
@@ -432,10 +524,16 @@ function ProductManagement() {
               <Package size={14} /> 1. Phân loại & Nhận diện (*)
             </button>
             <button type="button" className={`tab-btn ${formTab === 'specs' ? 'active' : ''}`} onClick={() => setFormTab('specs')}>
-              <Cpu size={14} /> 2. Thông số kỹ thuật ({activeAttributeFields.length})
+              <Cpu size={14} /> 2. Thông số & Bảng chi tiết ({activeAttributeFields.length})
+            </button>
+            <button type="button" className={`tab-btn ${formTab === 'media' ? 'active' : ''}`} onClick={() => setFormTab('media')}>
+              <ImageIcon size={14} /> 3. Hình ảnh ({form.richProfile?.galleryImages?.length || 0}) & Mô tả bài viết
+            </button>
+            <button type="button" className={`tab-btn ${formTab === 'location' ? 'active' : ''}`} onClick={() => setFormTab('location')}>
+              <MapPin size={14} /> 4. Vị trí trong kho ({productBinRows.length})
             </button>
             <button type="button" className={`tab-btn ${formTab === 'warranty' ? 'active' : ''}`} onClick={() => setFormTab('warranty')}>
-              <ShieldCheck size={14} /> 3. Bảo hành, Quy đổi & Tồn tối thiểu
+              <ShieldCheck size={14} /> 5. Bảo hành, Size & Quy đổi
             </button>
           </div>
 
@@ -608,14 +706,160 @@ function ProductManagement() {
                 </button>
               </div>
 
+              <RichProductContentEditor
+                richProfile={form.richProfile}
+                onChange={(nextRich) => setForm({ ...form, richProfile: nextRich })}
+                industryCode={activeOrg?.primaryIndustryCode || 'IND-PC'}
+                productName={form.productName}
+                sections={['highlights', 'tables']}
+              />
+            </div>
+          )}
+
+          {formTab === 'media' && (
+            <div style={{ display: 'grid', gap: '0.95rem' }}>
               <div className="input-field">
-                <label>Mô tả chi tiết sản phẩm</label>
+                <label>Tóm tắt mô tả ngắn (Hiển thị phần mở đầu mô tả & SEO)</label>
                 <textarea
                   rows={2}
                   value={form.description}
                   onChange={(e) => setForm({ ...form, description: e.target.value })}
-                  placeholder="Ghi chú nổi bật, phụ kiện đi kèm hoặc hướng dẫn sử dụng..."
+                  placeholder="Tóm tắt ngắn gọn công dụng, cấu hình nổi bật hoặc điểm nhấn chế tác của sản phẩm..."
                 />
+              </div>
+
+              <RichProductContentEditor
+                richProfile={form.richProfile}
+                onChange={(nextRich) => setForm({ ...form, richProfile: nextRich })}
+                industryCode={activeOrg?.primaryIndustryCode || 'IND-PC'}
+                productName={form.productName}
+                sections={['gallery', 'story']}
+              />
+            </div>
+          )}
+
+          {formTab === 'location' && (
+            <div style={{ display: 'grid', gap: '1rem' }}>
+              <div className="surface-muted" style={{ padding: '0.85rem', borderRadius: 8, display: 'grid', gap: '0.75rem' }}>
+                <div>
+                  <strong style={{ fontSize: '0.88rem', display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                    <MapPin size={15} className="text-primary" /> Vị trí kệ lưu trữ mặc định của sản phẩm (Nội bộ Backoffice)
+                  </strong>
+                  <div className="text-muted" style={{ fontSize: '0.78rem', marginTop: 2 }}>
+                    Thông tin vị trí kệ/ngăn chỉ phục vụ thủ kho & nhân viên nhặt hàng, tuyệt đối không công khai lên Storefront.
+                  </div>
+                </div>
+                <div className="input-group-grid">
+                  <div className="input-field">
+                    <label>Chọn nhanh từ Sơ đồ vị trí kệ của kho</label>
+                    <select
+                      value={form.richProfile?.defaultWarehouseBin?.locationCode || ''}
+                      onChange={(e) => {
+                        const code = e.target.value;
+                        const picked = storageLocations.find((l) => l.locationCode === code);
+                        setForm({
+                          ...form,
+                          richProfile: {
+                            ...form.richProfile,
+                            defaultWarehouseBin: {
+                              warehouseCode: picked?.warehouseCode || form.richProfile?.defaultWarehouseBin?.warehouseCode || '',
+                              locationCode: code,
+                              locationNote: picked?.locationName || form.richProfile?.defaultWarehouseBin?.locationNote || '',
+                            },
+                          },
+                        });
+                      }}
+                    >
+                      <option value="">-- Chọn vị trí kệ đã khai báo --</option>
+                      {storageLocations.map((loc) => (
+                        <option key={loc.locationId} value={loc.locationCode}>
+                          [{loc.warehouseCode}] {loc.locationCode} — {loc.locationName} ({loc.locationType})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="input-field">
+                    <label>Mã vị trí kệ mặc định (nhập tay nếu chưa khai báo)</label>
+                    <input
+                      value={form.richProfile?.defaultWarehouseBin?.locationCode || ''}
+                      onChange={(e) =>
+                        setForm({
+                          ...form,
+                          richProfile: {
+                            ...form.richProfile,
+                            defaultWarehouseBin: {
+                              ...form.richProfile?.defaultWarehouseBin,
+                              locationCode: e.target.value.toUpperCase(),
+                            },
+                          },
+                        })
+                      }
+                      placeholder={activeOrg?.primaryIndustryCode === 'IND-JEWELRY' ? 'VD: KET-01-KHAY-NHAN' : 'VD: KHU-A-KE01-T2'}
+                    />
+                  </div>
+                  <div className="input-field">
+                    <label>Ghi chú lấy hàng / Bảo quản tại kệ</label>
+                    <input
+                      value={form.richProfile?.defaultWarehouseBin?.locationNote || ''}
+                      onChange={(e) =>
+                        setForm({
+                          ...form,
+                          richProfile: {
+                            ...form.richProfile,
+                            defaultWarehouseBin: {
+                              ...form.richProfile?.defaultWarehouseBin,
+                              locationNote: e.target.value,
+                            },
+                          },
+                        })
+                      }
+                      placeholder="VD: Kệ chống tĩnh điện / Két bảo mật tầng 2"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+                  <strong style={{ fontSize: '0.88rem' }}>Tồn kho thực tế theo từng Kho & Vị trí kệ ({productBinRows.length} dòng)</strong>
+                  <Link to="/admin/master/warehouses" className="btn-outline btn-sm">
+                    Quản lý sơ đồ kệ kho
+                  </Link>
+                </div>
+                {productBinRows.length > 0 ? (
+                  <div className="table-container">
+                    <table className="data-table">
+                      <thead>
+                        <tr>
+                          <th>Kho hàng</th>
+                          <th>Mã vị trí kệ</th>
+                          <th>Tên vị trí</th>
+                          <th>SKU</th>
+                          <th className="num-cell">Tồn thực tế</th>
+                          <th className="num-cell">Khả dụng</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {productBinRows.map((row) => (
+                          <tr key={row.inventoryBalanceId || `${row.warehouseCode}-${row.locationCode}-${row.skuCode}`}>
+                            <td><code>{row.warehouseCode}</code> · {row.warehouseName}</td>
+                            <td><span className="badge badge-info">{row.locationCode}</span></td>
+                            <td>{row.locationName}</td>
+                            <td><code>{row.skuCode}</code></td>
+                            <td className="num-cell tabular">{Number(row.qtyOnHand || 0).toLocaleString('vi-VN')}</td>
+                            <td className="num-cell tabular"><strong className="text-success">{Number(row.qtyAvailable || 0).toLocaleString('vi-VN')}</strong></td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                ) : (
+                  <div className="text-muted" style={{ fontSize: '0.82rem' }}>
+                    {form.productId
+                      ? 'Sản phẩm này chưa có tồn kho phân bổ theo vị trí kệ trên InventoryService (hoặc chưa nhập kho).'
+                      : 'Sau khi lưu sản phẩm mới và nhập kho (GRN), vị trí tồn kho thực tế theo từng kệ sẽ hiển thị tại đây.'}
+                  </div>
+                )}
               </div>
             </div>
           )}
@@ -691,6 +935,14 @@ function ProductManagement() {
                   </div>
                 </div>
               </div>
+
+              <RichProductContentEditor
+                richProfile={form.richProfile}
+                onChange={(nextRich) => setForm({ ...form, richProfile: nextRich })}
+                industryCode={activeOrg?.primaryIndustryCode || 'IND-PC'}
+                productName={form.productName}
+                sections={['policies', 'sizeGuide']}
+              />
             </div>
           )}
 
@@ -890,6 +1142,48 @@ function ProductManagement() {
                   </div>
                 ))}
               </div>
+            </div>
+          )}
+
+          {/* Thư viện nhiều ảnh & Vị trí trong kho */}
+          {(detailRich.galleryImages.length > 0 || (detailData.images?.length || 0) > 0) && (
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+              {(detailRich.galleryImages.length > 0
+                ? detailRich.galleryImages
+                : detailData.images.map((im) => ({ url: im.imageUrl || im.ImageUrl, caption: '' }))
+              ).map((im, idx) => (
+                <div key={idx} style={{ width: 72, height: 72, border: '1px solid var(--border-subtle)', borderRadius: 6, background: '#fff', padding: 3 }}>
+                  <img src={im.url} alt={im.caption || `Ảnh ${idx + 1}`} style={{ width: '100%', height: '100%', objectFit: 'contain' }} />
+                </div>
+              ))}
+            </div>
+          )}
+
+          {(detailBinRows.length > 0 || detailRich.defaultWarehouseBin?.locationCode) && (
+            <div className="surface-muted" style={{ padding: '0.75rem', borderRadius: 8 }}>
+              <strong style={{ fontSize: '0.84rem', display: 'inline-flex', alignItems: 'center', gap: 6, marginBottom: 6 }}>
+                <MapPin size={14} className="text-primary" /> Vị trí lưu trữ trong kho (Nội bộ)
+              </strong>
+              {detailRich.defaultWarehouseBin?.locationCode && (
+                <div style={{ fontSize: '0.8rem', marginBottom: detailBinRows.length > 0 ? 6 : 0 }}>
+                  Kệ mặc định: <code>{detailRich.defaultWarehouseBin.locationCode}</code>
+                  {detailRich.defaultWarehouseBin.locationNote ? ` — ${detailRich.defaultWarehouseBin.locationNote}` : ''}
+                </div>
+              )}
+              {detailBinRows.length > 0 && (
+                <div style={{ display: 'grid', gap: 4, fontSize: '0.8rem' }}>
+                  {detailBinRows.map((b, i) => (
+                    <div key={i} style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
+                      <span>
+                        <code>{b.warehouseCode}</code> · Kệ <strong>{b.locationCode}</strong> ({b.locationName}) · SKU <code>{b.skuCode}</code>
+                      </span>
+                      <span className="badge badge-success">
+                        Tồn: {Number(b.qtyOnHand || 0)} · Khả dụng: {Number(b.qtyAvailable || 0)}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           )}
 

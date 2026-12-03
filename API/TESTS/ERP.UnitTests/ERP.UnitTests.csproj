@@ -20,6 +20,8 @@
     <ProjectReference Include="..\..\PLATFORM_SERVICE\PlatformService\PlatformService.csproj" />
     <ProjectReference Include="..\..\ACCOUNTING_SERVICE\AccountingService\AccountingService.csproj" />
     <ProjectReference Include="..\..\IDENTITY_SERVICE\IdentityService\IdentityService\IdentityService.csproj" />
+    <ProjectReference Include="..\..\PRODUCT_SERVICE\ProductService\ProductService.csproj" />
+    <ProjectReference Include="..\..\INVENTORY_SERVICE\InventoryService\InventoryService.csproj" />
   </ItemGroup>
 
 </Project>

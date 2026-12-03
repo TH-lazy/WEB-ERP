@@ -142,4 +142,39 @@ export const inventoryService = {
     const res = await apiRequest('/api/InventoryBalance/reports/valuation');
     return res?.data ?? { warehouses: [], topSkus: [] };
   },
+
+  async getStorageLocations(warehouseId = '', includeInactive = false) {
+    const p = new URLSearchParams();
+    if (warehouseId) p.set('warehouseId', warehouseId);
+    if (includeInactive) p.set('includeInactive', 'true');
+    const q = p.toString() ? `?${p.toString()}` : '';
+    const res = await apiRequest(`/api/InventoryBalance/locations${q}`);
+    return res?.data ?? [];
+  },
+
+  async upsertStorageLocation(payload) {
+    const res = await apiRequest('/api/InventoryBalance/locations', {
+      method: 'POST',
+      body: payload,
+    });
+    return res?.data ?? null;
+  },
+
+  async getProductWarehouseLocations(productRef) {
+    const res = await apiRequest(`/api/InventoryBalance/product/${encodeURIComponent(productRef)}/locations`);
+    return res?.data ?? [];
+  },
+
+  async getVariantWarehouseLocations(variantRef) {
+    const res = await apiRequest(`/api/InventoryBalance/variant/${encodeURIComponent(variantRef)}/locations`);
+    return res?.data ?? [];
+  },
+
+  async assignStockLocation(payload) {
+    const res = await apiRequest('/api/InventoryBalance/locations/assign', {
+      method: 'POST',
+      body: payload,
+    });
+    return res?.data ?? null;
+  },
 };
