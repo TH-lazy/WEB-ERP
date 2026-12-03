@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Download, FileText, Package, Plus, RefreshCw, Search } from 'lucide-react';
+import { AlertCircle, CheckCircle, Download, FileText, MapPin, Package, Plus, RefreshCw, Search, X } from 'lucide-react';
 import { inventoryService } from '../../../services/inventoryService';
 import { useTenantAuth } from '../../../context/TenantAuthContext';
 import Pagination from '../../../components/Pagination';
@@ -19,6 +19,7 @@ function mapApiBalance(row, index) {
 
   return {
     id: `${row.warehouseRef || 'WH'}-${row.variantRef || index}-${row.locationCode || 'LOC'}`,
+    variantRef: row.variantRef || row.VariantRef || '',
     name: row.variantNameSnapshot || row.productNameSnapshot || row.skuCode || 'Sản phẩm chưa định danh',
     sku: row.skuCode || '-',
     warehouse: row.warehouseRef || '-',
@@ -44,6 +45,75 @@ function StockList() {
   const [lowStockOnly, setLowStockOnly] = useState(false);
   const [sortBy, setSortBy] = useState('sku_asc');
   const [loading, setLoading] = useState(false);
+
+  // Gán / chuyển vị trí kệ cho từng SKU
+  const [allLocations, setAllLocations] = useState([]);
+  const [allWarehouses, setAllWarehouses] = useState([]);
+  const [moveModal, setMoveModal] = useState(null);
+  const [moveFeedback, setMoveFeedback] = useState(null);
+  const [movingBin, setMovingBin] = useState(false);
+
+  const loadBinMeta = useCallback(async () => {
+    try {
+      const [whs, locs] = await Promise.all([
+        inventoryService.getWarehouses(false),
+        inventoryService.getStorageLocations('', false),
+      ]);
+      setAllWarehouses(Array.isArray(whs) ? whs : []);
+      setAllLocations(Array.isArray(locs) ? locs : []);
+    } catch {
+      setAllWarehouses([]);
+      setAllLocations([]);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadBinMeta();
+  }, [loadBinMeta, activeOrgId]);
+
+  const openMoveBinModal = (item) => {
+    const matchedWh = allWarehouses.find(
+      (w) => (w.warehouseCode || w.WarehouseCode) === item.warehouse
+    );
+    const whId = matchedWh?.warehouseId || matchedWh?.WarehouseId || '';
+    const whBins = allLocations.filter((l) => l.warehouseId === whId || l.warehouseCode === item.warehouse);
+    const currentLoc = whBins.find((l) => l.locationCode === item.location);
+    setMoveFeedback(null);
+    setMoveModal({
+      item,
+      warehouseId: whId,
+      fromLocationId: currentLoc?.locationId || null,
+      targetLocationId: '',
+      moveQty: item.qtyAvailable > 0 ? item.qtyAvailable : item.qtyOnHand,
+      bins: whBins,
+    });
+  };
+
+  const handleConfirmMoveBin = async (e) => {
+    e.preventDefault();
+    if (!moveModal?.warehouseId || !moveModal?.targetLocationId || !moveModal?.item?.variantRef) return;
+    setMovingBin(true);
+    setMoveFeedback(null);
+    try {
+      const res = await inventoryService.assignStockLocation({
+        warehouseId: moveModal.warehouseId,
+        variantRef: moveModal.item.variantRef,
+        fromLocationId: moveModal.fromLocationId || null,
+        targetLocationId: moveModal.targetLocationId,
+        moveQty: Number(moveModal.moveQty) || undefined,
+      });
+      setMoveFeedback({
+        type: 'success',
+        text: `Đã cập nhật vị trí SKU ${moveModal.item.sku} sang kệ ${res?.targetLocationCode || ''} (${res?.movedQty ?? moveModal.moveQty} ${moveModal.item.unit}).`,
+      });
+      setMoveModal(null);
+      await loadBalances();
+    } catch (err) {
+      setMoveFeedback({ type: 'error', text: err.message || 'Không thể cập nhật vị trí kệ.' });
+    } finally {
+      setMovingBin(false);
+    }
+  };
 
   const loadBalances = useCallback(async () => {
     setLoading(true);
@@ -113,6 +183,13 @@ function StockList() {
           </button>
         </div>
       </div>
+
+      {moveFeedback && (
+        <div className={`alert-banner ${moveFeedback.type}`} style={{ marginBottom: '0.85rem' }}>
+          {moveFeedback.type === 'success' ? <CheckCircle size={16} /> : <AlertCircle size={16} />}
+          <span>{moveFeedback.text}</span>
+        </div>
+      )}
 
       <div className="stock-kpi-strip">
         <div className="card stat-card">
@@ -236,9 +313,19 @@ function StockList() {
                     <td><code>{item.unit}</code></td>
                     <td>{getStatusBadge(status)}</td>
                     <td>
-                      <button type="button" className="btn-icon-sm" title="Xem sổ thẻ kho">
-                        <FileText size={14} />
-                      </button>
+                      <div style={{ display: 'inline-flex', gap: 4 }}>
+                        <button
+                          type="button"
+                          className="btn-icon-sm"
+                          title="Gán / Chuyển vị trí kệ trong kho"
+                          onClick={() => openMoveBinModal(item)}
+                        >
+                          <MapPin size={14} />
+                        </button>
+                        <button type="button" className="btn-icon-sm" title="Xem sổ thẻ kho">
+                          <FileText size={14} />
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 );
@@ -259,6 +346,64 @@ function StockList() {
           itemLabel="dòng tồn kho"
         />
       </div>
+
+      {moveModal && (
+        <div className="modal-overlay" style={{ position: 'fixed', inset: 0, background: 'rgba(15,23,42,0.55)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000, padding: 16 }}>
+          <div className="card" style={{ width: '100%', maxWidth: 480, padding: 20 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+              <h3 style={{ margin: 0, display: 'flex', alignItems: 'center', gap: 8 }}>
+                <MapPin size={18} className="text-primary" /> Gán / Chuyển vị trí kệ lưu kho
+              </h3>
+              <button type="button" className="btn-icon-sm" onClick={() => setMoveModal(null)}><X size={15} /></button>
+            </div>
+            <div className="surface-muted" style={{ padding: '0.7rem', borderRadius: 8, marginBottom: 12, fontSize: '0.83rem' }}>
+              <div><strong>{moveModal.item.name}</strong></div>
+              <div className="text-muted">
+                SKU: <code>{moveModal.item.sku}</code> · Kho: <code>{moveModal.item.warehouse}</code> · Vị trí hiện tại: <strong>{moveModal.item.location}</strong>
+              </div>
+            </div>
+            <form onSubmit={handleConfirmMoveBin} style={{ display: 'grid', gap: 12 }}>
+              <div className="input-field">
+                <label>Chọn vị trí kệ đích trong kho {moveModal.item.warehouse} *</label>
+                <select
+                  required
+                  value={moveModal.targetLocationId}
+                  onChange={(e) => setMoveModal({ ...moveModal, targetLocationId: e.target.value })}
+                >
+                  <option value="">-- Chọn vị trí kệ / ngăn --</option>
+                  {moveModal.bins.map((b) => (
+                    <option key={b.locationId} value={b.locationId}>
+                      {b.locationCode} — {b.locationName} ({b.locationType})
+                    </option>
+                  ))}
+                </select>
+                {moveModal.bins.length === 0 && (
+                  <small className="text-warning">
+                    Kho này chưa khai báo sơ đồ vị trí kệ. Hãy vào mục Kho hàng → Sơ đồ vị trí kệ để tạo trước.
+                  </small>
+                )}
+              </div>
+              <div className="input-field">
+                <label>Số lượng chuyển sang kệ mới (Khả dụng: {moveModal.item.qtyAvailable})</label>
+                <input
+                  type="number"
+                  min="0.001"
+                  step="0.001"
+                  max={moveModal.item.qtyOnHand}
+                  value={moveModal.moveQty}
+                  onChange={(e) => setMoveModal({ ...moveModal, moveQty: e.target.value })}
+                />
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+                <button type="button" className="btn-outline" onClick={() => setMoveModal(null)}>Hủy</button>
+                <button type="submit" className="btn-primary" disabled={movingBin || !moveModal.targetLocationId}>
+                  {movingBin ? 'Đang cập nhật...' : 'Xác nhận chuyển vị trí'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

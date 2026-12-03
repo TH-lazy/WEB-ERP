@@ -384,5 +384,100 @@ namespace InventoryService.Repositories
                 },
                 commandType: CommandType.StoredProcedure);
         }
+
+        // =====================================================================
+        // QUẢN LÝ VỊ TRÍ KỆ / NGĂN LƯU KHO (100% Stored Procedure — inv.StorageLocations)
+        // =====================================================================
+        public async Task<List<StorageLocationDto>> GetStorageLocationsAsync(
+            Guid? organizationId,
+            Guid? warehouseId,
+            bool includeInactive)
+        {
+            using IDbConnection connection = _context.CreateConnection();
+            return (await connection.QueryAsync<StorageLocationDto>(
+                "inv.usp_StorageLocation_GetAll",
+                new
+                {
+                    OrganizationId = organizationId,
+                    WarehouseId = warehouseId,
+                    IncludeInactive = includeInactive
+                },
+                commandType: CommandType.StoredProcedure)).ToList();
+        }
+
+        public async Task<StorageLocationDto> UpsertStorageLocationAsync(
+            Guid organizationId,
+            UpsertStorageLocationRequest req,
+            string? actorUsername)
+        {
+            using IDbConnection connection = _context.CreateConnection();
+            return await connection.QueryFirstAsync<StorageLocationDto>(
+                "inv.usp_StorageLocation_Upsert",
+                new
+                {
+                    req.LocationId,
+                    OrganizationId = organizationId,
+                    req.WarehouseId,
+                    req.LocationCode,
+                    req.LocationName,
+                    req.LocationType,
+                    req.ParentLocationId,
+                    req.SequenceNo,
+                    req.IsPickable,
+                    req.IsSellable,
+                    req.IsQuarantine,
+                    req.IsActive,
+                    ActorUsername = actorUsername ?? "system"
+                },
+                commandType: CommandType.StoredProcedure);
+        }
+
+        public async Task<List<ProductWarehouseLocationDto>> GetProductLocationsAsync(
+            Guid? organizationId,
+            Guid? productRef,
+            Guid? variantRef)
+        {
+            using IDbConnection connection = _context.CreateConnection();
+            return (await connection.QueryAsync<ProductWarehouseLocationDto>(
+                "inv.usp_ProductLocation_GetByRef",
+                new
+                {
+                    OrganizationId = organizationId,
+                    ProductRef = productRef,
+                    VariantRef = variantRef
+                },
+                commandType: CommandType.StoredProcedure)).ToList();
+        }
+
+        public async Task<string?> GetWarehouseCodeAsync(Guid warehouseId, Guid? organizationId)
+        {
+            using IDbConnection connection = _context.CreateConnection();
+            return await connection.QueryFirstOrDefaultAsync<string?>(
+                "inv.usp_Warehouse_GetCodeById",
+                new { WarehouseId = warehouseId, OrganizationId = organizationId },
+                commandType: CommandType.StoredProcedure);
+        }
+
+        public async Task<AssignStockLocationResult> AssignStockLocationAsync(
+            Guid organizationId,
+            AssignStockLocationRequest req,
+            string? actorUsername)
+        {
+            using IDbConnection connection = _context.CreateConnection();
+            return await connection.QueryFirstAsync<AssignStockLocationResult>(
+                "inv.usp_InventoryBalance_AssignLocation",
+                new
+                {
+                    OrganizationId = organizationId,
+                    req.WarehouseId,
+                    req.VariantRef,
+                    req.FromLocationId,
+                    req.TargetLocationId,
+                    req.MoveQty,
+                    ActorUsername = actorUsername ?? "system",
+                    req.StockUnitRef
+                },
+                commandType: CommandType.StoredProcedure);
+        }
     }
 }

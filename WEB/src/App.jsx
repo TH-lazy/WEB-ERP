@@ -37,6 +37,7 @@ const DebtManagement = lazy(() => import('./modules/crm/pages/DebtManagement'));
 const LoyaltyPoints = lazy(() => import('./modules/crm/pages/LoyaltyPoints'));
 const ProductManagement = lazy(() => import('./modules/masterdata/pages/ProductManagement'));
 const CategoryManagement = lazy(() => import('./modules/masterdata/pages/CategoryManagement'));
+const StorefrontDisplayManagement = lazy(() => import('./modules/masterdata/pages/StorefrontDisplayManagement'));
 const WarehouseMgmt = lazy(() => import('./modules/masterdata/pages/WarehouseMgmt'));
 const SupplierMgmt = lazy(() => import('./modules/masterdata/pages/SupplierMgmt'));
 const FormulaPosPage = lazy(() => import('./modules/sales/pages/FormulaPosPage'));
@@ -64,6 +65,7 @@ const adminRoutes = [
   // 2. Quản lý (MANAGE) — bao gồm Quản trị & Thiết lập lọc theo permission thực tế
   { path: 'master/products', group: 'MANAGE', element: <ProductManagement /> },
   { path: 'master/categories', group: 'MANAGE', permission: 'product.products.view', element: <CategoryManagement /> },
+  { path: 'master/storefront-display', group: 'MANAGE', permission: 'product.products.view', element: <StorefrontDisplayManagement /> },
   { path: 'master/warehouses', group: 'MANAGE', element: <WarehouseMgmt /> },
   { path: 'inventory/stock', group: 'MANAGE', element: <StockList /> },
   { path: 'inventory/issue', group: 'MANAGE', element: <StockIssue /> },

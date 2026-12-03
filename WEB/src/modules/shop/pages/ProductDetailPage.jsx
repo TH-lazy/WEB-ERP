@@ -4,10 +4,12 @@ import {
   Award,
   Calendar,
   CheckCircle,
+  ChevronLeft,
   ChevronRight,
   Cpu,
   CreditCard,
   MapPin,
+  Maximize2,
   MessageSquare,
   Minus,
   Package,
@@ -18,16 +20,45 @@ import {
   Sparkles,
   Star,
   Wrench,
+  X,
 } from 'lucide-react';
 import { useTenantAuth } from '../../../context/TenantAuthContext';
 import { catalogService } from '../../../services/catalogService';
 import { INDUSTRY_CATALOG, ORG_CATALOG_SEED } from '../../../data/organizationsConfig';
 import { formatVnd } from '../../../data/multiIndustrySeed';
+import { getIndustryMasterConfig } from '../../../utils/masterDataIndustryConfig';
+import {
+  IMAGE_TAG_OPTIONS,
+  extractPublicDisplaySpecs,
+  getRichProfileTemplate,
+  hasRichProfileContent,
+} from '../../../utils/productRichProfile';
+import {
+  getDefaultStorefrontDisplayConfig,
+  loadStorefrontDisplayConfig,
+} from '../../../utils/storefrontDisplayConfig';
+import {
+  PoliciesSection,
+  RepeatingTablesSection,
+  RichStoryRenderer,
+  SizeGuideSection,
+  SpecsGroupsSection,
+} from '../components/RichProductSections';
 import { UNIT_LABELS_VI, getIndustryStorefrontConfig } from '../industryStorefrontConfig';
 import '../StorefrontShop.css';
 
 const FALLBACK_IMG =
   'https://images.unsplash.com/photo-1517336714731-489689fd1ca8?w=560&auto=format&fit=crop&q=75';
+
+function readStudioProductOverride(productId) {
+  if (!productId || typeof localStorage === 'undefined') return null;
+  try {
+    const raw = localStorage.getItem(`erp_elite_product_rich_override_v1:${productId}`);
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+}
 
 function mapApiDetailToProduct(detail, activeOrg, seedMatch) {
   const p = detail?.product;
@@ -39,13 +70,6 @@ function mapApiDetailToProduct(detail, activeOrg, seedMatch) {
   const images = rawImages.map((img) => img.imageUrl || img.ImageUrl).filter(Boolean);
   if (images.length === 0 && seedMatch?.primaryImageUrl) images.push(seedMatch.primaryImageUrl);
   if (images.length === 0) images.push(FALLBACK_IMG);
-
-  const specs = {};
-  rawAttrs.forEach((a) => {
-    const k = a.attributeName || a.AttributeName;
-    const v = a.attributeValue || a.AttributeValue;
-    if (k && v) specs[k] = v;
-  });
 
   const variants =
     rawVariants.length > 0
@@ -80,6 +104,7 @@ function mapApiDetailToProduct(detail, activeOrg, seedMatch) {
     productCode: p.productCode || p.ProductCode,
     productName: p.productName || p.ProductName,
     sku: p.sku || p.SKU || variants[0]?.sku,
+    manufacturerPartNo: p.manufacturerPartNo || p.ManufacturerPartNo || seedMatch?.manufacturerPartNo || '',
     brandName: p.brandName || p.BrandName || seedMatch?.brandName || '',
     baseUnitCode: p.baseUnitCode || p.BaseUnitCode || seedMatch?.baseUnitCode || 'PCS',
     minPrice,
@@ -89,8 +114,10 @@ function mapApiDetailToProduct(detail, activeOrg, seedMatch) {
     warehouseRef: seedMatch?.warehouseRef || activeOrg.showrooms?.[0]?.code || 'HCM-MAIN',
     taxRate: seedMatch?.taxRate ?? ((p.industryCode || '') === 'IND-FNB' ? 8 : 10),
     description: p.description || p.Description || seedMatch?.description || '',
+    specificationsJson: p.specificationsJson || p.SpecificationsJson || null,
+    rawAttributes: rawAttrs,
     attrs: seedMatch?.attrs || {},
-    specs: Object.keys(specs).length > 0 ? specs : seedMatch?.specs || {},
+    specs: seedMatch?.specs || {},
     images,
     primaryImageUrl: images[0],
     variants,
@@ -113,7 +140,10 @@ function ProductDetailPage() {
   const [liveState, setLiveState] = useState({ productId: null, data: null });
   const [selection, setSelection] = useState({ productId: null, variantIdx: 0, imageIdx: 0 });
   const [qty, setQty] = useState(1);
-  const [activeTab, setActiveTab] = useState('specs');
+  const [lightboxOpen, setLightboxOpen] = useState(false);
+  const [displayConfig, setDisplayConfig] = useState(() =>
+    getDefaultStorefrontDisplayConfig(activeOrg.primaryIndustryCode || 'IND-PC')
+  );
   const [questionText, setQuestionText] = useState('');
   const [qaList, setQaList] = useState([
     {
@@ -177,15 +207,101 @@ function ProductDetailPage() {
   const industryCode = product.industryCode || activeOrg.primaryIndustryCode || 'IND-MOBILE';
   const industryInfo = INDUSTRY_CATALOG[industryCode];
   const industryCfg = getIndustryStorefrontConfig(industryCode);
+  const indMasterCfg = useMemo(() => getIndustryMasterConfig(industryCode), [industryCode]);
   const unitLabel = UNIT_LABELS_VI[product.baseUnitCode] || product.baseUnitCode || 'SP';
 
-  const galleryImages = useMemo(() => {
-    return Array.isArray(product.images) && product.images.length > 0
-      ? product.images
-      : [product.primaryImageUrl || FALLBACK_IMG];
-  }, [product]);
+  // Tải cấu hình hiển thị Storefront từ Trang Quản lý Hiển thị (API + localStorage + live event)
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      const loaded = await loadStorefrontDisplayConfig(
+        activeOrg.organizationId,
+        industryCode,
+        (orgId, ind) => catalogService.getStorefrontDisplayConfig(orgId, ind)
+      );
+      if (active) setDisplayConfig(loaded.config);
+    })();
+    const onConfigChanged = (ev) => {
+      if (ev?.detail?.industryCode === industryCode && ev?.detail?.config) {
+        setDisplayConfig(ev.detail.config);
+      }
+    };
+    window.addEventListener('erp:storefront-config-changed', onConfigChanged);
+    return () => {
+      active = false;
+      window.removeEventListener('erp:storefront-config-changed', onConfigChanged);
+    };
+  }, [activeOrg.organizationId, industryCode]);
 
-  const activeImage = galleryImages[selectedImageIdx] || galleryImages[0] || FALLBACK_IMG;
+  // Hợp nhất thông số từ SpecificationsJson + ProductAttributeMappings + seed & lọc các khóa nội bộ
+  const { publicSpecs, richProfile, effectiveDescription } = useMemo(() => {
+    const studioOverride = readStudioProductOverride(product.productId);
+    const specsSource = studioOverride?.specificationsJson || product.specificationsJson || null;
+    const extracted = extractPublicDisplaySpecs({
+      specificationsJson: specsSource,
+      rawAttributes: product.rawAttributes || [],
+      seedSpecs: product.specs || {},
+      schemaFields: indMasterCfg.product.defaultAttributes,
+      hiddenSpecKeys: displayConfig.hiddenSpecKeys,
+      publicSpecKeys: displayConfig.publicSpecKeys,
+    });
+
+    const hasCustomRich = hasRichProfileContent(extracted.richProfile);
+    const fallbackTemplate = getRichProfileTemplate(industryCode, product.productName);
+    const finalRich = hasCustomRich
+      ? {
+          ...extracted.richProfile,
+          policies: {
+            warrantySummary: extracted.richProfile.policies?.warrantySummary || fallbackTemplate.policies.warrantySummary,
+            exchangePolicy: extracted.richProfile.policies?.exchangePolicy || fallbackTemplate.policies.exchangePolicy,
+            shippingNote: extracted.richProfile.policies?.shippingNote || fallbackTemplate.policies.shippingNote,
+            careInstructions: extracted.richProfile.policies?.careInstructions || fallbackTemplate.policies.careInstructions,
+          },
+        }
+      : {
+          ...fallbackTemplate,
+          // Giữ nguyên ảnh chính sản phẩm thay vì ghi đè bằng ảnh mẫu nếu sản phẩm đã có ảnh thật
+          galleryImages:
+            Array.isArray(product.images) && product.images.length > 1
+              ? product.images.map((url, idx) => ({ url, caption: '', tag: idx === 0 ? 'PRIMARY' : 'ANGLE' }))
+              : [
+                  ...(product.primaryImageUrl
+                    ? [{ url: product.primaryImageUrl, caption: 'Ảnh chính sản phẩm', tag: 'PRIMARY' }]
+                    : []),
+                  ...fallbackTemplate.galleryImages.filter((im) => im.url !== product.primaryImageUrl),
+                ],
+        };
+
+    return {
+      publicSpecs: extracted.specs,
+      richProfile: finalRich,
+      effectiveDescription: studioOverride?.description ?? product.description ?? '',
+    };
+  }, [product, indMasterCfg.product.defaultAttributes, displayConfig.hiddenSpecKeys, displayConfig.publicSpecKeys, industryCode]);
+
+  const galleryMediaItems = useMemo(() => {
+    const list = [];
+    const seen = new Set();
+    const pushItem = (url, caption = '', tag = 'ANGLE') => {
+      if (!url || seen.has(url)) return;
+      seen.add(url);
+      list.push({ url, caption, tag });
+    };
+
+    if (Array.isArray(richProfile.galleryImages) && richProfile.galleryImages.length > 0) {
+      richProfile.galleryImages.forEach((im) => pushItem(im.url, im.caption, im.tag));
+    }
+    if (Array.isArray(product.images)) {
+      product.images.forEach((url, idx) => pushItem(url, idx === 0 ? 'Ảnh chính sản phẩm' : `Góc chụp ${idx + 1}`, idx === 0 ? 'PRIMARY' : 'ANGLE'));
+    }
+    if (list.length === 0) {
+      pushItem(product.primaryImageUrl || FALLBACK_IMG, 'Ảnh sản phẩm', 'PRIMARY');
+    }
+    return list;
+  }, [richProfile.galleryImages, product.images, product.primaryImageUrl]);
+
+  const activeMediaItem = galleryMediaItems[selectedImageIdx] || galleryMediaItems[0] || { url: FALLBACK_IMG, caption: '', tag: 'PRIMARY' };
+  const activeImage = activeMediaItem.url || FALLBACK_IMG;
   const variants = product.variants || [
     {
       variantId: product.defaultVariantId || product.productId,
@@ -262,7 +378,8 @@ function ProductDetailPage() {
     setQuestionText('');
   };
 
-  const specEntries = Object.entries(product.specs || {});
+  const specEntries = Object.entries(publicSpecs || {});
+  const sections = displayConfig.sections || {};
   const isJewelry = industryCode === 'IND-JEWELRY';
   const isFnb = industryCode === 'IND-FNB';
   const isMobile = industryCode === 'IND-MOBILE';
@@ -275,47 +392,75 @@ function ProductDetailPage() {
   return (
     <div className="sf-page" style={{ gap: '1.25rem' }}>
       {/* Breadcrumb */}
-      <nav style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', fontSize: '0.84rem', flexWrap: 'wrap' }}>
-        <Link to="/" className="text-muted">Trang chủ</Link>
-        <ChevronRight size={14} className="text-muted" />
-        <Link to="/products" className="text-muted">Sản phẩm</Link>
-        {product.categoryName && (
-          <>
-            <ChevronRight size={14} className="text-muted" />
-            <Link to={`/products?category=${encodeURIComponent(product.categoryName)}`} className="text-muted">
-              {product.categoryName}
-            </Link>
-          </>
-        )}
-        <ChevronRight size={14} className="text-muted" />
-        <strong className="text-main">{product.productName}</strong>
-      </nav>
+      {sections.showBreadcrumb !== false && (
+        <nav style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', fontSize: '0.84rem', flexWrap: 'wrap' }}>
+          <Link to="/" className="text-muted">Trang chủ</Link>
+          <ChevronRight size={14} className="text-muted" />
+          <Link to="/products" className="text-muted">Sản phẩm</Link>
+          {product.categoryName && (
+            <>
+              <ChevronRight size={14} className="text-muted" />
+              <Link to={`/products?category=${encodeURIComponent(product.categoryName)}`} className="text-muted">
+                {product.categoryName}
+              </Link>
+            </>
+          )}
+          <ChevronRight size={14} className="text-muted" />
+          <strong className="text-main">{product.productName}</strong>
+        </nav>
+      )}
 
       <div className="sf-detail-grid">
-        {/* Left Gallery */}
+        {/* Left Multi-Image Gallery + Zoom Lightbox */}
         <div className="sf-gallery-card">
-          <div className="sf-gallery-main" style={isJewelry ? { background: 'var(--product-stage-bg)', padding: '0.5rem' } : undefined}>
-            <img
-              src={activeImage}
-              alt={product.productName}
-              style={isJewelry || isFashion ? { objectFit: 'cover', borderRadius: 'var(--radius-sm)' } : undefined}
-              onError={(e) => {
-                if (e.currentTarget.src !== FALLBACK_IMG) e.currentTarget.src = FALLBACK_IMG;
+          <div className="sf-gallery-stage-wrap">
+            <div
+              className="sf-gallery-main"
+              style={{
+                ...(isJewelry ? { background: 'var(--product-stage-bg)', padding: '0.5rem' } : {}),
+                cursor: sections.showGalleryLightbox !== false ? 'zoom-in' : 'default',
               }}
-            />
+              onClick={() => {
+                if (sections.showGalleryLightbox !== false) setLightboxOpen(true);
+              }}
+            >
+              <img
+                src={activeImage}
+                alt={activeMediaItem.caption || product.productName}
+                style={isJewelry || isFashion ? { objectFit: 'cover', borderRadius: 'var(--radius-sm)' } : undefined}
+                onError={(e) => {
+                  if (e.currentTarget.src !== FALLBACK_IMG) e.currentTarget.src = FALLBACK_IMG;
+                }}
+              />
+            </div>
+            <span className="sf-gallery-counter">
+              {selectedImageIdx + 1} / {galleryMediaItems.length}
+              {sections.showGalleryLightbox !== false && <Maximize2 size={12} />}
+            </span>
           </div>
-          {galleryImages.length > 1 && (
+
+          {sections.showGalleryCaptions !== false && (activeMediaItem.caption || activeMediaItem.tag) && (
+            <div className="sf-gallery-caption-bar">
+              <span>{activeMediaItem.caption || product.productName}</span>
+              <span className="badge badge-neutral" style={{ fontSize: '0.7rem' }}>
+                {IMAGE_TAG_OPTIONS.find((x) => x.value === activeMediaItem.tag)?.label || activeMediaItem.tag}
+              </span>
+            </div>
+          )}
+
+          {sections.showGalleryThumbnails !== false && galleryMediaItems.length > 1 && (
             <div className="sf-thumbs">
-              {galleryImages.map((imgUrl, idx) => (
+              {galleryMediaItems.map((media, idx) => (
                 <button
-                  key={`${imgUrl}-${idx}`}
+                  key={`${media.url}-${idx}`}
                   type="button"
                   className={`sf-thumb-btn ${idx === selectedImageIdx ? 'active' : ''}`}
                   onClick={() => setSelectedImageIdx(idx)}
+                  title={media.caption || `Ảnh ${idx + 1}`}
                 >
                   <img
-                    src={imgUrl}
-                    alt={`${product.productName} ${idx + 1}`}
+                    src={media.url}
+                    alt={media.caption || `${product.productName} ${idx + 1}`}
                     onError={(e) => {
                       if (e.currentTarget.src !== FALLBACK_IMG) e.currentTarget.src = FALLBACK_IMG;
                     }}
@@ -327,6 +472,9 @@ function ProductDetailPage() {
           <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.85rem', flexWrap: 'wrap' }}>
             {industryInfo && <span className="badge badge-primary">{industryInfo.shortName}</span>}
             {product.categoryName && <span className="badge badge-neutral">{product.categoryName}</span>}
+            {richProfile.storefrontMeta?.badgeText && (
+              <span className="badge badge-info">{richProfile.storefrontMeta.badgeText}</span>
+            )}
             {isJewelry && <span className="badge badge-warning">Kiểm định GIA & Tuổi vàng chuẩn</span>}
             {(isFnb || isBeauty) && <span className="badge badge-success">Quản lý Lô & HSD chuẩn FEFO</span>}
           </div>
@@ -335,12 +483,15 @@ function ProductDetailPage() {
         {/* Right Industry-Specialized Buy Box */}
         <div className="sf-buybox">
           <div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap', marginBottom: '0.35rem' }}>
-              {product.brandName && <span className="badge badge-info">{product.brandName}</span>}
-              <span className="text-muted" style={{ fontSize: '0.8rem' }}>
-                SKU: <code>{selectedVariant.sku}</code>
-              </span>
-            </div>
+            {sections.showSkuAndMpn !== false && (
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap', marginBottom: '0.35rem' }}>
+                {product.brandName && <span className="badge badge-info">{product.brandName}</span>}
+                <span className="text-muted" style={{ fontSize: '0.8rem' }}>
+                  SKU: <code>{selectedVariant.sku}</code>
+                  {product.manufacturerPartNo ? ` · MPN: ${product.manufacturerPartNo}` : ''}
+                </span>
+              </div>
+            )}
             <h1 className="sf-display-title" style={{ fontSize: isJewelry || isFashion ? '1.85rem' : '1.5rem', lineHeight: 1.25 }}>
               {product.productName}
             </h1>
@@ -371,6 +522,18 @@ function ProductDetailPage() {
               </span>
             )}
           </div>
+
+          {/* Điểm nổi bật sản phẩm (Highlights — phong cách Tin Học Ngôi Sao / Shopee / Huy Thanh) */}
+          {sections.showHighlights !== false && richProfile.highlights?.length > 0 && (
+            <div className="sf-highlights-box">
+              <strong>{displayConfig.labels?.highlightsTitle || 'Điểm nổi bật sản phẩm'}</strong>
+              <ul>
+                {richProfile.highlights.map((item, idx) => (
+                  <li key={idx}>{item}</li>
+                ))}
+              </ul>
+            </div>
+          )}
 
           {/* ==============================================================
               MODULE NGHIỆP VỤ CHUYÊN BIỆT TỪNG NGÀNH TRONG BUYBOX
@@ -488,7 +651,7 @@ function ProductDetailPage() {
           )}
 
           {/* 4. PC / WORKSTATION: Khối thông số nhanh Mono */}
-          {isPc && specEntries.length > 0 && (
+          {isPc && sections.showQuickSpecs !== false && specEntries.length > 0 && (
             <div className="sf-industry-module">
               <strong style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: '0.84rem' }}>
                 <Cpu size={15} className="text-primary" /> Tóm tắt Phần cứng (Serial chính hãng)
@@ -587,30 +750,32 @@ function ProductDetailPage() {
             </div>
           </div>
 
-          {/* Branch Stock */}
-          <div className="surface-muted" style={{ padding: '0.85rem 1rem' }}>
-            <div style={{ fontWeight: 600, fontSize: '0.84rem', marginBottom: '0.4rem', display: 'flex', alignItems: 'center', gap: 6 }}>
-              <MapPin size={15} className="text-primary" /> Tồn kho sẵn có tại chi nhánh ({activeOrg.organizationCode})
-            </div>
-            {(activeOrg.showrooms || []).map((br, i) => (
-              <div
-                key={br.code}
-                style={{
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  alignItems: 'center',
-                  fontSize: '0.83rem',
-                  padding: '0.28rem 0',
-                  borderTop: i > 0 ? '1px dashed var(--border-subtle)' : 'none',
-                }}
-              >
-                <span className="text-secondary">{br.name}</span>
-                <span className="badge badge-success">
-                  Sẵn {Math.max(2, Math.round((selectedVariant.stock || 20) / (i + 1)))} {unitLabel}
-                </span>
+          {/* Branch Stock (Chỉ hiển thị Showroom công khai — không bao giờ lộ vị trí kệ nội bộ kho) */}
+          {sections.showBranchAvailability !== false && (
+            <div className="surface-muted" style={{ padding: '0.85rem 1rem' }}>
+              <div style={{ fontWeight: 600, fontSize: '0.84rem', marginBottom: '0.4rem', display: 'flex', alignItems: 'center', gap: 6 }}>
+                <MapPin size={15} className="text-primary" /> Tồn kho sẵn có tại chi nhánh ({activeOrg.organizationCode})
               </div>
-            ))}
-          </div>
+              {(activeOrg.showrooms || []).map((br, i) => (
+                <div
+                  key={br.code}
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    fontSize: '0.83rem',
+                    padding: '0.28rem 0',
+                    borderTop: i > 0 ? '1px dashed var(--border-subtle)' : 'none',
+                  }}
+                >
+                  <span className="text-secondary">{br.name}</span>
+                  <span className="badge badge-success">
+                    Sẵn {Math.max(2, Math.round((selectedVariant.stock || 20) / (i + 1)))} {unitLabel}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
 
           {/* Quantity & Actions */}
           <div style={{ display: 'flex', gap: '0.7rem', alignItems: 'center', flexWrap: 'wrap' }}>
@@ -639,83 +804,167 @@ function ProductDetailPage() {
           )}
 
           <div className="text-muted" style={{ fontSize: '0.8rem', display: 'flex', alignItems: 'center', gap: 6 }}>
-            <Shield size={15} className="text-success" /> Xuất hóa đơn GTGT ({product.taxRate}% VAT) · Cam kết chính hãng tại {activeOrg.organizationCode}.
+            <Shield size={15} className="text-success" />{' '}
+            {displayConfig.labels?.trustRibbonText ||
+              `Xuất hóa đơn GTGT (${product.taxRate}% VAT) · Cam kết chính hãng tại ${activeOrg.organizationCode}.`}
           </div>
         </div>
       </div>
 
-      {/* Product Specs / Description / Q&A Tabs */}
-      <div className="card">
-        <div className="tabs-bar" style={{ marginBottom: '1.25rem' }}>
-          <button
-            type="button"
-            className={`tab-btn ${activeTab === 'specs' ? 'active' : ''}`}
-            onClick={() => setActiveTab('specs')}
-          >
-            {isJewelry ? `Thông số Chế tác & Kiểm định (${specEntries.length})` : `Thông số chi tiết (${specEntries.length})`}
-          </button>
-          <button
-            type="button"
-            className={`tab-btn ${activeTab === 'desc' ? 'active' : ''}`}
-            onClick={() => setActiveTab('desc')}
-          >
-            Mô tả sản phẩm
-          </button>
-          <button
-            type="button"
-            className={`tab-btn ${activeTab === 'qa' ? 'active' : ''}`}
-            onClick={() => setActiveTab('qa')}
-          >
-            <MessageSquare size={14} /> Tư vấn & Hỏi đáp ({qaList.length})
-          </button>
-        </div>
+      {/* ====================================================================
+          CÁC KHỐI NỘI DUNG CHI TIẾT ĐIỀU KHIỂN ĐỘNG TỪ TRANG QUẢN LÝ STOREFRONT
+         ==================================================================== */}
+      <div style={{ display: 'grid', gap: '1.25rem' }}>
+        {(displayConfig.sectionOrder || [
+          'repeatingTables',
+          'specGroups',
+          'richDescription',
+          'sizeGuide',
+          'warrantyPolicy',
+          'reviewsQa',
+        ]).map((secKey) => {
+          if (secKey === 'repeatingTables' && sections.showRepeatingTables !== false) {
+            return <RepeatingTablesSection key={secKey} tables={richProfile.repeatingTables} />;
+          }
 
-        {activeTab === 'specs' ? (
-          specEntries.length > 0 ? (
-            <div className="table-container" style={{ border: '1px solid var(--border-subtle)' }}>
-              <table className="data-table">
-                <tbody>
-                  {specEntries.map(([k, v]) => (
-                    <tr key={k}>
-                      <td style={{ width: 260, fontWeight: 600, background: 'var(--bg-muted)' }}>{k}</td>
-                      <td>{v}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          ) : (
-            <p className="text-muted">Thông số chi tiết đang được cập nhật cho sản phẩm này.</p>
-          )
-        ) : activeTab === 'desc' ? (
-          <div className="text-secondary" style={{ lineHeight: 1.75, whiteSpace: 'pre-line', maxWidth: '78ch' }}>
-            {product.description || `${product.productName} — phân phối chính hãng bởi ${activeOrg.organizationName}.`}
-          </div>
-        ) : (
-          <div style={{ display: 'grid', gap: '0.85rem' }}>
-            <form onSubmit={handleAsk} style={{ display: 'flex', gap: '0.6rem', flexWrap: 'wrap' }}>
-              <input
-                className="table-input"
-                style={{ flex: 1, minWidth: 240, height: '2.45rem' }}
-                value={questionText}
-                onChange={(e) => setQuestionText(e.target.value)}
-                placeholder="Đặt câu hỏi về sản phẩm, chứng nhận hoặc giao nhận..."
-              />
-              <button type="submit" className="btn-primary">Gửi câu hỏi</button>
-            </form>
-            {qaList.map((item, i) => (
-              <div key={i} className="surface-muted">
-                <div style={{ fontSize: '0.88rem' }}>
-                  <strong>{item.user}</strong>: {item.q}
+          if (secKey === 'specGroups' && sections.showSpecGroups !== false) {
+            return (
+              <div key={secKey} className="sf-detail-panel">
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+                  <h2 style={{ margin: 0, fontSize: '1.12rem' }}>
+                    {richProfile.storefrontMeta?.customSpecsTitle ||
+                      displayConfig.labels?.specsSectionTitle ||
+                      'Thông số kỹ thuật chi tiết'}
+                  </h2>
+                  <span className="badge badge-neutral">
+                    {specEntries.length + (richProfile.specGroups || []).reduce((s, g) => s + (g.items?.length || 0), 0)} thông số
+                  </span>
                 </div>
-                <div className="text-secondary" style={{ marginTop: 4, fontSize: '0.85rem' }}>
-                  ↳ <strong className="text-primary">Tư vấn viên {activeOrg.organizationCode}</strong>: {item.a}
+                <SpecsGroupsSection
+                  specGroups={richProfile.specGroups}
+                  flatSpecs={publicSpecs}
+                  title={displayConfig.labels?.specsSectionTitle}
+                />
+              </div>
+            );
+          }
+
+          if (secKey === 'richDescription' && sections.showRichDescription !== false) {
+            return (
+              <div key={secKey} className="sf-detail-panel">
+                <h2 style={{ margin: 0, fontSize: '1.12rem' }}>
+                  {richProfile.storefrontMeta?.customDescriptionTitle ||
+                    displayConfig.labels?.descriptionSectionTitle ||
+                    'Mô tả chi tiết sản phẩm'}
+                </h2>
+                <RichStoryRenderer
+                  blocks={richProfile.richBlocks}
+                  fallbackDescription={effectiveDescription}
+                  productName={product.productName}
+                  organizationName={activeOrg.organizationName}
+                  collapsible
+                  maxCollapsedHeight={displayConfig.maxCollapsedDescriptionHeight || 520}
+                />
+              </div>
+            );
+          }
+
+          if (secKey === 'sizeGuide' && sections.showSizeGuide !== false) {
+            return <SizeGuideSection key={secKey} sizeGuide={richProfile.sizeGuide} />;
+          }
+
+          if (secKey === 'warrantyPolicy' && sections.showWarrantyPolicy !== false) {
+            return (
+              <PoliciesSection
+                key={secKey}
+                policies={richProfile.policies}
+                title={displayConfig.labels?.policySectionTitle || 'Chính sách Bảo hành, Đổi trả & Bảo quản'}
+              />
+            );
+          }
+
+          if (secKey === 'reviewsQa' && sections.showReviewsQa !== false) {
+            return (
+              <div key={secKey} className="sf-detail-panel">
+                <h2 style={{ margin: 0, fontSize: '1.12rem', display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                  <MessageSquare size={18} className="text-primary" /> Tư vấn & Hỏi đáp ({qaList.length})
+                </h2>
+                <div style={{ display: 'grid', gap: '0.85rem' }}>
+                  <form onSubmit={handleAsk} style={{ display: 'flex', gap: '0.6rem', flexWrap: 'wrap' }}>
+                    <input
+                      className="table-input"
+                      style={{ flex: 1, minWidth: 240, height: '2.45rem' }}
+                      value={questionText}
+                      onChange={(e) => setQuestionText(e.target.value)}
+                      placeholder="Đặt câu hỏi về sản phẩm, chứng nhận hoặc giao nhận..."
+                    />
+                    <button type="submit" className="btn-primary">Gửi câu hỏi</button>
+                  </form>
+                  {qaList.map((item, i) => (
+                    <div key={i} className="surface-muted" style={{ padding: '0.75rem 0.9rem', borderRadius: 8 }}>
+                      <div style={{ fontSize: '0.88rem' }}>
+                        <strong>{item.user}</strong>: {item.q}
+                      </div>
+                      <div className="text-secondary" style={{ marginTop: 4, fontSize: '0.85rem' }}>
+                        ↳ <strong className="text-primary">Tư vấn viên {activeOrg.organizationCode}</strong>: {item.a}
+                      </div>
+                    </div>
+                  ))}
                 </div>
               </div>
-            ))}
-          </div>
-        )}
+            );
+          }
+
+          return null;
+        })}
       </div>
+
+      {/* Lightbox phóng to bộ ảnh sản phẩm */}
+      {lightboxOpen && (
+        <div
+          className="sf-lightbox-overlay"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Xem ảnh sản phẩm cỡ lớn"
+          onClick={() => setLightboxOpen(false)}
+        >
+          <div
+            style={{ width: '100%', maxWidth: 960, display: 'flex', justifyContent: 'space-between', alignItems: 'center', color: '#fff' }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div style={{ fontSize: '0.9rem' }}>
+              <strong>{product.productName}</strong> · Ảnh {selectedImageIdx + 1}/{galleryMediaItems.length}
+              {activeMediaItem.caption ? ` — ${activeMediaItem.caption}` : ''}
+            </div>
+            <button type="button" className="btn-outline btn-sm" style={{ color: '#fff', borderColor: 'rgba(255,255,255,0.4)' }} onClick={() => setLightboxOpen(false)}>
+              <X size={16} /> Đóng
+            </button>
+          </div>
+          <div className="sf-lightbox-stage" onClick={(e) => e.stopPropagation()}>
+            {galleryMediaItems.length > 1 && (
+              <button
+                type="button"
+                className="sf-lightbox-nav prev"
+                aria-label="Ảnh trước"
+                onClick={() => setSelectedImageIdx((selectedImageIdx - 1 + galleryMediaItems.length) % galleryMediaItems.length)}
+              >
+                <ChevronLeft size={20} />
+              </button>
+            )}
+            <img src={activeImage} alt={activeMediaItem.caption || product.productName} />
+            {galleryMediaItems.length > 1 && (
+              <button
+                type="button"
+                className="sf-lightbox-nav next"
+                aria-label="Ảnh kế tiếp"
+                onClick={() => setSelectedImageIdx((selectedImageIdx + 1) % galleryMediaItems.length)}
+              >
+                <ChevronRight size={20} />
+              </button>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

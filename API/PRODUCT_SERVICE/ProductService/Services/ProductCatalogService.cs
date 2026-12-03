@@ -55,6 +55,7 @@ namespace ProductService.Services
             if (request.CategoryId == Guid.Empty)
                 throw new BusinessException("Danh mục sản phẩm không hợp lệ.");
             MasterDataValidator.ValidateProductMetrics(request.WarrantyMonths, request.ReorderPoint, request.DefaultPrice);
+            request.SpecificationsJson = ProductProfileValidator.ValidateAndNormalizeSpecificationsJson(request.SpecificationsJson);
 
             try
             {
@@ -73,6 +74,7 @@ namespace ProductService.Services
             if (request.CategoryId == Guid.Empty)
                 throw new BusinessException("Danh mục sản phẩm không hợp lệ.");
             MasterDataValidator.ValidateProductMetrics(request.WarrantyMonths, request.ReorderPoint);
+            request.SpecificationsJson = ProductProfileValidator.ValidateAndNormalizeSpecificationsJson(request.SpecificationsJson);
 
             try
             {
@@ -228,6 +230,113 @@ namespace ProductService.Services
             }
 
             throw new BusinessException($"Không tìm thấy đường quy đổi đơn vị từ '{from}' sang '{to}' cho sản phẩm {productId}.");
+        }
+
+        public Task<List<ProductImageDto>> GetProductImagesAsync(Guid productId) =>
+            _repo.GetProductImagesAsync(productId);
+
+        public async Task<ProductImageDto> AddProductImageAsync(Guid productId, AddProductImageRequest request)
+        {
+            if (productId == Guid.Empty)
+                throw new BusinessException("ProductId không hợp lệ.");
+            var safeUrl = ProductProfileValidator.ValidateSafeMediaUrl(request.ImageUrl, "URL hình ảnh sản phẩm");
+
+            try
+            {
+                return await _repo.AddProductImageAsync(productId, safeUrl, request.DisplayOrder, request.SetAsPrimary);
+            }
+            catch (KeyNotFoundException ex)
+            {
+                throw new NotFoundException(ex.Message);
+            }
+            catch (SqlException ex)
+            {
+                throw MapSqlException(ex);
+            }
+        }
+
+        public async Task<List<ProductImageDto>> ReorderProductImagesAsync(Guid productId, ReorderProductImagesRequest request)
+        {
+            if (productId == Guid.Empty)
+                throw new BusinessException("ProductId không hợp lệ.");
+            if (request.OrderedImageIds == null || request.OrderedImageIds.Count == 0)
+                throw new BusinessException("Danh sách thứ tự hình ảnh không được để trống.");
+
+            try
+            {
+                return await _repo.ReorderProductImagesAsync(productId, request.OrderedImageIds);
+            }
+            catch (SqlException ex)
+            {
+                throw MapSqlException(ex);
+            }
+        }
+
+        public async Task DeleteProductImageAsync(Guid productId, Guid imageId)
+        {
+            if (productId == Guid.Empty || imageId == Guid.Empty)
+                throw new BusinessException("ProductId hoặc ImageId không hợp lệ.");
+
+            var deleted = await _repo.DeleteProductImageAsync(productId, imageId);
+            if (!deleted)
+                throw new NotFoundException($"Không tìm thấy hình ảnh {imageId} của sản phẩm {productId}.");
+        }
+
+        public async Task<StorefrontDisplayConfigDto?> GetStorefrontDisplayConfigAsync(Guid organizationId, string industryCode)
+        {
+            if (organizationId == Guid.Empty)
+                throw new BusinessException("OrganizationId không hợp lệ.");
+            var normalizedIndustry = MasterDataValidator.ValidateCode(industryCode, "Mã ngành hàng");
+            try
+            {
+                return await _repo.GetStorefrontDisplayConfigAsync(organizationId, normalizedIndustry);
+            }
+            catch (SqlException ex) when (ex.Number == 2812 || ex.Number == 208)
+            {
+                // Migration chưa chạy trên DB runtime -> trả null an toàn để Storefront dùng cấu hình mặc định
+                return null;
+            }
+        }
+
+        public async Task<StorefrontDisplayConfigDto> UpsertStorefrontDisplayConfigAsync(
+            Guid organizationId,
+            UpsertStorefrontDisplayConfigRequest request,
+            string? actorUsername)
+        {
+            if (organizationId == Guid.Empty)
+                throw new BusinessException("OrganizationId không hợp lệ.");
+            var normalizedIndustry = MasterDataValidator.ValidateCode(request.IndustryCode, "Mã ngành hàng");
+            var cleanJson = ProductProfileValidator.ValidateStorefrontConfigJson(request.ConfigJson, out var presetCode);
+
+            try
+            {
+                var saved = await _repo.UpsertStorefrontDisplayConfigAsync(
+                    organizationId,
+                    normalizedIndustry,
+                    presetCode,
+                    cleanJson,
+                    actorUsername);
+
+                if (saved == null)
+                {
+                    throw new BusinessException(
+                        "Không thể lưu cấu hình hiển thị Storefront.",
+                        ErrorCodes.ValidationError);
+                }
+
+                return saved;
+            }
+            catch (SqlException ex) when (ex.Number == 2812 || ex.Number == 208)
+            {
+                throw new BusinessException(
+                    "Stored Procedure/Bảng cat.StorefrontDisplayConfigs chưa được khởi tạo trong Shop_CatalogDb. Vui lòng chạy migration docs/database/migrations/20261202_ProductModuleUpgrade_Idempotent.sql.",
+                    ErrorCodes.ValidationError,
+                    ex);
+            }
+            catch (SqlException ex)
+            {
+                throw MapSqlException(ex);
+            }
         }
     }
 }

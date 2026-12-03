@@ -18,6 +18,7 @@ import {
   Home,
   Layers,
   LayoutDashboard,
+  LayoutTemplate,
   LogOut,
   Package,
   PanelLeftClose,
@@ -65,6 +66,7 @@ export const ADMIN_MENU_GROUPS = [
     items: [
       { label: 'Danh mục sản phẩm', path: '/admin/master/products', icon: Package, permission: 'product.products.view' },
       { label: 'Quản lý danh mục ngành', path: '/admin/master/categories', icon: Layers, permission: 'product.products.view' },
+      { label: 'Quản lý hiển thị Storefront', path: '/admin/master/storefront-display', icon: LayoutTemplate, permission: 'product.products.view' },
       { label: 'Kho hàng', path: '/admin/master/warehouses', icon: Home, permission: 'inventory.stock.view' },
       { label: 'Danh sách tồn kho', path: '/admin/inventory/stock', icon: ClipboardList, permission: 'inventory.stock.view' },
       { label: 'Xuất kho (Issue)', path: '/admin/inventory/issue', icon: ArrowUpCircle, permission: 'inventory.stock.issue' },
