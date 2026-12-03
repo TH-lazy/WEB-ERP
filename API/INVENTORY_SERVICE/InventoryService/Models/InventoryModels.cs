@@ -187,4 +187,86 @@ namespace InventoryService.Models
         public string VariantNameSnapshot { get; set; } = string.Empty;
         public string BaseUnitCode { get; set; } = "PCS";
     }
+
+    public class StorageLocationDto
+    {
+        public Guid LocationId { get; set; }
+        public Guid WarehouseId { get; set; }
+        public string WarehouseCode { get; set; } = string.Empty;
+        public string WarehouseName { get; set; } = string.Empty;
+        public string LocationCode { get; set; } = string.Empty;
+        public string LocationName { get; set; } = string.Empty;
+        public string LocationType { get; set; } = "SHELF";
+        public Guid? ParentLocationId { get; set; }
+        public int? SequenceNo { get; set; }
+        public bool IsPickable { get; set; } = true;
+        public bool IsSellable { get; set; } = true;
+        public bool IsQuarantine { get; set; }
+        public bool IsActive { get; set; } = true;
+        public int SkuCount { get; set; }
+        public decimal TotalQtyOnHand { get; set; }
+    }
+
+    public class UpsertStorageLocationRequest
+    {
+        public Guid? LocationId { get; set; }
+        public Guid WarehouseId { get; set; }
+        public string LocationCode { get; set; } = string.Empty;
+        public string LocationName { get; set; } = string.Empty;
+        public string LocationType { get; set; } = "SHELF";
+        public Guid? ParentLocationId { get; set; }
+        public int? SequenceNo { get; set; }
+        public bool IsPickable { get; set; } = true;
+        public bool IsSellable { get; set; } = true;
+        public bool IsQuarantine { get; set; }
+        public bool IsActive { get; set; } = true;
+    }
+
+    public class ProductWarehouseLocationDto
+    {
+        public Guid InventoryBalanceId { get; set; }
+        public Guid WarehouseId { get; set; }
+        public string WarehouseCode { get; set; } = string.Empty;
+        public string WarehouseName { get; set; } = string.Empty;
+        public Guid? LocationId { get; set; }
+        public string LocationCode { get; set; } = string.Empty;
+        public string LocationName { get; set; } = string.Empty;
+        public string LocationType { get; set; } = string.Empty;
+        public Guid ProductRef { get; set; }
+        public Guid VariantRef { get; set; }
+        public Guid StockUnitRef { get; set; }
+        public string SkuCode { get; set; } = string.Empty;
+        public string ProductNameSnapshot { get; set; } = string.Empty;
+        public string VariantNameSnapshot { get; set; } = string.Empty;
+        public string StockUnitCodeSnapshot { get; set; } = "PCS";
+        public decimal QtyOnHand { get; set; }
+        public decimal QtyReserved { get; set; }
+        public decimal QtyAllocated { get; set; }
+        public decimal QtyBlocked { get; set; }
+        public decimal QtyAvailable { get; set; }
+        public DateTime? UpdatedAt { get; set; }
+    }
+
+    public class AssignStockLocationRequest
+    {
+        public Guid WarehouseId { get; set; }
+        public Guid VariantRef { get; set; }
+        public Guid? FromLocationId { get; set; }
+        public Guid TargetLocationId { get; set; }
+        public decimal? MoveQty { get; set; }
+        public Guid? StockUnitRef { get; set; }
+    }
+
+    public class AssignStockLocationResult
+    {
+        public Guid WarehouseId { get; set; }
+        public Guid VariantRef { get; set; }
+        public Guid StockUnitRef { get; set; }
+        public Guid? FromLocationId { get; set; }
+        public Guid TargetLocationId { get; set; }
+        public string TargetLocationCode { get; set; } = string.Empty;
+        public string TargetLocationName { get; set; } = string.Empty;
+        public decimal MovedQty { get; set; }
+        public string Mode { get; set; } = "MOVED";
+    }
 }

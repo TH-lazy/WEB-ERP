@@ -218,5 +218,87 @@ namespace ProductService.Repositories
                 },
                 commandType: CommandType.StoredProcedure);
         }
+
+        // =====================================================================
+        // QUẢN LÝ NHIỀU HÌNH ẢNH SẢN PHẨM (100% Stored Procedure — cat.ProductImages)
+        // =====================================================================
+        public async Task<List<ProductImageDto>> GetProductImagesAsync(Guid productId)
+        {
+            using var conn = _db.CreateConnection();
+            return (await conn.QueryAsync<ProductImageDto>(
+                "cat.usp_ProductImage_GetByProduct",
+                new { ProductId = productId },
+                commandType: CommandType.StoredProcedure)).ToList();
+        }
+
+        public async Task<ProductImageDto> AddProductImageAsync(Guid productId, string imageUrl, int? displayOrder, bool setAsPrimary)
+        {
+            using var conn = _db.CreateConnection();
+            return await conn.QueryFirstAsync<ProductImageDto>(
+                "cat.usp_ProductImage_Add",
+                new
+                {
+                    ProductImageId = Guid.NewGuid(),
+                    ProductId = productId,
+                    ImageUrl = imageUrl,
+                    DisplayOrder = displayOrder,
+                    SetAsPrimary = setAsPrimary
+                },
+                commandType: CommandType.StoredProcedure);
+        }
+
+        public async Task<List<ProductImageDto>> ReorderProductImagesAsync(Guid productId, IReadOnlyList<Guid> orderedImageIds)
+        {
+            var orderedIdsJson = System.Text.Json.JsonSerializer.Serialize(orderedImageIds);
+            using var conn = _db.CreateConnection();
+            return (await conn.QueryAsync<ProductImageDto>(
+                "cat.usp_ProductImage_Reorder",
+                new { ProductId = productId, OrderedIdsJson = orderedIdsJson },
+                commandType: CommandType.StoredProcedure)).ToList();
+        }
+
+        public async Task<bool> DeleteProductImageAsync(Guid productId, Guid imageId)
+        {
+            using var conn = _db.CreateConnection();
+            var affected = await conn.ExecuteScalarAsync<int>(
+                "cat.usp_ProductImage_Deactivate",
+                new { ProductId = productId, ProductImageId = imageId },
+                commandType: CommandType.StoredProcedure);
+            return affected > 0;
+        }
+
+        // =====================================================================
+        // CẤU HÌNH HIỂN THỊ STOREFRONT (100% Stored Procedure — cat.StorefrontDisplayConfigs)
+        // =====================================================================
+        public async Task<StorefrontDisplayConfigDto?> GetStorefrontDisplayConfigAsync(Guid organizationId, string industryCode)
+        {
+            using var conn = _db.CreateConnection();
+            return await conn.QueryFirstOrDefaultAsync<StorefrontDisplayConfigDto>(
+                "cat.usp_StorefrontDisplayConfig_Get",
+                new { OrganizationId = organizationId, IndustryCode = industryCode },
+                commandType: CommandType.StoredProcedure);
+        }
+
+        public async Task<StorefrontDisplayConfigDto?> UpsertStorefrontDisplayConfigAsync(
+            Guid organizationId,
+            string industryCode,
+            string layoutPreset,
+            string configJson,
+            string? updatedBy)
+        {
+            using var conn = _db.CreateConnection();
+            return await conn.QueryFirstOrDefaultAsync<StorefrontDisplayConfigDto>(
+                "cat.usp_StorefrontDisplayConfig_Upsert",
+                new
+                {
+                    ConfigId = Guid.NewGuid(),
+                    OrganizationId = organizationId,
+                    IndustryCode = industryCode,
+                    LayoutPreset = layoutPreset,
+                    ConfigJson = configJson,
+                    UpdatedBy = updatedBy
+                },
+                commandType: CommandType.StoredProcedure);
+        }
     }
 }
