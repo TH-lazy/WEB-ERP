@@ -1,7 +1,142 @@
+.exec-dashboard {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.exec-filter-bar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.75rem 1rem;
+}
+
+.exec-preset-group,
+.exec-filter-selects {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.exec-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1rem;
+}
+
+.exec-kpi-body {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 0.6rem;
+}
+
+.exec-kpi-spark {
+  width: 78px;
+  height: 36px;
+  flex-shrink: 0;
+}
+
+.stat-change.negative {
+  color: var(--error);
+  background: var(--error-soft);
+}
+
+.exec-tier2-grid {
+  display: grid;
+  grid-template-columns: 2fr 1fr;
+  gap: 1.1rem;
+  align-items: stretch;
+}
+
+.exec-tier3-grid {
+  display: grid;
+  grid-template-columns: 1.1fr 1fr;
+  gap: 1.1rem;
+  align-items: start;
+}
+
+.exec-chart-card {
+  display: flex;
+  flex-direction: column;
+}
+
+.exec-chart-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.exec-toggle-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  font-size: 0.78rem;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.exec-chart-skeleton {
+  height: 240px;
+  display: grid;
+  place-items: center;
+  color: var(--text-muted);
+  font-size: 0.86rem;
+  background: var(--bg-muted);
+  border-radius: var(--radius-sm);
+}
+
+.exec-donut-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+
+.exec-channel-legend {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.exec-channel-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 0.82rem;
+  padding: 0.35rem 0.55rem;
+  border-radius: var(--radius-xs);
+  background: var(--bg-muted);
+}
+
+.exec-fin-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+}
+
+.exec-fin-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 0.6rem 0.75rem;
+  border-radius: var(--radius-sm);
+  background: var(--bg-muted);
+  font-size: 0.86rem;
+}
+
+.exec-fin-row--total {
+  border: 1px solid var(--border-highlight);
+  font-size: 0.94rem;
+}
+
 .dashboard-grid {
   display: grid;
-  grid-template-columns: 1.65fr 1fr;
-  gap: 1.25rem;
+  grid-template-columns: 1.55fr 1fr;
+  gap: 1.1rem;
   align-items: start;
 }
 
@@ -10,13 +145,13 @@
   justify-content: space-between;
   align-items: center;
   gap: 0.75rem;
-  margin-bottom: 1rem;
-  padding-bottom: 0.75rem;
+  margin-bottom: 0.9rem;
+  padding-bottom: 0.7rem;
   border-bottom: 1px solid var(--border-subtle);
 }
 
 .card-header h3 {
-  font-size: 0.98rem;
+  font-size: 0.96rem;
   font-weight: 700;
   margin: 0;
 }
@@ -25,7 +160,7 @@
 .alert-list {
   display: flex;
   flex-direction: column;
-  gap: 0.65rem;
+  gap: 0.6rem;
 }
 
 .recent-item {
@@ -33,7 +168,7 @@
   justify-content: space-between;
   align-items: center;
   gap: 0.75rem;
-  padding: 0.75rem 0.9rem;
+  padding: 0.7rem 0.85rem;
   background: var(--bg-muted);
   border-radius: var(--radius-sm);
   border: 1px solid var(--border-subtle);
@@ -42,13 +177,13 @@
 .item-info {
   display: flex;
   align-items: center;
-  gap: 0.75rem;
+  gap: 0.7rem;
   min-width: 0;
 }
 
 .item-icon {
-  width: 36px;
-  height: 36px;
+  width: 34px;
+  height: 34px;
   background: var(--bg-surface);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-xs);
@@ -60,12 +195,12 @@
 
 .item-details .item-name {
   font-weight: 600;
-  font-size: 0.88rem;
+  font-size: 0.86rem;
   color: var(--text-main);
 }
 
 .item-details .item-meta {
-  font-size: 0.77rem;
+  font-size: 0.76rem;
   color: var(--text-muted);
 }
 
@@ -74,15 +209,26 @@
   justify-content: space-between;
   align-items: center;
   gap: 0.75rem;
-  padding: 0.75rem 0.9rem;
+  padding: 0.7rem 0.85rem;
   background: var(--bg-muted);
   border-radius: var(--radius-sm);
   border: 1px solid var(--border-subtle);
   border-left: 3px solid var(--warning);
 }
 
-@media (max-width: 1120px) {
+@media (max-width: 1200px) {
+  .exec-kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .exec-tier2-grid,
+  .exec-tier3-grid,
   .dashboard-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 640px) {
+  .exec-kpi-grid {
     grid-template-columns: 1fr;
   }
 }

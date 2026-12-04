@@ -47,7 +47,8 @@
     "SQL/Func/06_Purchase.sql",
     "SQL/Func/07_Sales.sql",
     "SQL/Func/08_Settings.sql",
-    "SQL/Table/14_V6_MultiStore_Catalog_Codes_And_Pricing.sql"
+    "SQL/Table/14_V6_MultiStore_Catalog_Codes_And_Pricing.sql",
+    "SQL/Table/15_V7_Costing_Pricing_Analytics.sql"
   ],
   "services": [
     {

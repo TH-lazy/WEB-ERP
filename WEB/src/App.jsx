@@ -6,6 +6,7 @@ import { AdminRoute, CustomerRoute } from './components/RouteGuards';
 import StorefrontLayout from './components/StorefrontLayout';
 import Layout from './components/Layout';
 import AppearanceDrawer from './components/AppearanceDrawer';
+import { ADMIN_ROUTE_DEFINITIONS } from './config/adminNavigation';
 
 import HomePage from './modules/shop/pages/HomePage';
 
@@ -55,50 +56,57 @@ const WorkflowFilesPage = lazy(() => import('./modules/platform/pages/WorkflowFi
 const SubscriptionPage = lazy(() => import('./modules/platform/pages/SubscriptionPage'));
 const HandheldScannerPage = lazy(() => import('./modules/handheld/pages/HandheldScannerPage'));
 const SecurityCenterPage = lazy(() => import('./modules/system/pages/SecurityCenterPage'));
+const PricingManagementPage = lazy(() => import('./modules/pricing/pages/PricingManagementPage'));
+const CostLayersPage = lazy(() => import('./modules/pricing/pages/CostLayersPage'));
+const SupplierPayablesPage = lazy(() => import('./modules/purchase/pages/SupplierPayablesPage'));
 
-const adminRoutes = [
-  // 1. Nhập hàng (PURCHASE)
-  { path: 'purchase/suppliers', group: 'PURCHASE', element: <SupplierMgmt /> },
-  { path: 'purchase/orders', group: 'PURCHASE', element: <PurchaseOrder /> },
-  { path: 'inventory/receipt', group: 'PURCHASE', element: <GoodsReceipt /> },
+// Ánh xạ 1-1 component với Single Source of Truth (ADMIN_ROUTE_DEFINITIONS -> 0 RBAC Drift!)
+const ROUTE_COMPONENT_MAP = {
+  dashboard: <GeneralDashboard />,
+  'orders/create': <CreateOrder />,
+  'orders/formula-pos': <FormulaPosPage />,
+  'orders/list': <OrderList />,
+  'orders/invoices': <InvoicePage />,
+  'orders/returns': <ReturnRefund />,
+  'master/products': <ProductManagement />,
+  'master/categories': <CategoryManagement />,
+  'pricing/management': <PricingManagementPage />,
+  'pricing/cost-layers': <CostLayersPage />,
+  'master/storefront-display': <StorefrontDisplayManagement />,
+  'purchase/suppliers': <SupplierMgmt />,
+  'purchase/orders': <PurchaseOrder />,
+  'inventory/receipt': <GoodsReceipt />,
+  'purchase/payables': <SupplierPayablesPage />,
+  'inventory/dashboard': <InventoryDashboard />,
+  'inventory/stock': <StockList />,
+  'inventory/issue': <StockIssue />,
+  'inventory/delivery-order': <DeliveryOrder />,
+  'inventory/transfer': <StockTransfer />,
+  'inventory/adjustment': <StockAdjustment />,
+  'master/warehouses': <WarehouseMgmt />,
+  handheld: <HandheldScannerPage />,
+  'crm/list': <CustomerList />,
+  'crm/loyalty': <LoyaltyPoints />,
+  'crm/debt': <DebtManagement />,
+  'reports/sales': <SalesReport />,
+  'reports/inventory': <InventoryReport />,
+  'accounting/ledger': <AccountingLedger />,
+  'reports/closing': <DailyClosing />,
+  'system/users': <UserManagement />,
+  'system/roles': <RolePermission />,
+  'platform/workflows': <WorkflowFilesPage />,
+  'system/settings': <Settings />,
+  'system/audit-logs': <AuditLogsPage />,
+  'system/security': <SecurityCenterPage />,
+  'system/subscription': <SubscriptionPage />,
+};
 
-  // 2. Quản lý (MANAGE) — bao gồm Quản trị & Thiết lập lọc theo permission thực tế
-  { path: 'master/products', group: 'MANAGE', element: <ProductManagement /> },
-  { path: 'master/categories', group: 'MANAGE', permission: 'product.products.view', element: <CategoryManagement /> },
-  { path: 'master/storefront-display', group: 'MANAGE', permission: 'product.products.view', element: <StorefrontDisplayManagement /> },
-  { path: 'master/warehouses', group: 'MANAGE', element: <WarehouseMgmt /> },
-  { path: 'inventory/stock', group: 'MANAGE', element: <StockList /> },
-  { path: 'inventory/issue', group: 'MANAGE', element: <StockIssue /> },
-  { path: 'inventory/delivery-order', group: 'MANAGE', element: <DeliveryOrder /> },
-  { path: 'inventory/transfer', group: 'MANAGE', element: <StockTransfer /> },
-  { path: 'inventory/adjustment', group: 'MANAGE', element: <StockAdjustment /> },
-  { path: 'system/users', group: 'MANAGE', permission: 'identity.users.manage', element: <UserManagement /> },
-  { path: 'system/roles', group: 'MANAGE', permission: 'identity.roles.manage', element: <RolePermission /> },
-  { path: 'system/settings', group: 'MANAGE', permission: 'settings.system.view', element: <Settings /> },
-  { path: 'system/audit-logs', group: 'MANAGE', permission: 'identity.audit.view', element: <AuditLogsPage /> },
-  { path: 'platform/workflows', group: 'MANAGE', element: <WorkflowFilesPage /> },
-  { path: 'system/subscription', group: 'MANAGE', element: <SubscriptionPage /> },
-  { path: 'system/security', group: 'MANAGE', element: <SecurityCenterPage /> },
-  { path: 'handheld', group: 'MANAGE', element: <HandheldScannerPage /> },
-
-  // 3. Báo cáo (REPORT)
-  { path: 'dashboard', group: 'REPORT', element: <GeneralDashboard /> },
-  { path: 'inventory/dashboard', group: 'REPORT', element: <InventoryDashboard /> },
-  { path: 'reports/sales', group: 'REPORT', element: <SalesReport /> },
-  { path: 'reports/inventory', group: 'REPORT', element: <InventoryReport /> },
-  { path: 'reports/closing', group: 'REPORT', element: <DailyClosing /> },
-  { path: 'accounting/ledger', group: 'REPORT', element: <AccountingLedger /> },
-
-  // 4. Bán hàng (SALES)
-  { path: 'orders/create', group: 'SALES', element: <CreateOrder /> },
-  { path: 'orders/formula-pos', group: 'SALES', element: <FormulaPosPage /> },
-  { path: 'orders/list', group: 'SALES', element: <OrderList /> },
-  { path: 'orders/invoices', group: 'SALES', element: <InvoicePage /> },
-  { path: 'orders/returns', group: 'SALES', element: <ReturnRefund /> },
-  { path: 'crm/list', group: 'SALES', element: <CustomerList /> },
-  { path: 'crm/loyalty', group: 'SALES', element: <LoyaltyPoints /> },
-  { path: 'crm/debt', group: 'SALES', element: <DebtManagement /> },
-];
+const adminRoutes = ADMIN_ROUTE_DEFINITIONS.map((def) => ({
+  path: def.routePath,
+  group: def.legacyGroup,
+  permission: def.permission,
+  element: ROUTE_COMPONENT_MAP[def.routePath],
+})).filter((r) => Boolean(r.element));
 
 function RouteFallback() {
   return (

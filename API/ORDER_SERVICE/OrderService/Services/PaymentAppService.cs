@@ -12,13 +12,19 @@ namespace OrderService.Services
     {
         private readonly PaymentRepository _repo;
         private readonly OrderRepository _orderRepo;
+        private readonly OrderAppService? _orderService;
         private readonly IConfiguration _config;
 
-        public PaymentAppService(PaymentRepository repo, OrderRepository orderRepo, IConfiguration config)
+        public PaymentAppService(
+            PaymentRepository repo,
+            OrderRepository orderRepo,
+            IConfiguration config,
+            OrderAppService? orderService = null)
         {
             _repo = repo;
             _orderRepo = orderRepo;
             _config = config;
+            _orderService = orderService;
         }
 
         private static Exception MapSqlException(SqlException ex) => ex.Number switch
@@ -67,22 +73,26 @@ namespace OrderService.Services
                     }, "Giao dịch trùng IdempotencyKey — không thu tiền lặp.");
                 }
 
-                // Vá P0-2: Nạp đầy đủ ngữ cảnh đơn hàng thật (OrganizationId, OrderNo, CustomerRef, TaxAmount, Exact COGS) vào sự kiện OrderPaid
+                // V7.0: Với đơn bán tại quầy (POS), tự động xuất kho (Auto-Issue) trừ QtyOnHand & chốt Exact COGS TRƯỚC KHI hạch toán GL!
+                bool autoIssuedPos = await TryAutoIssuePosOrderAsync(request.OrderId, request.CreatedBy);
+
                 await EnqueueRealOrderPaidEventAsync(
                     request.OrderId,
                     (decimal)result.PaidAmount,
                     request.ExpectedAmount,
                     request.PaymentMethod,
-                    request.CreatedBy);
+                    request.CreatedBy,
+                    autoIssuedPos);
 
                 return (new
                 {
                     paymentId = (Guid)result.PaymentId,
                     paymentStatus = (string)result.PaymentStatus,
                     orderPaymentStatus = (string)result.OrderPaymentStatus,
-                    orderStatus = (string)result.OrderStatus,
+                    orderStatus = autoIssuedPos ? "SHIPPED" : (string)result.OrderStatus,
                     paidAmount = (decimal)result.PaidAmount,
-                    changeAmount = (decimal?)result.ChangeAmount
+                    changeAmount = (decimal?)result.ChangeAmount,
+                    autoIssuedPos
                 }, "Ghi nhận thanh toán thành công.");
             }
             catch (SqlException ex)
@@ -91,12 +101,71 @@ namespace OrderService.Services
             }
         }
 
+        private async Task<bool> TryAutoIssuePosOrderAsync(Guid orderId, string? actor)
+        {
+            if (_orderService == null) return false;
+            try
+            {
+                var (order, lines) = await _orderRepo.GetForShipAsync(orderId);
+                if (order == null || lines.Count == 0) return false;
+
+                var orderDict = order as IDictionary<string, object>;
+                string channel = orderDict != null && orderDict.TryGetValue("Channel", out var chVal) && chVal != null
+                    ? chVal.ToString() ?? "" : "";
+                if (!string.Equals(channel, "POS", StringComparison.OrdinalIgnoreCase) &&
+                    !string.Equals(channel, "FORMULA", StringComparison.OrdinalIgnoreCase))
+                {
+                    return false;
+                }
+
+                var unshippedLines = new List<ShipOrderLineRequest>();
+                foreach (var ln in lines)
+                {
+                    var d = ln as IDictionary<string, object>;
+                    string lineType = d != null && d.TryGetValue("LineType", out var ltVal) && ltVal != null ? ltVal.ToString() ?? "SALE" : "SALE";
+                    if (string.Equals(lineType, "BUYBACK", StringComparison.OrdinalIgnoreCase)) continue;
+                    decimal qty = Convert.ToDecimal(ln.Qty);
+                    decimal shipped = Convert.ToDecimal(ln.ShippedQty);
+                    decimal cancelled = Convert.ToDecimal(ln.CancelledQty);
+                    decimal rem = qty - shipped - cancelled;
+                    if (rem > 0m)
+                    {
+                        unshippedLines.Add(new ShipOrderLineRequest
+                        {
+                            OrderLineId = (Guid)ln.OrderLineId,
+                            ShipQty = rem
+                        });
+                    }
+                }
+
+                if (unshippedLines.Count == 0) return false;
+
+                string whRef = orderDict != null && orderDict.TryGetValue("WarehouseRef", out var wVal) && wVal != null
+                    ? wVal.ToString() ?? "HCM-MAIN" : "HCM-MAIN";
+
+                await _orderService.ShipAsync(orderId, new ShipOrderRequest
+                {
+                    WarehouseRef = whRef,
+                    CarrierCode = "SELF_PICKUP",
+                    Actor = string.IsNullOrWhiteSpace(actor) ? "pos-auto-issue" : actor,
+                    Lines = unshippedLines
+                }, emitAccountingShippedEvent: false);
+
+                return true;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
         private async Task EnqueueRealOrderPaidEventAsync(
             Guid orderId,
             decimal paidAmount,
             decimal fallbackGrandTotal,
             string? paymentMethod,
-            string? fallbackCustomer)
+            string? fallbackCustomer,
+            bool autoIssuedPos)
         {
             try
             {
@@ -107,6 +176,7 @@ namespace OrderService.Services
                 decimal grandTotal = fallbackGrandTotal;
                 decimal taxAmount = 0m;
                 decimal cogsAmount = 0m;
+                bool hasShippedLines = autoIssuedPos;
 
                 if (detail != null)
                 {
@@ -127,16 +197,24 @@ namespace OrderService.Services
                         {
                             if (ln is IDictionary<string, object> d)
                             {
+                                var lineType = d.TryGetValue("LineType", out var lt) && lt != null ? lt.ToString() : "SALE";
+                                if (string.Equals(lineType, "BUYBACK", StringComparison.OrdinalIgnoreCase)) continue;
                                 var qty = d.TryGetValue("Qty", out var q) && q != null ? Convert.ToDecimal(q) : 0m;
-                                var uPrice = d.TryGetValue("UnitPrice", out var up) && up != null ? Convert.ToDecimal(up) : 0m;
-                                decimal unitCost = d.TryGetValue("UnitCostSnapshot", out var uc) && uc != null && uc != DBNull.Value
-                                    ? Convert.ToDecimal(uc)
-                                    : Math.Round(uPrice * 0.72m, 2);
-                                cogsAmount += qty * unitCost;
+                                var shippedQty = d.TryGetValue("ShippedQty", out var sq) && sq != null ? Convert.ToDecimal(sq) : 0m;
+                                if (shippedQty > 0m) hasShippedLines = true;
+
+                                // V7.0: Xóa bỏ fallback giả 0.72 — chỉ hạch toán giá vốn thật (UnitCostSnapshot)
+                                if (d.TryGetValue("UnitCostSnapshot", out var uc) && uc != null && uc != DBNull.Value)
+                                {
+                                    cogsAmount += Math.Round(qty * Convert.ToDecimal(uc), 2, MidpointRounding.AwayFromZero);
+                                }
                             }
                         }
                     }
                 }
+
+                // Chỉ gộp hạch toán TK 632/156 vào OrderPaid khi đơn đã xuất kho (POS Auto-Issue); đơn WEB giao sau sẽ hạch toán COGS tại OrderShipped!
+                bool includeCogs = hasShippedLines && cogsAmount > 0m;
 
                 var evtId = Guid.NewGuid();
                 var payload = JsonSerializer.Serialize(new
@@ -151,7 +229,8 @@ namespace OrderService.Services
                     grandTotal,
                     paidAmount,
                     taxAmount,
-                    cogsAmount,
+                    cogsAmount = includeCogs ? cogsAmount : 0m,
+                    includeCogs,
                     paymentMethod = string.IsNullOrWhiteSpace(paymentMethod) ? "BANK_TRANSFER" : paymentMethod
                 });
                 await _orderRepo.EnqueueOutboxEventAsync(evtId, "SalesOrder", orderId, "OrderPaid", payload);
@@ -196,26 +275,24 @@ namespace OrderService.Services
                 if (processedStatus == "DUPLICATE_IGNORED")
                     return (new { status = "DUPLICATE_IGNORED" }, "Webhook đã được xử lý trước đó.");
 
-                // Vá P0-2b: Webhook thanh toán thành công cũng phải enqueue OrderPaid để tự động cộng điểm Loyalty & hạch toán GL
+                // V7.0: Tra cứu đúng OrderId & OrganizationId thật từ OrderNo thay vì hardcode Guid.Empty
                 if (request.Amount > 0 && !string.Equals(processedStatus, "FAILED", StringComparison.OrdinalIgnoreCase))
                 {
                     try
                     {
-                        var evtId = Guid.NewGuid();
-                        var payload = JsonSerializer.Serialize(new
+                        dynamic? ord = !string.IsNullOrWhiteSpace(request.OrderNo)
+                            ? await _orderRepo.GetByOrderNoAsync(request.OrderNo.Trim())
+                            : null;
+                        if (ord != null)
                         {
-                            messageId = evtId,
-                            orderNo = request.OrderNo ?? request.ProviderEventId,
-                            organizationId = Guid.Empty,
-                            organizationCode = "STORE",
-                            ecosystemId = Guid.Parse("79000000-0000-0000-0000-000000000001"),
-                            grandTotal = request.Amount,
-                            paidAmount = request.Amount,
-                            taxAmount = Math.Round(request.Amount / 11m, 2),
-                            cogsAmount = 0m,
-                            paymentMethod = request.ProviderName
-                        });
-                        await _orderRepo.EnqueueOutboxEventAsync(evtId, "PaymentWebhook", evtId, "OrderPaid", payload);
+                            await EnqueueRealOrderPaidEventAsync(
+                                (Guid)ord.OrderId,
+                                request.Amount,
+                                (decimal)ord.GrandTotal,
+                                request.ProviderName,
+                                (string?)ord.CustomerRef,
+                                autoIssuedPos: false);
+                        }
                     }
                     catch { /* Best effort */ }
                 }

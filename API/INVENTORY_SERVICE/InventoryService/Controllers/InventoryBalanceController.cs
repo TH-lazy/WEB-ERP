@@ -133,8 +133,8 @@ namespace InventoryService.Controllers
         [Authorize(Policy = "inventory.stock.issue")]
         public async Task<IActionResult> Issue([FromBody] IssueRequest request)
         {
-            await _service.IssueAsync(request);
-            return Ok(ApiResponse<object?>.Ok(null, "Issue thành công."));
+            var result = await _service.IssueAsync(request);
+            return Ok(ApiResponse<IssueCostResponse>.Ok(result, "Xuất kho & phân bổ giá vốn thực tế thành công."));
         }
 
         [HttpPost("receipt-po")]
@@ -278,6 +278,45 @@ namespace InventoryService.Controllers
         {
             var data = await _service.GetInventoryValuationReportAsync(_tenant.OrganizationId);
             return Ok(ApiResponse<object>.Ok(data, "Lấy báo cáo định giá tồn kho thành công."));
+        }
+
+        [HttpGet("reports/dashboard-summary")]
+        [Authorize(Policy = "report.analytics.view")]
+        public async Task<IActionResult> GetDashboardSummary(
+            [FromQuery] string? warehouseRef = null,
+            [FromQuery] decimal lowThreshold = 10)
+        {
+            if (string.Equals(_current.GetModuleScope("INVENTORY"), "WAREHOUSE", StringComparison.OrdinalIgnoreCase))
+            {
+                if (!_current.CanAccessWarehouse(warehouseRef)) return Forbid();
+                warehouseRef ??= _current.AllowedWarehouses.FirstOrDefault();
+            }
+            var data = await _service.GetDashboardInventorySummaryAsync(_tenant.OrganizationId, warehouseRef, lowThreshold);
+            return Ok(ApiResponse<object>.Ok(data, "Lấy tổng hợp tồn kho Dashboard Server-Side thành công."));
+        }
+
+        [HttpGet("cost-layers")]
+        [Authorize(Policy = "pricing.cost.view")]
+        public async Task<IActionResult> GetCostLayers(
+            [FromQuery] string? warehouseRef = null,
+            [FromQuery] Guid? variantRef = null,
+            [FromQuery] string? search = null,
+            [FromQuery] bool onlyOpen = true,
+            [FromQuery] int page = 1,
+            [FromQuery] int pageSize = 20)
+        {
+            var paged = await _service.GetCostLayersPagedAsync(_tenant.OrganizationId, warehouseRef, variantRef, search, onlyOpen, page, pageSize);
+            return Ok(ApiResponse<PagedResult<dynamic>>.Ok(paged, "Lấy danh sách lớp giá vốn (Cost Layers) thành công."));
+        }
+
+        [HttpGet("cost-summary")]
+        [Authorize(Policy = "pricing.cost.view")]
+        public async Task<IActionResult> GetCostSummary(
+            [FromQuery] string? warehouseRef = null,
+            [FromQuery] Guid? variantRef = null)
+        {
+            var data = await _service.GetCostSummaryAsync(_tenant.OrganizationId, warehouseRef, variantRef);
+            return Ok(ApiResponse<IEnumerable<dynamic>>.Ok(data, "Lấy tổng hợp giá vốn đa phương pháp thành công."));
         }
 
         [HttpGet("avg-cost")]

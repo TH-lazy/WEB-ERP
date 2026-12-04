@@ -141,5 +141,94 @@ namespace ProductService.Controllers
                 throw new BusinessException(ex.Message);
             }
         }
+
+        // =====================================================================
+        // V7.0: QUẢN LÝ GIÁ BÁN, BẢNG GIÁ ĐA CẤP, BIÊN LỢI NHUẬN & ĐỒNG BỘ GIÁ VỐN
+        // =====================================================================
+
+        [HttpGet("matrix")]
+        [Authorize(Policy = "pricing.prices.view")]
+        public async Task<IActionResult> GetPricingMatrix(
+            [FromQuery] string? branchCode = null,
+            [FromQuery] string? search = null,
+            [FromQuery] Guid? categoryId = null,
+            [FromQuery] string marginStatus = "ALL",
+            [FromQuery] decimal lowMarginThreshold = 10m,
+            [FromQuery] int page = 1,
+            [FromQuery] int pageSize = 20)
+        {
+            var scope = CatalogScopeGuard.ResolveAndAuthorize(_tenant, _current, null, branchCode, requireOrganization: true);
+            var data = await _service.GetPricingMatrixPagedAsync(
+                scope.OrganizationId, scope.BranchCode, search, categoryId, marginStatus, lowMarginThreshold, page, pageSize);
+            return Ok(ApiResponse<object>.Ok(data, "Lấy ma trận quản lý giá & biên lợi nhuận thành công."));
+        }
+
+        [HttpPost("bulk-update")]
+        [Authorize(Policy = "pricing.prices.manage")]
+        public async Task<IActionResult> BulkUpdatePricing([FromBody] BulkPriceUpdateRequest request)
+        {
+            var isOrgLevel = string.IsNullOrWhiteSpace(request.BranchCode) && string.IsNullOrWhiteSpace(_tenant.BranchCode);
+            var scope = CatalogScopeGuard.ResolveAndAuthorize(
+                _tenant, _current, null, request.BranchCode, requireOrganization: true, isOrgLevelMutation: isOrgLevel);
+            request.BranchCode = string.IsNullOrWhiteSpace(request.BranchCode) ? scope.BranchCode : request.BranchCode.Trim().ToUpperInvariant();
+            var updatedCount = await _service.BulkUpdatePricingAsync(scope.OrganizationId, request, _current.Username ?? "admin");
+            return Ok(ApiResponse<object>.Ok(new { updatedCount }, $"Đã cập nhật giá bán cho {updatedCount} SKU thành công."));
+        }
+
+        [HttpGet("price-lists")]
+        [Authorize(Policy = "pricing.prices.view")]
+        public async Task<IActionResult> GetPriceLists([FromQuery] bool includeInactive = false)
+        {
+            var scope = CatalogScopeGuard.ResolveAndAuthorize(_tenant, _current, null, null, requireOrganization: true);
+            var data = await _service.GetPriceListsAsync(scope.OrganizationId, includeInactive);
+            return Ok(ApiResponse<List<dynamic>>.Ok(data, "Lấy danh sách bảng giá đa cấp thành công."));
+        }
+
+        [HttpPost("price-lists")]
+        [Authorize(Policy = "pricing.prices.manage")]
+        public async Task<IActionResult> UpsertPriceList([FromBody] UpsertPriceListRequest request)
+        {
+            var scope = CatalogScopeGuard.ResolveAndAuthorize(_tenant, _current, null, request.BranchCode, requireOrganization: true);
+            var id = await _service.UpsertPriceListAsync(scope.OrganizationId, request);
+            return Ok(ApiResponse<object>.Ok(new { priceListId = id }, "Lưu bảng giá đa cấp thành công."));
+        }
+
+        [HttpPost("resolve-price")]
+        [Authorize]
+        public async Task<IActionResult> ResolvePrice([FromBody] ResolvePriceRequest request)
+        {
+            var scope = CatalogScopeGuard.ResolveAndAuthorize(_tenant, _current, null, request.BranchCode, requireOrganization: true);
+            request.BranchCode = string.IsNullOrWhiteSpace(request.BranchCode) ? scope.BranchCode : request.BranchCode.Trim().ToUpperInvariant();
+            var raw = await _service.ResolveEffectivePriceAsync(scope.OrganizationId, request);
+
+            // BR-06: Ẩn giá vốn thô đối với tài khoản không có quyền pricing.cost.view
+            var canViewCost = _current.HasPermission("pricing.cost.view")
+                || _current.Roles.Any(r => string.Equals(r, "ADMIN", StringComparison.OrdinalIgnoreCase) || string.Equals(r, "ORG_ADMIN", StringComparison.OrdinalIgnoreCase));
+            if (!canViewCost && raw is IDictionary<string, object> dict)
+            {
+                decimal effPrice = dict.TryGetValue("EffectivePrice", out var ep) && ep != null ? Convert.ToDecimal(ep) : 0m;
+                decimal? minPrice = dict.TryGetValue("MinSellingPrice", out var mp) && mp != null && mp != DBNull.Value ? Convert.ToDecimal(mp) : null;
+                decimal latestCost = dict.TryGetValue("LatestCost", out var lc) && lc != null ? Convert.ToDecimal(lc) : 0m;
+                return Ok(ApiResponse<object>.Ok(new
+                {
+                    variantId = request.VariantId,
+                    effectivePrice = effPrice,
+                    minSellingPrice = minPrice,
+                    priceSource = dict.TryGetValue("PriceSource", out var ps) ? ps : "ORG_DEFAULT",
+                    priceListCode = dict.TryGetValue("PriceListCode", out var plc) ? plc : null,
+                    isBelowFloorPrice = (minPrice.HasValue && effPrice < minPrice.Value) || (latestCost > 0 && effPrice < latestCost)
+                }, "Giải quyết giá bán hiệu lực thành công."));
+            }
+
+            return Ok(ApiResponse<object>.Ok(raw ?? new { }, "Giải quyết giá bán hiệu lực thành công."));
+        }
+
+        [HttpPost("internal/sync-cost-snapshots")]
+        [Authorize(Policy = "internal.system")]
+        public async Task<IActionResult> SyncCostSnapshots([FromBody] SyncCostSnapshotsRequest request)
+        {
+            var synced = await _service.SyncCostSnapshotsAsync(request);
+            return Ok(ApiResponse<object>.Ok(new { synced }, $"Đã đồng bộ {synced} bản ghi giá vốn từ InventoryService."));
+        }
     }
 }

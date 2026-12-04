@@ -74,6 +74,30 @@ namespace InventoryService.Models
         public int RefLine { get; set; }
         public Guid VariantRef { get; set; }
         public decimal Qty { get; set; }
+        public string? CostingMethodOverride { get; set; }
+        public string? SerialNo { get; set; }
+        public bool ConsumeReservation { get; set; } = true;
+    }
+
+    public class CostAllocationItem
+    {
+        public Guid? CostLayerId { get; set; }
+        public string SourceDocumentNo { get; set; } = string.Empty;
+        public decimal AllocatedQty { get; set; }
+        public decimal UnitCost { get; set; }
+        public decimal TotalCost { get; set; }
+    }
+
+    public class IssueCostResponse
+    {
+        public decimal IssuedQty { get; set; }
+        public decimal TotalCost { get; set; }
+        public decimal EffectiveUnitCost { get; set; }
+        public string CostingMethodUsed { get; set; } = "FIFO";
+        public decimal RemainingAvgCost { get; set; }
+        public decimal NextFifoUnitCost { get; set; }
+        public bool IdempotentReplay { get; set; }
+        public List<CostAllocationItem> Allocations { get; set; } = new();
     }
 
     public class ReceiptPoLineRequest
@@ -82,6 +106,10 @@ namespace InventoryService.Models
         public Guid ProductRef { get; set; }
         public decimal LineQty { get; set; }
         public decimal UnitCost { get; set; }
+        public decimal LandedCostPerUnit { get; set; }
+        public string? LotNumber { get; set; }
+        public DateTime? ExpiryDate { get; set; }
+        public string? SerialNo { get; set; }
     }
 
     public class ReceiptPoRequest
@@ -111,6 +139,7 @@ namespace InventoryService.Models
         public decimal Qty { get; set; }
         public string RestockType { get; set; } = "SELLABLE"; // SELLABLE | DAMAGED
         public string? Reason { get; set; }
+        public decimal? OriginalUnitCost { get; set; }
     }
 
     public class BuybackReceiveRequest

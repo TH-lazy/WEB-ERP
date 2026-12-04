@@ -19,6 +19,8 @@ namespace OrderService.Models
         public decimal OriginalUnitPrice { get; set; }
         public decimal UnitPrice { get; set; }
         public decimal? UnitCostSnapshot { get; set; }
+        public decimal? MinSellingPrice { get; set; }
+        public string? SerialNo { get; set; }
         public decimal LineDiscount { get; set; }
         public decimal TaxRate { get; set; } = 10m; // Hỗ trợ đa thuế suất 0 / 5 / 8 / 10%
     }
@@ -43,6 +45,10 @@ namespace OrderService.Models
         public decimal ShippingFee { get; set; }
         public int ReservationMinutes { get; set; } = 30;
         public string? Notes { get; set; }
+        public string? BelowCostReason { get; set; }
+        public string? BelowCostPolicy { get; set; }
+        public string? CostingMethodOverride { get; set; }
+        public bool AutoIssueOnPos { get; set; } = true;
         public string? CreatedBy { get; set; } = "system";
         public List<CreateOrderLineRequest> Lines { get; set; } = new();
     }
@@ -57,6 +63,7 @@ namespace OrderService.Models
     {
         public Guid OrderLineId { get; set; }
         public decimal ShipQty { get; set; }
+        public string? SerialNo { get; set; }
     }
 
     public class ShipOrderRequest
@@ -65,6 +72,7 @@ namespace OrderService.Models
         public string? CarrierCode { get; set; }
         public string? TrackingNo { get; set; }
         public decimal CodAmount { get; set; }
+        public string? CostingMethodOverride { get; set; }
         public string? Actor { get; set; } = "system";
         public List<ShipOrderLineRequest> Lines { get; set; } = new();
     }

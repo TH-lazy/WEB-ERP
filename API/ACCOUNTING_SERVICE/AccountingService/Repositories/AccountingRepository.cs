@@ -98,7 +98,41 @@ namespace AccountingService.Repositories
                     evt.PaidAmount,
                     evt.TaxAmount,
                     evt.CogsAmount,
-                    evt.PaymentMethod
+                    evt.PaymentMethod,
+                    evt.IncludeCogs
+                },
+                commandType: CommandType.StoredProcedure);
+        }
+
+        public async Task<dynamic?> HandleOrderShippedEventAsync(AccountingOrderShippedEvent evt)
+        {
+            using var conn = _db.CreateConnection();
+            return await conn.QueryFirstOrDefaultAsync<dynamic>(
+                "acc.usp_Event_PostOrderShipped",
+                new
+                {
+                    evt.MessageId,
+                    evt.OrganizationId,
+                    evt.OrderNo,
+                    evt.ShipmentNo,
+                    evt.CogsAmount
+                },
+                commandType: CommandType.StoredProcedure);
+        }
+
+        public async Task<dynamic?> HandleGrnReceivedEventAsync(AccountingGrnReceivedEvent evt)
+        {
+            using var conn = _db.CreateConnection();
+            return await conn.QueryFirstOrDefaultAsync<dynamic>(
+                "acc.usp_Event_PostGrnReceived",
+                new
+                {
+                    evt.MessageId,
+                    evt.OrganizationId,
+                    evt.GrnNo,
+                    evt.PoNo,
+                    evt.TotalInventoryValue,
+                    evt.Notes
                 },
                 commandType: CommandType.StoredProcedure);
         }
@@ -113,7 +147,12 @@ namespace AccountingService.Repositories
                     evt.MessageId,
                     evt.OrganizationId,
                     evt.ReturnNo,
-                    evt.RefundAmount
+                    evt.RefundAmount,
+                    evt.NetReturnRevenue,
+                    evt.ReturnTaxAmount,
+                    evt.ReturnedCogsAmount,
+                    evt.RestockType,
+                    evt.RefundMethod
                 },
                 commandType: CommandType.StoredProcedure);
         }
@@ -134,6 +173,15 @@ namespace AccountingService.Repositories
                 "acc.usp_Report_IncomeStatement",
                 new { OrganizationId = organizationId, Days = days },
                 commandType: CommandType.StoredProcedure);
+        }
+
+        public async Task<IReadOnlyList<dynamic>> GetDashboardPnlTrendAsync(Guid? organizationId, int days)
+        {
+            using var conn = _db.CreateConnection();
+            return (await conn.QueryAsync<dynamic>(
+                "acc.usp_Dashboard_PnlTrend",
+                new { OrganizationId = organizationId, Days = days },
+                commandType: CommandType.StoredProcedure)).ToList();
         }
     }
 }

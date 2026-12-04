@@ -96,8 +96,25 @@ namespace OrderService.Workers
                         {
                             var published = await publisher.PublishAsync(eventName, payload, msgId, stoppingToken);
 
-                            // V5.1 + V6.0 Level 4 Event Bridge: đồng thời dispatch Idempotent sang CrmService, AccountingService (GL) & PlatformService (Notification)
-                            if (published && (eventName == "OrderPaid" || eventName == "OrderReturned"))
+                            // V5.1 + V7.0 Event Bridge: dispatch Idempotent sang CrmService, AccountingService (GL) & PlatformService
+                            if (published && eventName == "OrderShipped")
+                            {
+                                var httpFactory = scope.ServiceProvider.GetService<IHttpClientFactory>();
+                                if (httpFactory != null)
+                                {
+                                    try
+                                    {
+                                        var accClient = httpFactory.CreateClient("AccountingApi");
+                                        using var accContent = new StringContent(payload, Encoding.UTF8, "application/json");
+                                        await accClient.PostAsync("/api/accounting/events/order-shipped", accContent, stoppingToken);
+                                    }
+                                    catch (Exception accEx)
+                                    {
+                                        _logger.LogDebug(accEx, "AccountingService OrderShipped bridge skipped for MessageId={MessageId}", msgId);
+                                    }
+                                }
+                            }
+                            else if (published && (eventName == "OrderPaid" || eventName == "OrderReturned"))
                             {
                                 var httpFactory = scope.ServiceProvider.GetService<IHttpClientFactory>();
                                 if (httpFactory != null)
