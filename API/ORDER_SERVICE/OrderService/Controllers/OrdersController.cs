@@ -145,7 +145,7 @@ namespace OrderService.Controllers
         /// Trả hàng theo từng dòng (Partial Line Return) + Object-Level Tenant Check
         /// </summary>
         [HttpPost("{orderId:guid}/returns")]
-        [Authorize(Policy = "order.orders.approve")]
+        [Authorize(Policy = "order.returns.manage")]
         public async Task<IActionResult> CreateReturn(Guid orderId, [FromBody] CreateReturnRequest request)
         {
             if (!await EnsureOrderWithinCurrentTenantAsync(orderId)) return Forbid();
@@ -199,7 +199,7 @@ namespace OrderService.Controllers
         }
 
         [HttpGet("reports/daily-closing")]
-        [Authorize(Policy = "report.analytics.view")]
+        [Authorize(Policy = "report.closing.view")]
         public async Task<IActionResult> GetDailyClosing([FromQuery] DateTime? date = null)
         {
             var data = await _service.GetDailyClosingReportAsync(_tenant.OrganizationId, date);

@@ -3,6 +3,7 @@ using ERP.BuildingBlocks.Common;
 using ERP.BuildingBlocks.Exceptions;
 using ERP.BuildingBlocks.Security;
 using Microsoft.Data.SqlClient;
+using Microsoft.Extensions.Logging;
 using OrderService.Models;
 using OrderService.Repositories;
 
@@ -14,17 +15,33 @@ namespace OrderService.Services
         private readonly OrderRepository _orderRepo;
         private readonly OrderAppService? _orderService;
         private readonly IConfiguration _config;
+        private readonly ILogger<PaymentAppService>? _logger;
 
         public PaymentAppService(
             PaymentRepository repo,
             OrderRepository orderRepo,
             IConfiguration config,
-            OrderAppService? orderService = null)
+            OrderAppService? orderService = null,
+            ILogger<PaymentAppService>? logger = null)
         {
             _repo = repo;
             _orderRepo = orderRepo;
             _config = config;
             _orderService = orderService;
+            _logger = logger;
+        }
+
+        /// <summary>
+        /// DEF-V7-004: Chỉ gộp COGS vào OrderPaid khi chính giao dịch thanh toán này vừa thực hiện Auto-Issue POS
+        /// (emitAccountingShippedEvent = false). Với đơn PARTIAL_SHIPPED hoặc đơn đã xuất kho trước đó,
+        /// sự kiện OrderShipped đã ghi nhận COGS riêng -> TUYỆT ĐỐI đặt IncludeCogs = false để tránh ghi đúp TK 632/156!
+        /// </summary>
+        public static (bool IncludeCogs, decimal CogsAmount) ComputeOrderPaidCogsPolicy(bool autoIssuedPos, decimal autoIssuedCogs)
+        {
+            if (autoIssuedPos && autoIssuedCogs > 0m)
+                return (true, Math.Round(autoIssuedCogs, 2, MidpointRounding.AwayFromZero));
+
+            return (false, 0m);
         }
 
         private static Exception MapSqlException(SqlException ex) => ex.Number switch
@@ -73,8 +90,8 @@ namespace OrderService.Services
                     }, "Giao dịch trùng IdempotencyKey — không thu tiền lặp.");
                 }
 
-                // V7.0: Với đơn bán tại quầy (POS), tự động xuất kho (Auto-Issue) trừ QtyOnHand & chốt Exact COGS TRƯỚC KHI hạch toán GL!
-                bool autoIssuedPos = await TryAutoIssuePosOrderAsync(request.OrderId, request.CreatedBy);
+                // V7.0 + DEF-V7-003 + DEF-V7-004: Với đơn bán tại quầy (POS), tự động xuất kho (Auto-Issue) dùng System Token & lấy Exact COGS đúng phần vừa xuất
+                var (autoIssuedPos, autoIssuedCogs, autoIssueWarning) = await TryAutoIssuePosOrderAsync(request.OrderId, request.CreatedBy);
 
                 await EnqueueRealOrderPaidEventAsync(
                     request.OrderId,
@@ -82,7 +99,8 @@ namespace OrderService.Services
                     request.ExpectedAmount,
                     request.PaymentMethod,
                     request.CreatedBy,
-                    autoIssuedPos);
+                    autoIssuedPos,
+                    autoIssuedCogs);
 
                 return (new
                 {
@@ -92,8 +110,12 @@ namespace OrderService.Services
                     orderStatus = autoIssuedPos ? "SHIPPED" : (string)result.OrderStatus,
                     paidAmount = (decimal)result.PaidAmount,
                     changeAmount = (decimal?)result.ChangeAmount,
-                    autoIssuedPos
-                }, "Ghi nhận thanh toán thành công.");
+                    autoIssuedPos,
+                    autoIssuedCogs,
+                    autoIssueWarning
+                }, string.IsNullOrEmpty(autoIssueWarning)
+                    ? "Ghi nhận thanh toán thành công."
+                    : $"Ghi nhận thanh toán thành công (Cảnh báo xuất kho POS: {autoIssueWarning}).");
             }
             catch (SqlException ex)
             {
@@ -101,13 +123,13 @@ namespace OrderService.Services
             }
         }
 
-        private async Task<bool> TryAutoIssuePosOrderAsync(Guid orderId, string? actor)
+        private async Task<(bool AutoIssued, decimal AutoIssuedCogs, string? ErrorMessage)> TryAutoIssuePosOrderAsync(Guid orderId, string? actor)
         {
-            if (_orderService == null) return false;
+            if (_orderService == null) return (false, 0m, null);
             try
             {
                 var (order, lines) = await _orderRepo.GetForShipAsync(orderId);
-                if (order == null || lines.Count == 0) return false;
+                if (order == null || lines.Count == 0) return (false, 0m, null);
 
                 var orderDict = order as IDictionary<string, object>;
                 string channel = orderDict != null && orderDict.TryGetValue("Channel", out var chVal) && chVal != null
@@ -115,7 +137,7 @@ namespace OrderService.Services
                 if (!string.Equals(channel, "POS", StringComparison.OrdinalIgnoreCase) &&
                     !string.Equals(channel, "FORMULA", StringComparison.OrdinalIgnoreCase))
                 {
-                    return false;
+                    return (false, 0m, null);
                 }
 
                 var unshippedLines = new List<ShipOrderLineRequest>();
@@ -138,12 +160,12 @@ namespace OrderService.Services
                     }
                 }
 
-                if (unshippedLines.Count == 0) return false;
+                if (unshippedLines.Count == 0) return (false, 0m, null);
 
                 string whRef = orderDict != null && orderDict.TryGetValue("WarehouseRef", out var wVal) && wVal != null
                     ? wVal.ToString() ?? "HCM-MAIN" : "HCM-MAIN";
 
-                await _orderService.ShipAsync(orderId, new ShipOrderRequest
+                var shipResult = await _orderService.ShipAsync(orderId, new ShipOrderRequest
                 {
                     WarehouseRef = whRef,
                     CarrierCode = "SELF_PICKUP",
@@ -151,11 +173,31 @@ namespace OrderService.Services
                     Lines = unshippedLines
                 }, emitAccountingShippedEvent: false);
 
-                return true;
+                decimal issuedCogs = 0m;
+                var totalCogsProp = shipResult?.GetType().GetProperty("totalCogs")?.GetValue(shipResult);
+                if (totalCogsProp != null) issuedCogs = Convert.ToDecimal(totalCogsProp);
+
+                return (true, issuedCogs, null);
             }
-            catch
+            catch (Exception ex)
             {
-                return false;
+                // DEF-V7-003: Không nuốt im lỗi Auto-Issue POS — ghi log Error và enqueue cảnh báo bù trừ vào Outbox
+                _logger?.LogError(ex, "POS Auto-Issue thất bại cho đơn hàng {OrderId}: {Message}", orderId, ex.Message);
+                try
+                {
+                    var evtId = Guid.NewGuid();
+                    var payload = JsonSerializer.Serialize(new
+                    {
+                        messageId = evtId,
+                        orderId,
+                        actor,
+                        error = ex.Message,
+                        occurredAtUtc = DateTime.UtcNow
+                    });
+                    await _orderRepo.EnqueueOutboxEventAsync(evtId, "SalesOrder", orderId, "PosAutoIssueFailed", payload);
+                }
+                catch { /* Best-effort alert */ }
+                return (false, 0m, ex.Message);
             }
         }
 
@@ -165,7 +207,8 @@ namespace OrderService.Services
             decimal fallbackGrandTotal,
             string? paymentMethod,
             string? fallbackCustomer,
-            bool autoIssuedPos)
+            bool autoIssuedPos,
+            decimal autoIssuedCogs = 0m)
         {
             try
             {
@@ -175,8 +218,6 @@ namespace OrderService.Services
                 string? customerRef = fallbackCustomer;
                 decimal grandTotal = fallbackGrandTotal;
                 decimal taxAmount = 0m;
-                decimal cogsAmount = 0m;
-                bool hasShippedLines = autoIssuedPos;
 
                 if (detail != null)
                 {
@@ -190,31 +231,10 @@ namespace OrderService.Services
                         if (orderProp.TryGetValue("GrandTotal", out var oGt) && oGt != null) grandTotal = Convert.ToDecimal(oGt);
                         if (orderProp.TryGetValue("TaxAmount", out var oTax) && oTax != null) taxAmount = Convert.ToDecimal(oTax);
                     }
-
-                    if (detail.GetType().GetProperty("lines")?.GetValue(detail) is IEnumerable<dynamic> orderLines)
-                    {
-                        foreach (var ln in orderLines)
-                        {
-                            if (ln is IDictionary<string, object> d)
-                            {
-                                var lineType = d.TryGetValue("LineType", out var lt) && lt != null ? lt.ToString() : "SALE";
-                                if (string.Equals(lineType, "BUYBACK", StringComparison.OrdinalIgnoreCase)) continue;
-                                var qty = d.TryGetValue("Qty", out var q) && q != null ? Convert.ToDecimal(q) : 0m;
-                                var shippedQty = d.TryGetValue("ShippedQty", out var sq) && sq != null ? Convert.ToDecimal(sq) : 0m;
-                                if (shippedQty > 0m) hasShippedLines = true;
-
-                                // V7.0: Xóa bỏ fallback giả 0.72 — chỉ hạch toán giá vốn thật (UnitCostSnapshot)
-                                if (d.TryGetValue("UnitCostSnapshot", out var uc) && uc != null && uc != DBNull.Value)
-                                {
-                                    cogsAmount += Math.Round(qty * Convert.ToDecimal(uc), 2, MidpointRounding.AwayFromZero);
-                                }
-                            }
-                        }
-                    }
                 }
 
-                // Chỉ gộp hạch toán TK 632/156 vào OrderPaid khi đơn đã xuất kho (POS Auto-Issue); đơn WEB giao sau sẽ hạch toán COGS tại OrderShipped!
-                bool includeCogs = hasShippedLines && cogsAmount > 0m;
+                // DEF-V7-004: Tuyệt đối chỉ gộp COGS vào OrderPaid khi chính phiên thanh toán này vừa Auto-Issue POS (không cộng lại OrderLines của đơn PARTIAL_SHIPPED!)
+                var (includeCogs, cogsAmount) = ComputeOrderPaidCogsPolicy(autoIssuedPos, autoIssuedCogs);
 
                 var evtId = Guid.NewGuid();
                 var payload = JsonSerializer.Serialize(new
@@ -229,15 +249,15 @@ namespace OrderService.Services
                     grandTotal,
                     paidAmount,
                     taxAmount,
-                    cogsAmount = includeCogs ? cogsAmount : 0m,
+                    cogsAmount,
                     includeCogs,
                     paymentMethod = string.IsNullOrWhiteSpace(paymentMethod) ? "BANK_TRANSFER" : paymentMethod
                 });
                 await _orderRepo.EnqueueOutboxEventAsync(evtId, "SalesOrder", orderId, "OrderPaid", payload);
             }
-            catch
+            catch (Exception ex)
             {
-                /* Không làm gián đoạn giao dịch thanh toán chính */
+                _logger?.LogError(ex, "Không thể enqueue sự kiện OrderPaid cho đơn {OrderId}", orderId);
             }
         }
 

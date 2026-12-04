@@ -98,14 +98,26 @@ function Sidebar({ mobileOpen = false, onCloseMobile }) {
     };
   }, [flyoutGroupId]);
 
-  // Nạp nhẹ Operational Badges (1 lần theo activeOrgId, fail-safe hoàn toàn)
+  // DEF-V7-008: Chỉ gọi API Operational Badges khi user có đúng permission tương ứng (0 lỗi 403 trên Network/Console)
   useEffect(() => {
     if (!activeOrgId || !adminUser) return undefined;
+    const canViewAnalytics = hasPermission('report.analytics.view');
+    const canViewPricing = hasPermission('pricing.prices.view');
+    if (!canViewAnalytics && !canViewPricing) {
+      return undefined;
+    }
+
     let alive = true;
-    Promise.allSettled([
-      inventoryService.getDashboardSummary({ lowThreshold: 10 }),
-      catalogService.getPricingMatrix({ marginStatus: 'LOSS', page: 1, pageSize: 1 }),
-    ]).then(([invRes, priceRes]) => {
+    const tasks = [
+      canViewAnalytics
+        ? inventoryService.getDashboardSummary({ lowThreshold: 10 })
+        : Promise.resolve(null),
+      canViewPricing
+        ? catalogService.getPricingMatrix({ marginStatus: 'LOSS', page: 1, pageSize: 1 })
+        : Promise.resolve(null),
+    ];
+
+    Promise.allSettled(tasks).then(([invRes, priceRes]) => {
       if (!alive) return;
       const invKpi = invRes.status === 'fulfilled' ? invRes.value?.kpi : null;
       const priceSum = priceRes.status === 'fulfilled' ? priceRes.value?.summary : null;
@@ -117,7 +129,7 @@ function Sidebar({ mobileOpen = false, onCloseMobile }) {
     return () => {
       alive = false;
     };
-  }, [activeOrgId, adminUser]);
+  }, [activeOrgId, adminUser, hasPermission]);
 
   const visiblePinned = useMemo(
     () => ADMIN_PINNED_ITEMS.filter((item) => canAccessNavItem(item, hasAdminGroup, hasPermission)),

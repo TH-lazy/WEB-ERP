@@ -3,7 +3,7 @@
 
 | Field | Value |
 | :--- | :--- |
-| **Document ID** | `ERP-HANDOFF-007` |
+| **Document ID** | `ERP-HANDOFF-007` *(Rev 1.1 — Đã khắc phục 8/8 defect `QA-REVIEW-V7-001`)* |
 | **Blueprint Reference** | `ERP-SPEC-001` (`IMP-ARCH-001`, `IMP-UX-001`, `IMP-UX-002`) |
 | **Handoff From** | `DEV-01` (Enterprise Engineering) |
 | **Handoff To** | `QA-02` (Independent Assurance & Review Verdict) |
@@ -60,13 +60,15 @@ Triển khai đồng bộ 3 đề xuất cải tiến của `QA-02` theo đặc 
 ## 4. Affected Files & Modules
 
 - **Database & Deploy**: `SQL/Table/15_V7_Costing_Pricing_Analytics.sql`, `deploy.manifest.json`
-- **BuildingBlocks**: `API/INFRASTRUCTURE/ERP.BuildingBlocks/Pricing/CostLayerPricingEngine.cs`
+- **BuildingBlocks**: `API/INFRASTRUCTURE/ERP.BuildingBlocks/Pricing/CostLayerPricingEngine.cs`, `API/INFRASTRUCTURE/ERP.BuildingBlocks/Middleware/CorrelationIdMiddleware.cs`, `API/INFRASTRUCTURE/ERP.BuildingBlocks/Security/InternalServiceTokenHelper.cs`
 - **InventoryService**: `Models/InventoryModels.cs`, `Repositories/InventoryBalanceRepository.cs`, `Services/InventoryBalanceService.cs`, `Controllers/InventoryBalanceController.cs`, `Workers/InventoryOutboxRelayWorker.cs`, `Program.cs`
-- **OrderService**: `Models/OrderModels.cs`, `Repositories/OrderRepository.cs`, `Services/OrderAppService.cs`, `Services/PaymentAppService.cs`, `Workers/OrderBackgroundWorkers.cs`, `Controllers/OrdersController.cs`
+- **OrderService**: `Models/OrderModels.cs`, `Repositories/OrderRepository.cs`, `Services/OrderAppService.cs`, `Services/PaymentAppService.cs`, `Workers/OrderBackgroundWorkers.cs`, `Controllers/OrdersController.cs`, `Program.cs`
+- **PurchaseService**: `Controllers/PurchaseControllers.cs`
 - **AccountingService**: `Models/AccountingModels.cs`, `Repositories/AccountingRepository.cs`, `Services/AccountingAppService.cs`, `Controllers/AccountingController.cs`
 - **ProductService**: `Models/CatalogModels.cs`, `Repositories/MasterDataRepository.cs`, `Services/MasterDataService.cs`, `Controllers/PricingController.cs`
+- **QA Platform**: `QA/src/ERP.QA.Application/QaApplicationServices.cs`
 - **Unit Tests**: `API/TESTS/ERP.UnitTests/CostingAndPricingV7Tests.cs`
-- **Frontend (`WEB/`)**: `package.json`, `package-lock.json`, `src/styles/tokens.css`, `src/config/adminNavigation.js`, `src/context/TenantAuthContext.jsx`, `src/components/Sidebar.jsx`, `src/components/Sidebar.css`, `src/components/Header.jsx`, `src/App.jsx`, `src/services/{orderService,inventoryService,catalogService,accountingService}.js`, `src/components/charts/{KpiMetricCard,RevenueProfitTrendChart,ChannelMixDonutChart,InventoryValuationChart}.jsx`, `src/modules/reports/pages/{GeneralDashboard.jsx,GeneralDashboard.css,SalesReport.jsx}`, `src/modules/inventory/pages/GoodsReceipt.jsx`, `src/modules/pricing/pages/{PricingManagementPage.jsx,CostLayersPage.jsx}`, `src/modules/purchase/pages/SupplierPayablesPage.jsx`
+- **Frontend (`WEB/`)**: `package.json`, `package-lock.json`, `src/styles/tokens.css`, `src/config/adminNavigation.js`, `src/context/TenantAuthContext.jsx`, `src/components/Sidebar.jsx`, `src/components/Sidebar.css`, `src/components/Header.jsx`, `src/App.jsx`, `src/services/{orderService,inventoryService,catalogService,accountingService}.js`, `src/components/charts/{KpiMetricCard,RevenueProfitTrendChart,ChannelMixDonutChart,InventoryValuationChart}.jsx`, `src/modules/reports/pages/{GeneralDashboard.jsx,GeneralDashboard.css,SalesReport.jsx}`, `src/modules/sales/pages/CreateOrder.jsx`, `src/modules/inventory/pages/GoodsReceipt.jsx`, `src/modules/pricing/pages/{PricingManagementPage.jsx,CostLayersPage.jsx}`, `src/modules/purchase/pages/SupplierPayablesPage.jsx`
 
 ---
 
@@ -95,19 +97,33 @@ Triển khai đồng bộ 3 đề xuất cải tiến của `QA-02` theo đặc 
 
 ---
 
-## 8. Test Commands & Actual Results
+## 8. Test Commands & Actual Results (Re-test Round 2 — Post `QA-REVIEW-V7-001` Fixes)
 
 - `dotnet build API/ERP_ELITE.sln -c Release --nologo` → **`COMPLETED (PASS)`** (`0 Warning(s), 0 Error(s)`).
-- `dotnet test API/TESTS/ERP.UnitTests/ERP.UnitTests.csproj -c Release --no-build --nologo` → **`COMPLETED (PASS)`** (`Failed: 0, Passed: 125, Skipped: 0, Total: 125`, gồm 6 test mới trong `CostingAndPricingV7Tests`).
-- `WEB`: `npm run lint` & `npm run build` → **`COMPLETED (PASS)`** (cập nhật kết quả cuối sau lần build mới nhất).
-- `scripts/verify-project.ps1`: Steps `[1/6]`..`[4/6]` (Pure ASCII, `deploy.manifest.json`, Gateway port `5100`, Zero Inline T-SQL) **`COMPLETED (PASS)`**; lưu ý nếu các tiến trình Debug backend đang chạy nền giữ khóa file `bin\Debug\net8.0\ERP.BuildingBlocks.dll`, bước `[5/6]` Debug build cần dừng dịch vụ đang chạy bằng `scripts/stop-all.ps1` trước khi chạy lại Debug build.
-- Live E2E / SQL Server DB execution (`15_V7_Costing_Pricing_Analytics.sql` trên SQL Server QA cô lập + Playwright UI verification) → **`NOT_VERIFIED`** (cần chạy trên môi trường QA/Dev sau khi khởi động lại dịch vụ với bản build mới).
+- `dotnet test API/TESTS/ERP.UnitTests/ERP.UnitTests.csproj -c Release --no-build --nologo` → **`COMPLETED (PASS)`** (`Failed: 0, Passed: 129, Skipped: 0, Total: 129`, gồm 10 test V7 trong `CostingAndPricingV7Tests` bao phủ `DEF-V7-002..005`).
+- `dotnet test QA/tests/ERP.QA.PlatformTests/ERP.QA.PlatformTests.csproj -c Release --nologo` → **`COMPLETED (PASS)`** (`Failed: 0, Passed: 16, Skipped: 0, Total: 16` — `ACC15_SystemDiscovery` PASS).
+- `WEB`: `npm run lint` & `npm run build` → **`COMPLETED (PASS)`** (`0 errors, 0 warnings`, `✓ built in 8.31s`).
+- `scripts/stop-all-dev.ps1` + `scripts/verify-project.ps1` → **`COMPLETED (PASS 6/6)`** (`=== ALL VERIFICATION GATES PASSED ===`: Pure ASCII, `deploy.manifest.json`, Port `5100`, Zero Inline T-SQL, Debug build `0 Warning(s), 0 Error(s)` + `129/129` xUnit, WEB lint & build).
+- Live SQL (`15_V7_Costing_Pricing_Analytics.sql` trên SQL Server QA cô lập) & Live Runtime E2E (sau khi khởi động lại stack dịch vụ) → **`NOT_VERIFIED`** (chờ triển khai vào môi trường QA cô lập của `QA-02`).
+
+### Bảng đối chiếu khắc phục 8 Defect từ `QA-REVIEW-V7-001`
+
+| Defect ID | Mức độ | Khắc phục thực tế của `DEV-01` |
+| :--- | :---: | :--- |
+| `DEF-V7-001` | Critical | `inv.usp_Issue` cập nhật `inv.InventoryBalances.AvgCost = @RemainingAvgCost` cho FIFO/FEFO/SPECIFIC_ID; `inv.usp_Dashboard_InventorySummary` ưu tiên tính giá trị tồn kho từ `SUM(RemainingQty * EffectiveUnitCost)` của `inv.InventoryCostLayers` (nhất quán RS1 & RS2). |
+| `DEF-V7-002` | Critical | `OrderAppService` đọc 100% `Pricing.BelowCostPolicy` / `Inventory.CostingMethod` từ `SettingsService`, `MinSellingPrice` từ `ProductService` và `NextFifoCost` từ `InventoryService` (bỏ qua hoàn toàn client payload); `CreateOrder.jsx` gọi `/api/pricing/resolve-price`, hiển thị Margin Guard (ẩn giá vốn với Cashier theo `BR-06`) & ô nhập `belowCostReason` cho Manager. |
+| `DEF-V7-003` | High | Bổ sung `InternalSystemAuthDelegatingHandler` (scope `order-saga`) cho `InventoryInternalApi`/`ProductInternalApi`/`SettingsInternalApi` trong `OrderService`; `PaymentAppService` không nuốt lỗi Auto-Issue POS (ghi `LogError`, enqueue `PosAutoIssueFailed`, trả `autoIssueWarning`). |
+| `DEF-V7-004` | High | `PaymentAppService.ComputeOrderPaidCogsPolicy` chỉ bật `IncludeCogs = true` đúng trên `autoIssuedCogs` khi chính phiên này vừa Auto-Issue POS (chặn triệt để double COGS với `PARTIAL_SHIPPED`); `InventoryOutboxRelayWorker.RelayGrnReceivedAsync` chỉ đánh dấu `Processed` khi cả `AccountingService` và `ProductService` đều trả HTTP 2xx. |
+| `DEF-V7-005` | High | `inv.usp_Issue` (`SPECIFIC_ID`) bắt buộc `@Qty = 1`, kiểm tra `WarehouseId`, `VariantRef`, `SerialStatus = 'IN_STOCK'` (`THROW 50002` nếu sai/đã bán); `OrderAppService.ComputeReturnAccountingSummary` & `acc.usp_Event_PostOrderReturned` bảo toàn `ReturnedCogsAmount` của dòng `SELLABLE` trong phiếu trả hỗn hợp `SELLABLE + DAMAGED` và kẹp `@NetRev <= @RefundAmount` để `@Vat >= 0`. |
+| `DEF-V7-006` | High | `SystemDiscoveryService` quét thêm `WEB/src/config/adminNavigation.js` (`routePath`) → `ERP.QA.PlatformTests` đạt `16/16 PASS`. |
+| `DEF-V7-007` | Medium | Đồng bộ policy: `SuppliersController` (`purchase.suppliers.view`, `purchase.ap.view`, `purchase.ap.pay`) và `OrdersController` (`order.returns.manage`, `report.closing.view`). |
+| `DEF-V7-008` | Medium | `Sidebar.jsx` kiểm tra `hasPermission('report.analytics.view')` / `hasPermission('pricing.prices.view')` trước khi gọi API badge; `PricingManagementPage.jsx` bổ sung Tab **Bảng giá đa cấp (`cat.PriceLists`)** đầy đủ CRUD + nút điều hướng nhanh sang Giá thời điểm & Lớp giá vốn. |
 
 ---
 
 ## 9. Known Limitations & Risks
 
-- Các dịch vụ backend đang chạy sẵn từ trước trên máy đang khóa file `bin/Debug/.../ERP.BuildingBlocks.dll`; cần khởi động lại stack dịch vụ (`scripts/stop-all.ps1` → chạy SQL `15_V7` trên DB Dev/QA → `scripts/start-all.ps1`) để runtime phục vụ endpoint V7 mới.
+- Các dịch vụ backend cũ đã được dừng sạch bằng `scripts/stop-all-dev.ps1` để xác minh `verify-project.ps1` đạt `6/6 PASS`. Cần áp dụng `SQL/Table/15_V7_Costing_Pricing_Analytics.sql` trên DB QA/Dev đích rồi chạy `scripts/start-all-dev.ps1` để `QA-02` kiểm định Live SQL & Playwright E2E.
 - Recharts chunk (~350–500KB) đã được tách vào lazy chunk của `GeneralDashboard`, không ảnh hưởng Storefront B2C, tuy nhiên `vite build` có cảnh báo chunk size > 500KB ở một số trang admin.
 
 ---

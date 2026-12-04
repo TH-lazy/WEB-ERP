@@ -89,4 +89,49 @@ namespace ERP.BuildingBlocks.Middleware
             return base.SendAsync(request, cancellationToken);
         }
     }
+
+    /// <summary>
+    /// DelegatingHandler cho các lời gọi Saga nội bộ Service-to-Service (VD: OrderService -> InventoryService/ProductService/SettingsService).
+    /// Luôn chuyển tiếp X-Correlation-Id, X-Organization-Id, X-Branch-Code để giữ cô lập Tenant,
+    /// nhưng xác thực bằng System Service JWT (Least Privilege) thay vì JWT của user cuối để tránh 403 ngầm với SALE_STAFF/CUSTOMER (DEF-V7-003).
+    /// </summary>
+    public class InternalSystemAuthDelegatingHandler : DelegatingHandler
+    {
+        private readonly IHttpContextAccessor _httpContextAccessor;
+        private readonly IConfiguration _configuration;
+        private readonly string _serviceClientName;
+
+        public InternalSystemAuthDelegatingHandler(
+            IHttpContextAccessor httpContextAccessor,
+            IConfiguration configuration,
+            string serviceClientName = "order-saga")
+        {
+            _httpContextAccessor = httpContextAccessor;
+            _configuration = configuration;
+            _serviceClientName = serviceClientName;
+        }
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            var http = _httpContextAccessor.HttpContext;
+            var cid = http?.Items[CorrelationIdMiddleware.HeaderName]?.ToString() ?? Guid.NewGuid().ToString("N");
+            if (!request.Headers.Contains(CorrelationIdMiddleware.HeaderName))
+                request.Headers.TryAddWithoutValidation(CorrelationIdMiddleware.HeaderName, cid);
+
+            if (http != null)
+            {
+                if (http.Request.Headers.TryGetValue("X-Organization-Id", out var org) && !string.IsNullOrWhiteSpace(org) && !request.Headers.Contains("X-Organization-Id"))
+                    request.Headers.TryAddWithoutValidation("X-Organization-Id", org.ToString());
+
+                if (http.Request.Headers.TryGetValue("X-Branch-Code", out var branch) && !string.IsNullOrWhiteSpace(branch) && !request.Headers.Contains("X-Branch-Code"))
+                    request.Headers.TryAddWithoutValidation("X-Branch-Code", branch.ToString());
+            }
+
+            var sysJwt = InternalServiceTokenHelper.GenerateSystemToken(_configuration, _serviceClientName);
+            request.Headers.Remove("Authorization");
+            request.Headers.TryAddWithoutValidation("Authorization", $"Bearer {sysJwt}");
+
+            return base.SendAsync(request, cancellationToken);
+        }
+    }
 }

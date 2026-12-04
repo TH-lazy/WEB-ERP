@@ -20,6 +20,7 @@ import { catalogService } from '../../../services/catalogService';
 import { inventoryService } from '../../../services/inventoryService';
 import { orderService } from '../../../services/orderService';
 import { crmService } from '../../../services/crmService';
+import { settingsService } from '../../../services/settingsService';
 import { useAppearance } from '../../../context/AppearanceContext';
 import { useTenantAuth } from '../../../context/TenantAuthContext';
 import { formatVnd } from '../../../data/multiIndustrySeed';
@@ -36,7 +37,9 @@ const WARRANTY_META = {
 
 function CreateOrder() {
   const { isFeatureEnabled } = useAppearance();
-  const { activeOrg, activeOrgId, adminUser } = useTenantAuth();
+  const { activeOrg, activeOrgId, adminUser, hasPermission } = useTenantAuth();
+  const canViewCost = hasPermission('pricing.cost.view');
+  const canOverrideBelowCost = hasPermission('pricing.below_cost.override');
 
   const orgIndustries = useMemo(
     () => [
@@ -72,6 +75,8 @@ function CreateOrder() {
 
   const [promoCode, setPromoCode] = useState('');
   const [orderDiscount, setOrderDiscount] = useState(0);
+  const [belowCostPolicy, setBelowCostPolicy] = useState('ALLOW_WITH_WARNING');
+  const [belowCostReason, setBelowCostReason] = useState('');
   const [paymentMethod, setPaymentMethod] = useState('CASH');
   const [tenderedAmount, setTenderedAmount] = useState('');
   const [cart, setCart] = useState([]);
@@ -81,13 +86,22 @@ function CreateOrder() {
 
   const loadPosData = useCallback(async () => {
     try {
-      const [prodsPaged, balances, whList, custPaged, grpList] = await Promise.all([
+      const [prodsPaged, balances, whList, custPaged, grpList, effectiveSettings] = await Promise.all([
         catalogService.getProductsPaged({ page: 1, pageSize: 100 }),
         inventoryService.getAllBalances().catch(() => []),
         inventoryService.getWarehouses().catch(() => []),
         crmService.getCustomers('', 1, 100).catch(() => ({ items: [] })),
         crmService.getCustomerGroups(false).catch(() => []),
+        settingsService.getEffective().catch(() => []),
       ]);
+
+      const policyEntry = (Array.isArray(effectiveSettings) ? effectiveSettings : []).find(
+        (s) => String(s.settingKey ?? s.SettingKey ?? '').toLowerCase() === 'pricing.belowcostpolicy'
+      );
+      if (policyEntry) {
+        const val = String(policyEntry.value ?? policyEntry.Value ?? policyEntry.effectiveValue ?? 'ALLOW_WITH_WARNING').toUpperCase();
+        setBelowCostPolicy(val);
+      }
 
       const prodList = Array.isArray(prodsPaged?.items) ? prodsPaged.items : [];
       setProducts(prodList);
@@ -301,6 +315,10 @@ function CreateOrder() {
           availableQty: availableInChosen,
           taxRate: Number(p.defaultVatRate ?? p.DefaultVatRate ?? 10),
           price,
+          minSellingPrice: null,
+          estimatedCost: null,
+          isBelowFloorPrice: false,
+          priceSource: 'ORG_DEFAULT',
           qty: 1,
           serialOrCert: '',
           warrantyMonths: WARRANTY_META[indCode]?.defaultMonths ?? 12,
@@ -308,6 +326,43 @@ function CreateOrder() {
       ];
     });
     setResultMsg(null);
+
+    // DEF-V7-002: Gọi server-side /api/pricing/resolve-price để lấy giá hiệu lực, giá sàn & cờ cảnh báo Margin Guard (ẩn giá vốn với Cashier theo BR-06)
+    catalogService
+      .resolveEffectivePrice({
+        variantId: variantRef,
+        branchCode: chosenWarehouse || null,
+        channel: 'POS',
+        customerGroupCode: selectedCustomer?.groupCode || null,
+      })
+      .then((resolved) => {
+        if (!resolved) return;
+        const effPrice = Number(resolved.effectivePrice ?? resolved.EffectivePrice ?? 0);
+        const minP = resolved.minSellingPrice ?? resolved.MinSellingPrice ?? null;
+        const serverCost = canViewCost
+          ? Number(resolved.nextFifoCost ?? resolved.NextFifoCost ?? resolved.latestCost ?? resolved.LatestCost ?? resolved.avgCost ?? resolved.AvgCost ?? 0)
+          : null;
+        const belowFlag = Boolean(resolved.isBelowFloorPrice ?? resolved.IsBelowFloorPrice ?? false);
+        const src = resolved.priceSource ?? resolved.PriceSource ?? 'ORG_DEFAULT';
+
+        setCart((prev) =>
+          prev.map((item) =>
+            item.variantRef === variantRef
+              ? {
+                  ...item,
+                  price: effPrice > 0 ? effPrice : item.price,
+                  minSellingPrice: minP !== null && minP !== undefined ? Number(minP) : item.minSellingPrice,
+                  estimatedCost: serverCost && serverCost > 0 ? serverCost : item.estimatedCost,
+                  isBelowFloorPrice: belowFlag,
+                  priceSource: src,
+                }
+              : item
+          )
+        );
+      })
+      .catch(() => {
+        /* Fallback giá niêm yết hiện tại nếu ProductService resolve-price không khả dụng */
+      });
   };
 
   const handleBarcodeEnter = async (e) => {
@@ -441,6 +496,32 @@ function CreateOrder() {
       ? Number(tenderedAmount) - grandTotal
       : 0;
 
+  // DEF-V7-002: Đánh giá cảnh báo Margin Guard trên giỏ hàng POS (tôn trọng BR-06: không lộ giá vốn thô cho Cashier)
+  const marginGuardAlerts = useMemo(() => {
+    const alerts = [];
+    cart.forEach((item) => {
+      const lineGross = item.price * item.qty;
+      const allocDisc = subtotal > 0 ? (effectiveDiscount * lineGross) / subtotal : 0;
+      const netUnitPrice = item.qty > 0 ? (lineGross - allocDisc) / item.qty : item.price;
+      const belowMin = item.minSellingPrice != null && item.minSellingPrice > 0 && netUnitPrice < item.minSellingPrice;
+      const belowCost = canViewCost && item.estimatedCost != null && item.estimatedCost > 0 && netUnitPrice < item.estimatedCost;
+      if (belowMin || belowCost || item.isBelowFloorPrice) {
+        alerts.push({
+          skuCode: item.skuCode,
+          name: item.name,
+          netUnitPrice,
+          minSellingPrice: item.minSellingPrice,
+          estimatedCost: canViewCost ? item.estimatedCost : null,
+        });
+      }
+    });
+    return alerts;
+  }, [cart, subtotal, effectiveDiscount, canViewCost]);
+
+  const hasMarginViolation = marginGuardAlerts.length > 0;
+  const requiresApprovalReason = hasMarginViolation && belowCostPolicy === 'REQUIRE_MANAGER_APPROVAL';
+  const isBlockedByPolicy = hasMarginViolation && belowCostPolicy === 'BLOCK';
+
   const handleCheckout = async () => {
     if (cart.length === 0) {
       setResultMsg({ type: 'error', text: 'Vui lòng chọn ít nhất 1 mặt hàng trước khi thu tiền.' });
@@ -491,6 +572,24 @@ function CreateOrder() {
       }
     }
 
+    if (isBlockedByPolicy) {
+      setResultMsg({
+        type: 'error',
+        text: `Chính sách tổ chức (BLOCK) đang chặn bán dưới giá sàn/giá vốn cho ${marginGuardAlerts.map((a) => a.skuCode).join(', ')}. Vui lòng điều chỉnh giá hoặc giảm chiết khấu.`,
+      });
+      return;
+    }
+
+    if (requiresApprovalReason && (!canOverrideBelowCost || !belowCostReason.trim())) {
+      setResultMsg({
+        type: 'error',
+        text: canOverrideBelowCost
+          ? 'Đơn hàng có sản phẩm dưới giá sàn/giá vốn — vui lòng nhập Lý do duyệt bán dưới giá vốn trước khi thanh toán.'
+          : 'Đơn hàng có sản phẩm dưới giá sàn quy định — yêu cầu Quản lý có quyền duyệt ngoại lệ (pricing.below_cost.override).',
+      });
+      return;
+    }
+
     setSubmitting(true);
     setResultMsg(null);
     try {
@@ -518,6 +617,7 @@ function CreateOrder() {
         promotionCode: promoCode.trim() || null,
         orderDiscountAmount: effectiveDiscount,
         shippingFee: 0,
+        belowCostReason: belowCostReason.trim() || null,
         notes: buyerMetaParts.join(' | '),
         createdBy: adminUser?.username || 'cashier-pos',
         lines: cart.map((item) => ({
@@ -565,13 +665,15 @@ function CreateOrder() {
       });
 
       const chg = payRes?.data?.changeAmount;
+      const autoIssueWarn = payRes?.data?.autoIssueWarning;
       setResultMsg({
-        type: 'success',
-        text: `Hoàn tất đơn ${created.orderNo} (Kho ${cart[0].warehouseRef}) · Khách: ${customerName.trim()} · Tổng thu ${formatVnd(orderGrandTotal)}${chg ? ` · Tiền thối: ${formatVnd(chg)}` : ''}.`,
+        type: autoIssueWarn ? 'warning' : 'success',
+        text: `Hoàn tất đơn ${created.orderNo} (Kho ${cart[0].warehouseRef}) · Khách: ${customerName.trim()} · Tổng thu ${formatVnd(orderGrandTotal)}${chg ? ` · Tiền thối: ${formatVnd(chg)}` : ''}${autoIssueWarn ? ` · Cảnh báo xuất kho tự động: ${autoIssueWarn}` : ''}.`,
       });
       setCart([]);
       setPromoCode('');
       setOrderDiscount(0);
+      setBelowCostReason('');
       setTenderedAmount('');
       await loadPosData();
     } catch (err) {
@@ -964,6 +1066,44 @@ function CreateOrder() {
               placeholder="Giảm ₫"
             />
           </div>
+
+          {hasMarginViolation && (
+            <div
+              className="surface-muted"
+              style={{
+                padding: '0.55rem 0.65rem',
+                borderRadius: 8,
+                borderLeft: `3px solid ${isBlockedByPolicy ? 'var(--error)' : 'var(--warning)'}`,
+                fontSize: '0.78rem',
+                display: 'grid',
+                gap: '0.35rem',
+              }}
+            >
+              <strong style={{ color: isBlockedByPolicy ? 'var(--error)' : 'var(--warning)' }}>
+                {isBlockedByPolicy
+                  ? 'Chặn bán dưới giá sàn (Chính sách: BLOCK)'
+                  : requiresApprovalReason
+                    ? 'Cần quản lý duyệt bán dưới giá sàn (REQUIRE_MANAGER_APPROVAL)'
+                    : 'Cảnh báo Margin Guard: Giá sau chiết khấu thấp hơn giá sàn quy định'}
+              </strong>
+              {marginGuardAlerts.map((a) => (
+                <div key={a.skuCode} className="text-muted">
+                  • <code>{a.skuCode}</code>: Giá sau giảm <strong>{formatVnd(Math.round(a.netUnitPrice))}</strong>
+                  {a.minSellingPrice ? ` < Giá sàn ${formatVnd(a.minSellingPrice)}` : ''}
+                  {canViewCost && a.estimatedCost ? ` · Giá vốn ước tính ${formatVnd(a.estimatedCost)}` : ''}
+                </div>
+              ))}
+              {canOverrideBelowCost && (
+                <input
+                  type="text"
+                  className="table-input"
+                  value={belowCostReason}
+                  onChange={(e) => setBelowCostReason(e.target.value)}
+                  placeholder="Nhập lý do duyệt bán dưới giá sàn/giá vốn..."
+                />
+              )}
+            </div>
+          )}
 
           <div style={{ display: 'grid', gap: '0.35rem' }}>
             <div className="summary-row" style={{ fontSize: '0.84rem' }}>

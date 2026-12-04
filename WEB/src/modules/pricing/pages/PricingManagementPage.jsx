@@ -1,13 +1,39 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
-import { AlertTriangle, BadgeDollarSign, CheckCircle2, RefreshCw, Save, Search, SlidersHorizontal } from 'lucide-react';
+import { Link, useSearchParams } from 'react-router-dom';
+import {
+  AlertTriangle,
+  BadgeDollarSign,
+  CheckCircle2,
+  Layers,
+  Plus,
+  RefreshCw,
+  Save,
+  Scale,
+  Search,
+  SlidersHorizontal,
+  Tag,
+} from 'lucide-react';
 import { catalogService } from '../../../services/catalogService';
 import { useTenantAuth } from '../../../context/TenantAuthContext';
 import { formatVnd } from '../../../data/multiIndustrySeed';
 
+const EMPTY_PRICE_LIST = {
+  priceListId: null,
+  priceListCode: '',
+  priceListName: '',
+  channelScope: 'ALL',
+  customerGroupCode: '',
+  branchCode: '',
+  priority: 100,
+  effectiveFromUtc: '',
+  effectiveToUtc: '',
+  isActive: true,
+};
+
 function PricingManagementPage() {
   const { activeOrg, hasPermission } = useTenantAuth();
   const [searchParams] = useSearchParams();
+  const [activeTab, setActiveTab] = useState(searchParams.get('tab') === 'price-lists' ? 'price-lists' : 'matrix');
   const [search, setSearch] = useState(searchParams.get('sku') || '');
   const [marginStatus, setMarginStatus] = useState('ALL');
   const [lowThreshold, setLowThreshold] = useState(10);
@@ -20,7 +46,26 @@ function PricingManagementPage() {
   const [changeReason, setChangeReason] = useState('Điều chỉnh giá theo biến động giá nhập lô mới');
   const [feedback, setFeedback] = useState(null);
 
+  // DEF-V7-008: Quản lý Bảng giá đa cấp (cat.PriceLists)
+  const [priceLists, setPriceLists] = useState([]);
+  const [loadingLists, setLoadingLists] = useState(false);
+  const [listForm, setListForm] = useState(EMPTY_PRICE_LIST);
+  const [savingList, setSavingList] = useState(false);
+
   const canManage = hasPermission('pricing.prices.manage');
+  const canViewCostLayers = hasPermission('pricing.cost.view');
+
+  const loadPriceLists = useCallback(async () => {
+    setLoadingLists(true);
+    try {
+      const data = await catalogService.getPriceLists(true);
+      setPriceLists(Array.isArray(data) ? data : []);
+    } catch {
+      setPriceLists([]);
+    } finally {
+      setLoadingLists(false);
+    }
+  }, []);
 
   const loadMatrix = useCallback(async () => {
     setLoading(true);
@@ -45,9 +90,58 @@ function PricingManagementPage() {
   }, [search, marginStatus, lowThreshold, page]);
 
   useEffect(() => {
-    const t = setTimeout(() => { loadMatrix(); }, 0);
+    const t = setTimeout(() => {
+      loadMatrix();
+      loadPriceLists();
+    }, 0);
     return () => clearTimeout(t);
-  }, [loadMatrix, activeOrg?.organizationId]);
+  }, [loadMatrix, loadPriceLists, activeOrg?.organizationId]);
+
+  const handleSavePriceList = async (e) => {
+    e.preventDefault();
+    if (!listForm.priceListCode.trim() || !listForm.priceListName.trim()) {
+      setFeedback({ type: 'error', text: 'Vui lòng nhập Mã bảng giá và Tên bảng giá.' });
+      return;
+    }
+    setSavingList(true);
+    try {
+      await catalogService.upsertPriceList({
+        priceListId: listForm.priceListId || null,
+        priceListCode: listForm.priceListCode.trim().toUpperCase(),
+        priceListName: listForm.priceListName.trim(),
+        channelScope: listForm.channelScope || 'ALL',
+        customerGroupCode: listForm.customerGroupCode.trim() || null,
+        branchCode: listForm.branchCode.trim() || null,
+        priority: Number(listForm.priority) || 100,
+        effectiveFromUtc: listForm.effectiveFromUtc ? new Date(listForm.effectiveFromUtc).toISOString() : null,
+        effectiveToUtc: listForm.effectiveToUtc ? new Date(listForm.effectiveToUtc).toISOString() : null,
+        isActive: Boolean(listForm.isActive),
+      });
+      setFeedback({ type: 'success', text: `Đã lưu bảng giá "${listForm.priceListName.trim()}" (${listForm.priceListCode.trim().toUpperCase()}).` });
+      setListForm(EMPTY_PRICE_LIST);
+      await loadPriceLists();
+    } catch (err) {
+      setFeedback({ type: 'error', text: err?.message || 'Không thể lưu bảng giá đa cấp.' });
+    } finally {
+      setSavingList(false);
+    }
+  };
+
+  const editExistingPriceList = (pl) => {
+    const toLocalInput = (iso) => (iso ? String(iso).slice(0, 16) : '');
+    setListForm({
+      priceListId: pl.priceListId ?? pl.PriceListId ?? null,
+      priceListCode: pl.priceListCode ?? pl.PriceListCode ?? '',
+      priceListName: pl.priceListName ?? pl.PriceListName ?? '',
+      channelScope: pl.channelScope ?? pl.ChannelScope ?? 'ALL',
+      customerGroupCode: pl.customerGroupCode ?? pl.CustomerGroupCode ?? '',
+      branchCode: pl.branchCode ?? pl.BranchCode ?? '',
+      priority: Number(pl.priority ?? pl.Priority ?? 100),
+      effectiveFromUtc: toLocalInput(pl.effectiveFromUtc ?? pl.EffectiveFromUtc),
+      effectiveToUtc: toLocalInput(pl.effectiveToUtc ?? pl.EffectiveToUtc),
+      isActive: Boolean(pl.isActive ?? pl.IsActive ?? true),
+    });
+  };
 
   const summary = matrix.summary || {};
   const dirtyCount = useMemo(() => Object.keys(edits).length, [edits]);
@@ -126,15 +220,46 @@ function PricingManagementPage() {
           </p>
         </div>
         <div className="header-buttons">
-          <button type="button" className="btn-outline" onClick={loadMatrix} disabled={loading}>
+          <Link to="/admin/orders/formula-pos" className="btn-outline" style={{ textDecoration: 'none' }}>
+            <Scale size={15} /> Bảng giá thời điểm & Công thức
+          </Link>
+          {canViewCostLayers && (
+            <Link to="/admin/pricing/cost-layers" className="btn-outline" style={{ textDecoration: 'none' }}>
+              <Layers size={15} /> Lớp giá vốn (FIFO/FEFO)
+            </Link>
+          )}
+          <button
+            type="button"
+            className="btn-outline"
+            onClick={() => (activeTab === 'matrix' ? loadMatrix() : loadPriceLists())}
+            disabled={loading || loadingLists}
+          >
             <RefreshCw size={15} /> Làm mới
           </button>
-          {canManage && (
+          {canManage && activeTab === 'matrix' && (
             <button type="button" className="btn-primary" onClick={handleSaveAll} disabled={dirtyCount === 0}>
               <Save size={15} /> Lưu bảng giá ({dirtyCount})
             </button>
           )}
         </div>
+      </div>
+
+      {/* Tab chuyển đổi Ma trận giá & Bảng giá đa cấp (DEF-V7-008) */}
+      <div style={{ display: 'flex', gap: '0.5rem', marginBottom: '1rem', flexWrap: 'wrap' }}>
+        <button
+          type="button"
+          className={activeTab === 'matrix' ? 'btn-primary btn-sm' : 'btn-outline btn-sm'}
+          onClick={() => setActiveTab('matrix')}
+        >
+          <BadgeDollarSign size={15} /> Ma trận Giá & Biên lợi nhuận
+        </button>
+        <button
+          type="button"
+          className={activeTab === 'price-lists' ? 'btn-primary btn-sm' : 'btn-outline btn-sm'}
+          onClick={() => setActiveTab('price-lists')}
+        >
+          <Tag size={15} /> Bảng giá đa cấp ({priceLists.length})
+        </button>
       </div>
 
       {feedback && (
@@ -150,6 +275,163 @@ function PricingManagementPage() {
         </div>
       )}
 
+      {activeTab === 'price-lists' ? (
+        <div style={{ display: 'grid', gap: '1rem' }}>
+          {canManage && (
+            <form className="card" onSubmit={handleSavePriceList} style={{ padding: '1rem', display: 'grid', gap: '0.75rem' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <strong style={{ fontSize: '0.95rem' }}>
+                  {listForm.priceListId ? `Chỉnh sửa bảng giá: ${listForm.priceListCode}` : 'Tạo bảng giá đa cấp mới (Bán lẻ / Sỉ / VIP / Chi nhánh / Khuyến mãi)'}
+                </strong>
+                {listForm.priceListId && (
+                  <button type="button" className="btn-outline btn-sm" onClick={() => setListForm(EMPTY_PRICE_LIST)}>
+                    Hủy sửa
+                  </button>
+                )}
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '0.65rem' }}>
+                <input
+                  type="text"
+                  className="table-input"
+                  value={listForm.priceListCode}
+                  onChange={(e) => setListForm((p) => ({ ...p, priceListCode: e.target.value }))}
+                  placeholder="Mã bảng giá * (VD: VIP-2026)"
+                  required
+                />
+                <input
+                  type="text"
+                  className="table-input"
+                  value={listForm.priceListName}
+                  onChange={(e) => setListForm((p) => ({ ...p, priceListName: e.target.value }))}
+                  placeholder="Tên bảng giá * (VD: Bảng giá Khách VIP)"
+                  required
+                />
+                <select
+                  className="table-input"
+                  value={listForm.channelScope}
+                  onChange={(e) => setListForm((p) => ({ ...p, channelScope: e.target.value }))}
+                >
+                  <option value="ALL">Kênh: Tất cả (POS & WEB)</option>
+                  <option value="POS">Chỉ tại quầy (POS)</option>
+                  <option value="WEB">Chỉ Storefront (WEB)</option>
+                  <option value="B2B">Kênh Bán buôn (B2B)</option>
+                </select>
+                <input
+                  type="text"
+                  className="table-input"
+                  value={listForm.customerGroupCode}
+                  onChange={(e) => setListForm((p) => ({ ...p, customerGroupCode: e.target.value }))}
+                  placeholder="Nhóm KH (VD: VIP, WHOLESALE)"
+                />
+                <input
+                  type="text"
+                  className="table-input"
+                  value={listForm.branchCode}
+                  onChange={(e) => setListForm((p) => ({ ...p, branchCode: e.target.value }))}
+                  placeholder="Mã chi nhánh (bỏ trống = Toàn Org)"
+                />
+                <input
+                  type="number"
+                  className="table-input tabular"
+                  value={listForm.priority}
+                  onChange={(e) => setListForm((p) => ({ ...p, priority: e.target.value }))}
+                  placeholder="Độ ưu tiên (nhỏ = ưu tiên cao)"
+                  title="Số nhỏ hơn sẽ được ưu tiên áp dụng trước"
+                />
+                <input
+                  type="datetime-local"
+                  className="table-input"
+                  value={listForm.effectiveFromUtc}
+                  onChange={(e) => setListForm((p) => ({ ...p, effectiveFromUtc: e.target.value }))}
+                  title="Hiệu lực từ"
+                />
+                <input
+                  type="datetime-local"
+                  className="table-input"
+                  value={listForm.effectiveToUtc}
+                  onChange={(e) => setListForm((p) => ({ ...p, effectiveToUtc: e.target.value }))}
+                  title="Hiệu lực đến"
+                />
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: '0.84rem' }}>
+                  <input
+                    type="checkbox"
+                    checked={listForm.isActive}
+                    onChange={(e) => setListForm((p) => ({ ...p, isActive: e.target.checked }))}
+                  />
+                  Đang kích hoạt áp dụng
+                </label>
+                <button type="submit" className="btn-primary btn-sm" disabled={savingList}>
+                  <Plus size={14} /> {savingList ? 'Đang lưu...' : listForm.priceListId ? 'Cập nhật bảng giá' : 'Tạo bảng giá'}
+                </button>
+              </div>
+            </form>
+          )}
+
+          <div className="card table-container">
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th>Mã bảng giá</th>
+                  <th>Tên bảng giá</th>
+                  <th>Kênh</th>
+                  <th>Nhóm KH</th>
+                  <th>Chi nhánh</th>
+                  <th className="num-cell">Ưu tiên</th>
+                  <th>Hiệu lực</th>
+                  <th>Trạng thái</th>
+                  {canManage && <th>Thao tác</th>}
+                </tr>
+              </thead>
+              <tbody>
+                {priceLists.length === 0 ? (
+                  <tr>
+                    <td colSpan={canManage ? 9 : 8} className="text-muted" style={{ textAlign: 'center', padding: '2rem' }}>
+                      {loadingLists ? 'Đang tải danh sách bảng giá...' : 'Chưa có bảng giá đa cấp nào. Hệ thống đang áp dụng giá mặc định theo chi nhánh / tổ chức.'}
+                    </td>
+                  </tr>
+                ) : (
+                  priceLists.map((pl) => {
+                    const id = pl.priceListId ?? pl.PriceListId;
+                    const active = Boolean(pl.isActive ?? pl.IsActive);
+                    const from = pl.effectiveFromUtc ?? pl.EffectiveFromUtc;
+                    const to = pl.effectiveToUtc ?? pl.EffectiveToUtc;
+                    return (
+                      <tr key={id}>
+                        <td><code>{pl.priceListCode ?? pl.PriceListCode}</code></td>
+                        <td><strong>{pl.priceListName ?? pl.PriceListName}</strong></td>
+                        <td><span className="badge badge-neutral">{pl.channelScope ?? pl.ChannelScope ?? 'ALL'}</span></td>
+                        <td>{pl.customerGroupCode ?? pl.CustomerGroupCode ?? 'Tất cả'}</td>
+                        <td>{pl.branchCode ?? pl.BranchCode ?? 'Toàn tổ chức'}</td>
+                        <td className="num-cell tabular">{pl.priority ?? pl.Priority ?? 100}</td>
+                        <td style={{ fontSize: '0.8rem' }}>
+                          {from ? new Date(from).toLocaleDateString('vi-VN') : 'Ngay lập tức'}
+                          {' → '}
+                          {to ? new Date(to).toLocaleDateString('vi-VN') : 'Không giới hạn'}
+                        </td>
+                        <td>
+                          <span className={`badge ${active ? 'badge-success' : 'badge-neutral'}`}>
+                            {active ? 'Đang áp dụng' : 'Ngừng'}
+                          </span>
+                        </td>
+                        {canManage && (
+                          <td>
+                            <button type="button" className="btn-outline btn-sm" onClick={() => editExistingPriceList(pl)}>
+                              Sửa
+                            </button>
+                          </td>
+                        )}
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      ) : (
+      <>
       <div className="stats-grid">
         <div className="card stat-card" onClick={() => { setMarginStatus('ALL'); setPage(1); }} style={{ cursor: 'pointer' }}>
           <div className="stat-header"><span className="stat-title">Tổng số SKU quản trị</span><span className="stat-icon"><BadgeDollarSign size={18} /></span></div>
@@ -346,6 +628,8 @@ function PricingManagementPage() {
           </tbody>
         </table>
       </div>
+      </>
+      )}
     </div>
   );
 }

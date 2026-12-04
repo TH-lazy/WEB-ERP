@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Data;
 using System.Net.Http.Json;
 using System.Text.Json;
@@ -5,20 +6,284 @@ using ERP.BuildingBlocks.Common;
 using ERP.BuildingBlocks.Exceptions;
 using ERP.BuildingBlocks.Pricing;
 using Microsoft.Data.SqlClient;
+using Microsoft.Extensions.Logging;
 using OrderService.Models;
 using OrderService.Repositories;
 
 namespace OrderService.Services
 {
+    public sealed record TenantPricingPolicy(
+        string BelowCostPolicy,
+        decimal LowMarginThresholdPct,
+        string CostingMethod);
+
+    public sealed record ReturnAccountingLineInput(
+        decimal LineTotal,
+        decimal LineTax,
+        decimal OrderQty,
+        decimal ReturnQty,
+        decimal? UnitCostSnapshot,
+        string RestockType);
+
+    public sealed record ReturnAccountingSummary(
+        decimal NetReturnRevenue,
+        decimal ReturnTaxAmount,
+        decimal ReturnedCogsAmount,
+        string RestockTypeSummary);
+
     public class OrderAppService
     {
+        private static readonly ConcurrentDictionary<string, (DateTime ExpiresUtc, TenantPricingPolicy Policy)> PricingPolicyCache = new();
         private readonly OrderRepository _repo;
         private readonly IHttpClientFactory _httpFactory;
+        private readonly ILogger<OrderAppService>? _logger;
 
-        public OrderAppService(OrderRepository repo, IHttpClientFactory httpFactory)
+        public OrderAppService(OrderRepository repo, IHttpClientFactory httpFactory, ILogger<OrderAppService>? logger = null)
         {
             _repo = repo;
             _httpFactory = httpFactory;
+            _logger = logger;
+        }
+
+        /// <summary>
+        /// DEF-V7-002: Chuẩn hóa chính sách Margin Guard chỉ từ cấu hình Server (SettingsService).
+        /// Tuyệt đối bỏ qua mọi giá trị BelowCostPolicy do client gửi lên payload.
+        /// </summary>
+        public static string ResolveEffectiveMarginPolicy(string? serverSettingPolicy)
+        {
+            var normalized = (serverSettingPolicy ?? string.Empty).Trim().ToUpperInvariant();
+            return normalized switch
+            {
+                "BLOCK" => "BLOCK",
+                "REQUIRE_MANAGER_APPROVAL" => "REQUIRE_MANAGER_APPROVAL",
+                "ALLOW_WITH_WARNING" => "ALLOW_WITH_WARNING",
+                _ => "ALLOW_WITH_WARNING"
+            };
+        }
+
+        /// <summary>
+        /// DEF-V7-005: Tính tổng doanh thu giảm trừ, VAT và COGS đảo (chỉ cho các dòng SELLABLE)
+        /// đảm bảo phiếu trả hàng hỗn hợp (SELLABLE + DAMAGED) không bị triệt tiêu bút toán Nợ 156 / Có 632.
+        /// </summary>
+        public static ReturnAccountingSummary ComputeReturnAccountingSummary(IEnumerable<ReturnAccountingLineInput> lines)
+        {
+            decimal netRev = 0m;
+            decimal taxAmt = 0m;
+            decimal cogsAmt = 0m;
+            bool hasSellable = false;
+            string? firstNonSellable = null;
+
+            foreach (var ln in lines)
+            {
+                var rt = string.IsNullOrWhiteSpace(ln.RestockType) ? "SELLABLE" : ln.RestockType.Trim().ToUpperInvariant();
+                if (rt == "SELLABLE") hasSellable = true;
+                else firstNonSellable ??= rt;
+
+                if (ln.OrderQty > 0m && ln.ReturnQty > 0m)
+                {
+                    netRev += Math.Round(((ln.LineTotal - ln.LineTax) / ln.OrderQty) * ln.ReturnQty, 2, MidpointRounding.AwayFromZero);
+                    taxAmt += Math.Round((ln.LineTax / ln.OrderQty) * ln.ReturnQty, 2, MidpointRounding.AwayFromZero);
+                }
+
+                if (rt == "SELLABLE" && ln.UnitCostSnapshot.HasValue && ln.UnitCostSnapshot.Value > 0m && ln.ReturnQty > 0m)
+                {
+                    cogsAmt += Math.Round(ln.UnitCostSnapshot.Value * ln.ReturnQty, 2, MidpointRounding.AwayFromZero);
+                }
+            }
+
+            var restockSummary = hasSellable && firstNonSellable != null
+                ? "MIXED"
+                : (hasSellable ? "SELLABLE" : (firstNonSellable ?? "SELLABLE"));
+
+            return new ReturnAccountingSummary(netRev, taxAmt, cogsAmt, restockSummary);
+        }
+
+        private HttpClient CreateInternalInventoryClient(Guid? organizationId = null, string? branchCode = null)
+        {
+            var client = _httpFactory.CreateClient("InventoryInternalApi");
+            if (client.BaseAddress == null)
+                client = _httpFactory.CreateClient("InventoryApi");
+            AttachTenantHeaders(client, organizationId, branchCode);
+            return client;
+        }
+
+        private static void AttachTenantHeaders(HttpClient client, Guid? organizationId, string? branchCode)
+        {
+            if (organizationId.HasValue && organizationId.Value != Guid.Empty)
+            {
+                client.DefaultRequestHeaders.Remove("X-Organization-Id");
+                client.DefaultRequestHeaders.TryAddWithoutValidation("X-Organization-Id", organizationId.Value.ToString());
+            }
+            if (!string.IsNullOrWhiteSpace(branchCode))
+            {
+                client.DefaultRequestHeaders.Remove("X-Branch-Code");
+                client.DefaultRequestHeaders.TryAddWithoutValidation("X-Branch-Code", branchCode.Trim());
+            }
+        }
+
+        private async Task<TenantPricingPolicy> ResolveTenantPricingPolicyAsync(Guid organizationId, string? branchCode)
+        {
+            var cacheKey = $"{organizationId:N}:{(branchCode ?? "ORG").Trim().ToUpperInvariant()}";
+            if (PricingPolicyCache.TryGetValue(cacheKey, out var cached) && cached.ExpiresUtc > DateTime.UtcNow)
+                return cached.Policy;
+
+            string policy = "ALLOW_WITH_WARNING";
+            decimal lowMarginPct = 10m;
+            string costingMethod = "FIFO";
+
+            try
+            {
+                var settingsClient = _httpFactory.CreateClient("SettingsInternalApi");
+                if (settingsClient.BaseAddress != null)
+                {
+                    AttachTenantHeaders(settingsClient, organizationId, branchCode);
+                    var qs = string.IsNullOrWhiteSpace(branchCode) ? "" : $"?branchCode={Uri.EscapeDataString(branchCode)}";
+                    using var res = await settingsClient.GetAsync($"/api/settings/effective{qs}");
+                    if (res.IsSuccessStatusCode)
+                    {
+                        var doc = await res.Content.ReadFromJsonAsync<JsonElement>();
+                        if (doc.TryGetProperty("data", out var arr) && arr.ValueKind == JsonValueKind.Array)
+                        {
+                            foreach (var item in arr.EnumerateArray())
+                            {
+                                var key = item.TryGetProperty("settingKey", out var kEl) ? kEl.GetString()
+                                    : (item.TryGetProperty("SettingKey", out var kEl2) ? kEl2.GetString() : null);
+                                var val = item.TryGetProperty("value", out var vEl) ? vEl.GetString()
+                                    : (item.TryGetProperty("Value", out var vEl2) ? vEl2.GetString()
+                                    : (item.TryGetProperty("effectiveValue", out var vEl3) ? vEl3.GetString() : null));
+
+                                if (string.Equals(key, "Pricing.BelowCostPolicy", StringComparison.OrdinalIgnoreCase))
+                                    policy = ResolveEffectiveMarginPolicy(val);
+                                else if (string.Equals(key, "Pricing.LowMarginThresholdPct", StringComparison.OrdinalIgnoreCase)
+                                    && decimal.TryParse(val, System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out var parsedPct))
+                                    lowMarginPct = parsedPct;
+                                else if (string.Equals(key, "Inventory.CostingMethod", StringComparison.OrdinalIgnoreCase)
+                                    && !string.IsNullOrWhiteSpace(val))
+                                    costingMethod = val.Trim().ToUpperInvariant();
+                            }
+                        }
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger?.LogWarning(ex, "Không đọc được cấu hình Pricing từ SettingsService cho Org {OrgId}, dùng mặc định an toàn.", organizationId);
+            }
+
+            var resolved = new TenantPricingPolicy(policy, lowMarginPct, costingMethod);
+            PricingPolicyCache[cacheKey] = (DateTime.UtcNow.AddSeconds(30), resolved);
+            return resolved;
+        }
+
+        private async Task<(decimal? EstimatedUnitCost, decimal? ServerMinSellingPrice)> ResolveServerSideLineCostAndFloorAsync(
+            HttpClient invInternalClient,
+            Guid organizationId,
+            string? branchCode,
+            string channel,
+            string warehouseRef,
+            Guid variantRef,
+            string costingMethod,
+            decimal convFactor)
+        {
+            decimal? estimatedBaseCost = null;
+            decimal? serverMinSellingPrice = null;
+
+            // 1. Lấy MinSellingPrice (và tham khảo cost snapshot) trực tiếp từ ProductService server-side (chống client giả mạo!)
+            try
+            {
+                var productClient = _httpFactory.CreateClient("ProductInternalApi");
+                if (productClient.BaseAddress != null)
+                {
+                    AttachTenantHeaders(productClient, organizationId, branchCode);
+                    using var priceRes = await productClient.PostAsJsonAsync("/api/pricing/resolve-price", new
+                    {
+                        variantId = variantRef,
+                        branchCode,
+                        channel = string.IsNullOrWhiteSpace(channel) ? "POS" : channel
+                    });
+                    if (priceRes.IsSuccessStatusCode)
+                    {
+                        var doc = await priceRes.Content.ReadFromJsonAsync<JsonElement>();
+                        if (doc.TryGetProperty("data", out var dataEl) && dataEl.ValueKind == JsonValueKind.Object)
+                        {
+                            if (TryReadDecimal(dataEl, "minSellingPrice", "MinSellingPrice", out var minP) && minP > 0m)
+                                serverMinSellingPrice = minP;
+
+                            if (string.Equals(costingMethod, "FIFO", StringComparison.OrdinalIgnoreCase)
+                                || string.Equals(costingMethod, "FEFO", StringComparison.OrdinalIgnoreCase))
+                            {
+                                if (TryReadDecimal(dataEl, "nextFifoCost", "NextFifoCost", out var nf) && nf > 0m)
+                                    estimatedBaseCost = nf;
+                            }
+                            if (!estimatedBaseCost.HasValue && TryReadDecimal(dataEl, "avgCost", "AvgCost", out var ac) && ac > 0m)
+                                estimatedBaseCost = ac;
+                        }
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger?.LogDebug(ex, "ProductService resolve-price không khả dụng cho Variant {VariantRef}.", variantRef);
+            }
+
+            // 2. Lấy giá vốn chính xác từ InventoryService (dùng System Token -> không bị 403 với SALE_STAFF/CUSTOMER!)
+            // Ưu tiên NextFifoCost khi tổ chức cấu hình FIFO/FEFO (DEF-V7-002), fallback AvgCost.
+            try
+            {
+                var wh = Uri.EscapeDataString(warehouseRef);
+                using var sumRes = await invInternalClient.GetAsync($"/api/InventoryBalance/cost-summary?warehouseRef={wh}&variantRef={variantRef}");
+                if (sumRes.IsSuccessStatusCode)
+                {
+                    var sumDoc = await sumRes.Content.ReadFromJsonAsync<JsonElement>();
+                    if (sumDoc.TryGetProperty("data", out var arr) && arr.ValueKind == JsonValueKind.Array)
+                    {
+                        foreach (var row in arr.EnumerateArray())
+                        {
+                            bool useFifo = string.Equals(costingMethod, "FIFO", StringComparison.OrdinalIgnoreCase)
+                                || string.Equals(costingMethod, "FEFO", StringComparison.OrdinalIgnoreCase);
+                            if (useFifo && TryReadDecimal(row, "nextFifoUnitCost", "NextFifoUnitCost", out var nextFifo) && nextFifo > 0m)
+                            {
+                                estimatedBaseCost = nextFifo;
+                                break;
+                            }
+                            if (TryReadDecimal(row, "avgCost", "AvgCost", out var avgC) && avgC >= 0m)
+                            {
+                                estimatedBaseCost = avgC;
+                                break;
+                            }
+                        }
+                    }
+                }
+
+                if (!estimatedBaseCost.HasValue)
+                {
+                    var costDoc = await invInternalClient.GetFromJsonAsync<JsonElement>($"/api/InventoryBalance/avg-cost?warehouseRef={wh}&variantRef={variantRef}");
+                    if (costDoc.TryGetProperty("data", out var dataEl) && TryReadDecimal(dataEl, "avgCost", "AvgCost", out var avgCost) && avgCost >= 0m)
+                    {
+                        estimatedBaseCost = avgCost;
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger?.LogDebug(ex, "Không lấy được giá vốn hiện hành từ InventoryService cho Variant {VariantRef}.", variantRef);
+            }
+
+            decimal? perSaleUnitCost = estimatedBaseCost.HasValue
+                ? Math.Round(estimatedBaseCost.Value * convFactor, 4, MidpointRounding.AwayFromZero)
+                : null;
+
+            return (perSaleUnitCost, serverMinSellingPrice);
+        }
+
+        private static bool TryReadDecimal(JsonElement obj, string camelName, string pascalName, out decimal value)
+        {
+            value = 0m;
+            if (obj.TryGetProperty(camelName, out var el) && el.ValueKind == JsonValueKind.Number && el.TryGetDecimal(out value))
+                return true;
+            if (obj.TryGetProperty(pascalName, out var el2) && el2.ValueKind == JsonValueKind.Number && el2.TryGetDecimal(out value))
+                return true;
+            return false;
         }
 
         private static Exception MapSqlException(SqlException ex) => ex.Number switch
@@ -102,6 +367,8 @@ namespace OrderService.Services
             var orderNo = $"{orderNoPrefix}-{DateTime.UtcNow:yyyyMMddHHmmss}-{Random.Shared.Next(100, 999)}";
             var expiresAtUtc = DateTime.UtcNow.AddMinutes(Math.Max(5, request.ReservationMinutes));
             var inventoryClient = _httpFactory.CreateClient("InventoryApi");
+            var invInternalClient = CreateInternalInventoryClient(request.OrganizationId, request.BranchCode);
+            var tenantPricingPolicy = await ResolveTenantPricingPolicyAsync(request.OrganizationId, request.BranchCode);
             var reservedSuccess = new List<(ComputedOrderLine Line, Guid MsgId, decimal ReserveQty)>();
             var preparedLines = new List<(ComputedOrderLine Line, Guid? MsgId, decimal? UnitCostSnapshot, decimal BaseQtySnapshot)>();
 
@@ -145,21 +412,18 @@ namespace OrderService.Services
 
                     reservedSuccess.Add((line, msgId, reserveQty));
 
-                    // Chốt giá vốn ước tính tại thời điểm tạo đơn + kiểm tra Margin Guard Policy (BR-05 & BR-06)
-                    decimal? capturedUnitCost = line.Raw.UnitCostSnapshot;
-                    if (!capturedUnitCost.HasValue)
-                    {
-                        try
-                        {
-                            var wh = Uri.EscapeDataString(line.WarehouseRef);
-                            var costDoc = await inventoryClient.GetFromJsonAsync<JsonElement>($"/api/InventoryBalance/avg-cost?warehouseRef={wh}&variantRef={line.Raw.VariantRef}");
-                            if (costDoc.TryGetProperty("data", out var dataEl) && dataEl.TryGetProperty("avgCost", out var avgEl) && avgEl.TryGetDecimal(out var avgCost) && avgCost >= 0)
-                            {
-                                capturedUnitCost = Math.Round(avgCost * convFactor, 4, MidpointRounding.AwayFromZero);
-                            }
-                        }
-                        catch { /* Fallback best-effort nếu kho chưa có giá vốn */ }
-                    }
+                    // DEF-V7-002 & DEF-V7-003: Chốt giá vốn + Giá sàn MinSellingPrice + Chính sách Margin Guard 100% từ Server-Side!
+                    var (serverUnitCost, serverMinSellingPrice) = await ResolveServerSideLineCostAndFloorAsync(
+                        invInternalClient,
+                        request.OrganizationId,
+                        request.BranchCode,
+                        request.Channel,
+                        line.WarehouseRef,
+                        line.Raw.VariantRef,
+                        tenantPricingPolicy.CostingMethod,
+                        convFactor);
+
+                    decimal? capturedUnitCost = serverUnitCost ?? line.Raw.UnitCostSnapshot;
 
                     var guard = CostLayerPricingEngine.EvaluateMarginGuard(
                         unitPrice: line.Raw.UnitPrice,
@@ -167,8 +431,8 @@ namespace OrderService.Services
                         lineDiscount: line.Raw.LineDiscount,
                         allocatedOrderDiscount: line.AllocatedOrderDiscount,
                         estimatedUnitCost: capturedUnitCost,
-                        minSellingPrice: line.Raw.MinSellingPrice,
-                        policy: request.BelowCostPolicy ?? "ALLOW_WITH_WARNING",
+                        minSellingPrice: serverMinSellingPrice,
+                        policy: tenantPricingPolicy.BelowCostPolicy,
                         hasOverridePermission: hasBelowCostOverride,
                         belowCostReason: request.BelowCostReason,
                         revealCostInMessage: canViewCost);
@@ -203,7 +467,7 @@ namespace OrderService.Services
                 {
                     try
                     {
-                        await inventoryClient.PostAsJsonAsync("/api/InventoryBalance/buyback-receive", new
+                        await invInternalClient.PostAsJsonAsync("/api/InventoryBalance/buyback-receive", new
                         {
                             refNo = orderNo,
                             organizationId = request.OrganizationId,
@@ -343,7 +607,9 @@ namespace OrderService.Services
 
             var shipmentId = Guid.NewGuid();
             var shipmentNo = $"SHP-{DateTime.UtcNow:yyyyMMddHHmmss}-{Random.Shared.Next(100, 999)}";
-            var inventoryClient = _httpFactory.CreateClient("InventoryApi");
+            var orderHeaderDict = order as IDictionary<string, object>;
+            Guid? shipOrgId = orderHeaderDict != null && orderHeaderDict.TryGetValue("OrganizationId", out var shOrg) && shOrg is Guid gShOrg ? gShOrg : null;
+            var inventoryClient = CreateInternalInventoryClient(shipOrgId);
 
             var shipLinesTable = new DataTable();
             shipLinesTable.Columns.Add("ShipmentLineId", typeof(Guid));
@@ -498,23 +764,22 @@ namespace OrderService.Services
                 var (order, orderLines) = await _repo.GetForShipAsync(orderId);
                 var totalRefund = await _repo.CreateReturnAsync(returnId, returnNo, orderId, request, returnLinesTable);
 
-                // V7.0: Khép kín Trả hàng -> Nhập hoàn tồn kho kèm OriginalUnitCost & tính đủ NetReturn / VAT / ReturnedCogs
+                // V7.0 + DEF-V7-003 + DEF-V7-005: Nhập hoàn tồn kho bằng Internal System Token & tính đủ NetReturn/VAT/ReturnedCogs cho phiếu trả hỗn hợp
                 int restockedCount = 0;
-                decimal netReturnRevenue = 0m;
-                decimal returnTaxAmount = 0m;
-                decimal returnedCogsAmount = 0m;
-                string dominantRestockType = "SELLABLE";
+                var accountingInputs = new List<ReturnAccountingLineInput>();
 
                 if (order != null && orderLines.Count > 0)
                 {
                     var lineMap = orderLines.ToDictionary(x => (Guid)x.OrderLineId, x => x);
-                    var inventoryClient = _httpFactory.CreateClient("InventoryApi");
+                    var ordHeaderDict = order as IDictionary<string, object>;
+                    Guid? retOrgId = ordHeaderDict != null && ordHeaderDict.TryGetValue("OrganizationId", out var rOrg) && rOrg is Guid gRetOrg ? gRetOrg : null;
+                    var invInternalClient = CreateInternalInventoryClient(retOrgId);
+
                     foreach (var rLine in request.Lines)
                     {
                         if (!lineMap.TryGetValue(rLine.OrderLineId, out var ordLine)) continue;
                         var ordDict = ordLine as IDictionary<string, object>;
                         var restockType = string.IsNullOrWhiteSpace(rLine.RestockType) ? "SELLABLE" : rLine.RestockType.Trim().ToUpperInvariant();
-                        if (restockType != "SELLABLE") dominantRestockType = restockType;
 
                         decimal ordQty = Convert.ToDecimal(ordLine.Qty);
                         decimal lineTotal = ordDict != null && ordDict.TryGetValue("LineTotal", out var ltVal) && ltVal != null ? Convert.ToDecimal(ltVal) : 0m;
@@ -525,15 +790,8 @@ namespace OrderService.Services
                         decimal? origUnitCostPerSaleUnit = ordDict != null && ordDict.TryGetValue("UnitCostSnapshot", out var ucVal) && ucVal != null && ucVal != DBNull.Value
                             ? Convert.ToDecimal(ucVal) : (decimal?)null;
 
-                        if (ordQty > 0m)
-                        {
-                            netReturnRevenue += Math.Round(((lineTotal - lineTax) / ordQty) * rLine.ReturnQty, 2, MidpointRounding.AwayFromZero);
-                            returnTaxAmount += Math.Round((lineTax / ordQty) * rLine.ReturnQty, 2, MidpointRounding.AwayFromZero);
-                        }
-                        if (restockType == "SELLABLE" && origUnitCostPerSaleUnit.HasValue && origUnitCostPerSaleUnit.Value > 0m)
-                        {
-                            returnedCogsAmount += Math.Round(origUnitCostPerSaleUnit.Value * rLine.ReturnQty, 2, MidpointRounding.AwayFromZero);
-                        }
+                        accountingInputs.Add(new ReturnAccountingLineInput(
+                            lineTotal, lineTax, ordQty, rLine.ReturnQty, origUnitCostPerSaleUnit, restockType));
 
                         var baseRestockQty = Math.Round(rLine.ReturnQty * convFactor, 3, MidpointRounding.AwayFromZero);
                         var baseOrigUnitCost = origUnitCostPerSaleUnit.HasValue
@@ -542,7 +800,7 @@ namespace OrderService.Services
 
                         try
                         {
-                            var restockRes = await inventoryClient.PostAsJsonAsync("/api/InventoryBalance/restock", new
+                            var restockRes = await invInternalClient.PostAsJsonAsync("/api/InventoryBalance/restock", new
                             {
                                 refNo = returnNo,
                                 warehouseRef = (string)ordLine.WarehouseRef,
@@ -553,10 +811,20 @@ namespace OrderService.Services
                                 reason = $"Nhập hoàn kho từ phiếu trả hàng {returnNo}"
                             });
                             if (restockRes.IsSuccessStatusCode) restockedCount++;
+                            else _logger?.LogError("Restock trả hàng {ReturnNo} thất bại HTTP {Status}", returnNo, (int)restockRes.StatusCode);
                         }
-                        catch { /* Best-effort sync */ }
+                        catch (Exception ex)
+                        {
+                            _logger?.LogError(ex, "Lỗi gọi InventoryService restock cho phiếu trả hàng {ReturnNo}", returnNo);
+                        }
                     }
                 }
+
+                var accSummary = ComputeReturnAccountingSummary(accountingInputs);
+                decimal netReturnRevenue = accSummary.NetReturnRevenue;
+                decimal returnTaxAmount = accSummary.ReturnTaxAmount;
+                decimal returnedCogsAmount = accSummary.ReturnedCogsAmount;
+                string dominantRestockType = accSummary.RestockTypeSummary;
 
                 // V7.0: Enqueue OrderReturned đầy đủ NetReturnRevenue + ReturnTaxAmount + ReturnedCogsAmount (đảo Nợ 156 / Có 632)
                 try

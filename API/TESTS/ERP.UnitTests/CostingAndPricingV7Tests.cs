@@ -1,4 +1,8 @@
+using System.Net;
 using ERP.BuildingBlocks.Pricing;
+using ERP.BuildingBlocks.Security;
+using InventoryService.Workers;
+using OrderService.Services;
 using Xunit;
 
 namespace ERP.UnitTests
@@ -200,6 +204,128 @@ namespace ERP.UnitTests
             Assert.True(approved.Allowed);
             Assert.Equal("BELOW_COST", approved.WarningLevel);
             Assert.Equal(-500_000m, approved.GrossProfitPerUnit);
+        }
+
+        [Fact]
+        public void DEF_V7_004_PartialShippedOrderPayment_NeverDoublePostsCogs()
+        {
+            // Đơn đã giao một phần (PARTIAL_SHIPPED) đã có sự kiện OrderShipped riêng -> thanh toán sau đó KHÔNG tự động xuất POS -> IncludeCogs PHẢI là false!
+            var partialShippedPolicy = PaymentAppService.ComputeOrderPaidCogsPolicy(autoIssuedPos: false, autoIssuedCogs: 32_000_000m);
+            Assert.False(partialShippedPolicy.IncludeCogs);
+            Assert.Equal(0m, partialShippedPolicy.CogsAmount);
+
+            // Chỉ khi phiên thanh toán POS này vừa Auto-Issue (emitAccountingShippedEvent = false) mới gộp đúng phần autoIssuedCogs vào OrderPaid
+            var posAutoIssuedPolicy = PaymentAppService.ComputeOrderPaidCogsPolicy(autoIssuedPos: true, autoIssuedCogs: 32_000_000m);
+            Assert.True(posAutoIssuedPolicy.IncludeCogs);
+            Assert.Equal(32_000_000m, posAutoIssuedPolicy.CogsAmount);
+        }
+
+        [Fact]
+        public void DEF_V7_005_MixedReturn_SellableAndDamaged_PreservesSellableCogsReversal()
+        {
+            // Phiếu trả hàng hỗn hợp: Dòng 1 SELLABLE (giá vốn 10tr x 1 = 10tr), Dòng 2 DAMAGED (giá vốn 12tr x 1 -> không đảo 156/632)
+            var summary = OrderAppService.ComputeReturnAccountingSummary(new[]
+            {
+                new ReturnAccountingLineInput(LineTotal: 13_200_000m, LineTax: 1_200_000m, OrderQty: 1m, ReturnQty: 1m, UnitCostSnapshot: 10_000_000m, RestockType: "SELLABLE"),
+                new ReturnAccountingLineInput(LineTotal: 15_400_000m, LineTax: 1_400_000m, OrderQty: 1m, ReturnQty: 1m, UnitCostSnapshot: 12_000_000m, RestockType: "DAMAGED")
+            });
+
+            Assert.Equal("MIXED", summary.RestockTypeSummary);
+            Assert.Equal(26_000_000m, summary.NetReturnRevenue);
+            Assert.Equal(2_600_000m, summary.ReturnTaxAmount);
+            // Quan trọng: ReturnedCogsAmount chỉ tính dòng SELLABLE = 10tr, tuyệt đối không bị triệt tiêu về 0 do có dòng DAMAGED!
+            Assert.Equal(10_000_000m, summary.ReturnedCogsAmount);
+        }
+
+        [Fact]
+        public async Task DEF_V7_004_InventoryOutboxRelay_DoesNotMarkProcessed_WhenAccountingOrProductFails()
+        {
+            var payload = System.Text.Json.JsonSerializer.Serialize(new
+            {
+                messageId = Guid.NewGuid(),
+                organizationId = Guid.NewGuid(),
+                grnNo = "GRN-TEST-001",
+                poNo = "PO-TEST-001",
+                warehouseRef = "HCM-MAIN",
+                totalInventoryValue = 20_000_000m,
+                costUpdates = new[]
+                {
+                    new { variantRef = Guid.NewGuid(), avgCost = 10_000_000m, latestReceiptCost = 10_000_000m, nextFifoCost = 10_000_000m }
+                }
+            });
+
+            // Case 1: AccountingService trả 503 -> Relay phải trả Success = false (không đánh dấu Processed giả!)
+            var factoryAccFail = new StubHttpClientFactory(new Dictionary<string, HttpStatusCode>
+            {
+                ["AccountingApi"] = HttpStatusCode.ServiceUnavailable,
+                ["ProductApi"] = HttpStatusCode.OK
+            });
+            var resAccFail = await InventoryOutboxRelayWorker.RelayGrnReceivedAsync(factoryAccFail, payload, Guid.NewGuid(), null, CancellationToken.None);
+            Assert.False(resAccFail.Success);
+            Assert.Contains("503", resAccFail.ErrorMessage);
+
+            // Case 2: Accounting OK nhưng ProductService trả 500 -> Relay vẫn phải trả Success = false để retry đồng bộ CostSnapshot!
+            var factoryProdFail = new StubHttpClientFactory(new Dictionary<string, HttpStatusCode>
+            {
+                ["AccountingApi"] = HttpStatusCode.OK,
+                ["ProductApi"] = HttpStatusCode.InternalServerError
+            });
+            var resProdFail = await InventoryOutboxRelayWorker.RelayGrnReceivedAsync(factoryProdFail, payload, Guid.NewGuid(), null, CancellationToken.None);
+            Assert.False(resProdFail.Success);
+            Assert.Contains("500", resProdFail.ErrorMessage);
+
+            // Case 3: Cả 2 trả HTTP 200 -> Relay mới trả Success = true
+            var factoryAllOk = new StubHttpClientFactory(new Dictionary<string, HttpStatusCode>
+            {
+                ["AccountingApi"] = HttpStatusCode.OK,
+                ["ProductApi"] = HttpStatusCode.OK
+            });
+            var resAllOk = await InventoryOutboxRelayWorker.RelayGrnReceivedAsync(factoryAllOk, payload, Guid.NewGuid(), null, CancellationToken.None);
+            Assert.True(resAllOk.Success);
+            Assert.Null(resAllOk.ErrorMessage);
+        }
+
+        [Fact]
+        public void DEF_V7_002_And_003_ServerMarginPolicyNormalization_And_OrderSagaScopes()
+        {
+            // Server policy chuẩn hóa chặt, không chấp nhận giá trị lạ từ client
+            Assert.Equal("BLOCK", OrderAppService.ResolveEffectiveMarginPolicy("block"));
+            Assert.Equal("REQUIRE_MANAGER_APPROVAL", OrderAppService.ResolveEffectiveMarginPolicy("REQUIRE_MANAGER_APPROVAL"));
+            Assert.Equal("ALLOW_WITH_WARNING", OrderAppService.ResolveEffectiveMarginPolicy("INVALID_BYPASS"));
+
+            // OrderSaga System Token phải có đủ quyền gọi InventoryService/ProductService/SettingsService mà không bị 403 khi user là SALE_STAFF
+            var scopes = InternalServiceTokenHelper.GetLeastPrivilegeScopes("order-saga");
+            Assert.Contains("internal.system", scopes);
+            Assert.Contains("inventory.stock.issue", scopes);
+            Assert.Contains("inventory.stock.view", scopes);
+            Assert.Contains("inventory.stock.receipt", scopes);
+            Assert.Contains("pricing.cost.view", scopes);
+            Assert.Contains("settings.system.view", scopes);
+        }
+
+        private sealed class StubHttpClientFactory : IHttpClientFactory
+        {
+            private readonly Dictionary<string, HttpStatusCode> _statusByName;
+
+            public StubHttpClientFactory(Dictionary<string, HttpStatusCode> statusByName) => _statusByName = statusByName;
+
+            public HttpClient CreateClient(string name)
+            {
+                var status = _statusByName.TryGetValue(name, out var s) ? s : HttpStatusCode.OK;
+                return new HttpClient(new StubMessageHandler(status))
+                {
+                    BaseAddress = new Uri("http://127.0.0.1:5999")
+                };
+            }
+        }
+
+        private sealed class StubMessageHandler : HttpMessageHandler
+        {
+            private readonly HttpStatusCode _status;
+            public StubMessageHandler(HttpStatusCode status) => _status = status;
+
+            protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+                => Task.FromResult(new HttpResponseMessage(_status) { Content = new StringContent("{\"success\":true}") });
         }
     }
 }

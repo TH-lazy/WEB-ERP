@@ -240,6 +240,7 @@ public sealed class SystemDiscoveryService
             }
         }
 
+        var seenRoutes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var appJsx = Path.Combine(workspaceRoot, "WEB", "src", "App.jsx");
         if (File.Exists(appJsx))
         {
@@ -248,6 +249,7 @@ public sealed class SystemDiscoveryService
             {
                 var r = !string.IsNullOrEmpty(m.Groups[1].Value) ? m.Groups[1].Value : m.Groups[2].Value;
                 if (r == "*" || r == "/*") continue;
+                if (!seenRoutes.Add(r)) continue;
                 routeCount++;
                 discovered.Add(new CatalogComponent
                 {
@@ -256,6 +258,29 @@ public sealed class SystemDiscoveryService
                     ServiceName = "WEB_SPA",
                     SourcePath = "WEB/src/App.jsx",
                     RiskLevel = r.Contains("admin") || r.Contains("checkout") ? "HIGH" : "MEDIUM"
+                });
+            }
+        }
+
+        // DEF-V7-006: Quét thêm Single Source of Truth route table trong WEB/src/config/adminNavigation.js
+        var adminNavJs = Path.Combine(workspaceRoot, "WEB", "src", "config", "adminNavigation.js");
+        if (File.Exists(adminNavJs))
+        {
+            var navContent = await File.ReadAllTextAsync(adminNavJs);
+            foreach (Match m in Regex.Matches(navContent, @"routePath:\s*'([^']+)'"))
+            {
+                var sub = m.Groups[1].Value.TrimStart('/');
+                if (string.IsNullOrWhiteSpace(sub)) continue;
+                var fullRoute = $"/admin/{sub}";
+                if (!seenRoutes.Add(fullRoute) || seenRoutes.Contains(sub)) continue;
+                routeCount++;
+                discovered.Add(new CatalogComponent
+                {
+                    ComponentCode = $"ROUTE:{fullRoute}",
+                    ComponentType = "ROUTE",
+                    ServiceName = "WEB_SPA",
+                    SourcePath = "WEB/src/config/adminNavigation.js",
+                    RiskLevel = "HIGH"
                 });
             }
         }

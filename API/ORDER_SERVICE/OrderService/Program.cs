@@ -15,6 +15,7 @@ builder.Services.AddControllers();
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
 builder.Services.AddTransient<CorrelationIdDelegatingHandler>();
+builder.Services.AddTransient<InternalSystemAuthDelegatingHandler>();
 builder.Services.AddTransient<ResilientHttpDelegatingHandler>();
 builder.Services.AddSingleton<IEventBusPublisher, RabbitMqEventPublisher>();
 
@@ -32,6 +33,29 @@ builder.Services.AddHttpClient("InventoryApi", c =>
     c.BaseAddress = new Uri(invUrl);
     c.Timeout = TimeSpan.FromSeconds(10);
 }).AddHttpMessageHandler<CorrelationIdDelegatingHandler>()
+  .AddHttpMessageHandler<ResilientHttpDelegatingHandler>();
+
+builder.Services.AddHttpClient("InventoryInternalApi", c =>
+{
+    c.BaseAddress = new Uri(invUrl);
+    c.Timeout = TimeSpan.FromSeconds(10);
+}).AddHttpMessageHandler<InternalSystemAuthDelegatingHandler>()
+  .AddHttpMessageHandler<ResilientHttpDelegatingHandler>();
+
+var productUrl = builder.Configuration["Services:ProductBaseUrl"] ?? "http://localhost:5102";
+builder.Services.AddHttpClient("ProductInternalApi", c =>
+{
+    c.BaseAddress = new Uri(productUrl);
+    c.Timeout = TimeSpan.FromSeconds(10);
+}).AddHttpMessageHandler<InternalSystemAuthDelegatingHandler>()
+  .AddHttpMessageHandler<ResilientHttpDelegatingHandler>();
+
+var settingsUrl = builder.Configuration["Services:SettingsBaseUrl"] ?? "http://localhost:5109";
+builder.Services.AddHttpClient("SettingsInternalApi", c =>
+{
+    c.BaseAddress = new Uri(settingsUrl);
+    c.Timeout = TimeSpan.FromSeconds(5);
+}).AddHttpMessageHandler<InternalSystemAuthDelegatingHandler>()
   .AddHttpMessageHandler<ResilientHttpDelegatingHandler>();
 
 var crmUrl = builder.Configuration["Services:CrmBaseUrl"] ?? "http://localhost:5105";
