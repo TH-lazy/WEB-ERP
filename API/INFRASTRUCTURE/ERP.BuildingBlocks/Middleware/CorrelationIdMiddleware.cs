@@ -74,6 +74,9 @@ namespace ERP.BuildingBlocks.Middleware
 
                 if (http.Request.Headers.TryGetValue("X-Organization-Id", out var org) && !request.Headers.Contains("X-Organization-Id"))
                     request.Headers.TryAddWithoutValidation("X-Organization-Id", org.ToString());
+
+                if (http.Request.Headers.TryGetValue("X-Branch-Code", out var branch) && !request.Headers.Contains("X-Branch-Code"))
+                    request.Headers.TryAddWithoutValidation("X-Branch-Code", branch.ToString());
             }
 
             // Khi chạy từ Background Worker (không có HttpContext) hoặc nội bộ không có user token -> tự cấp System Service JWT ngắn hạn

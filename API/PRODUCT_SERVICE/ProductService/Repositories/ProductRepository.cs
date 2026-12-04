@@ -23,6 +23,7 @@ namespace ProductService.Repositories
                 new
                 {
                     query.OrganizationId,
+                    BranchCode = string.IsNullOrWhiteSpace(query.BranchCode) ? null : query.BranchCode.Trim().ToUpperInvariant(),
                     IndustryCode = string.IsNullOrWhiteSpace(query.IndustryCode) ? null : query.IndustryCode.Trim(),
                     Search = string.IsNullOrWhiteSpace(query.Search) ? null : query.Search.Trim(),
                     query.CategoryId,
@@ -50,12 +51,17 @@ namespace ProductService.Repositories
             };
         }
 
-        public async Task<object?> GetDetailByIdAsync(Guid productId)
+        public async Task<object?> GetDetailByIdAsync(Guid productId, Guid? organizationId = null, string? branchCode = null)
         {
             using var conn = _db.CreateConnection();
             using var multi = await conn.QueryMultipleAsync(
                 "cat.usp_Product_GetById",
-                new { ProductId = productId },
+                new
+                {
+                    ProductId = productId,
+                    OrganizationId = organizationId,
+                    BranchCode = string.IsNullOrWhiteSpace(branchCode) ? null : branchCode.Trim().ToUpperInvariant()
+                },
                 commandType: CommandType.StoredProcedure);
 
             var product = await multi.ReadFirstOrDefaultAsync<dynamic>();
@@ -65,6 +71,8 @@ namespace ProductService.Repositories
             var conversions = (await multi.ReadAsync<dynamic>()).ToList();
             var images = (await multi.ReadAsync<dynamic>()).ToList();
             var attributes = (await multi.ReadAsync<dynamic>()).ToList();
+            var codeAssignments = multi.IsConsumed ? new List<dynamic>() : (await multi.ReadAsync<dynamic>()).ToList();
+            var branchCatalogs = multi.IsConsumed ? new List<dynamic>() : (await multi.ReadAsync<dynamic>()).ToList();
 
             return new
             {
@@ -72,17 +80,32 @@ namespace ProductService.Repositories
                 variants,
                 unitConversions = conversions,
                 images,
-                attributes
+                attributes,
+                codeAssignments,
+                branchCatalogs
             };
         }
 
-        public async Task<dynamic?> LookupByCodeAsync(string code)
+        public async Task<(List<CatalogLookupCandidate> Candidates, List<CatalogLookupVariantOption> Variants, List<UnitConversionEdge> UnitConversions)>
+            LookupByCodeAsync(string code, Guid organizationId, string? branchCode = null, DateTime? atUtc = null)
         {
             using var conn = _db.CreateConnection();
-            return await conn.QueryFirstOrDefaultAsync<dynamic>(
+            using var multi = await conn.QueryMultipleAsync(
                 "cat.usp_Product_LookupByCode",
-                new { Code = code.Trim() },
+                new
+                {
+                    Code = code.Trim(),
+                    OrganizationId = organizationId,
+                    BranchCode = string.IsNullOrWhiteSpace(branchCode) ? null : branchCode.Trim().ToUpperInvariant(),
+                    AtUtc = atUtc
+                },
                 commandType: CommandType.StoredProcedure);
+
+            var candidates = (await multi.ReadAsync<CatalogLookupCandidate>()).ToList();
+            var variants = multi.IsConsumed ? new List<CatalogLookupVariantOption>() : (await multi.ReadAsync<CatalogLookupVariantOption>()).ToList();
+            var conversions = multi.IsConsumed ? new List<UnitConversionEdge>() : (await multi.ReadAsync<UnitConversionEdge>()).ToList();
+
+            return (candidates, variants, conversions);
         }
 
         public async Task<dynamic> CreateAsync(Guid productId, CreateProductRequest request)
@@ -119,7 +142,7 @@ namespace ProductService.Repositories
                 commandType: CommandType.StoredProcedure);
         }
 
-        public async Task UpdateAsync(Guid productId, UpdateProductRequest request)
+        public async Task UpdateAsync(Guid productId, UpdateProductRequest request, Guid? organizationId = null)
         {
             using var conn = _db.CreateConnection();
             await conn.ExecuteAsync(
@@ -127,6 +150,7 @@ namespace ProductService.Repositories
                 new
                 {
                     ProductId = productId,
+                    OrganizationId = organizationId,
                     request.ProductName,
                     request.ShortName,
                     request.CategoryId,
@@ -148,16 +172,21 @@ namespace ProductService.Repositories
                 commandType: CommandType.StoredProcedure);
         }
 
-        public async Task DeactivateAsync(Guid productId)
+        public async Task DeactivateAsync(Guid productId, Guid? organizationId = null, string? actor = null)
         {
             using var conn = _db.CreateConnection();
             await conn.ExecuteAsync(
                 "cat.usp_Product_Deactivate",
-                new { ProductId = productId },
+                new
+                {
+                    ProductId = productId,
+                    OrganizationId = organizationId,
+                    Actor = string.IsNullOrWhiteSpace(actor) ? "system" : actor.Trim()
+                },
                 commandType: CommandType.StoredProcedure);
         }
 
-        public async Task<Guid> CreateVariantAsync(Guid variantId, Guid productId, CreateVariantRequest request)
+        public async Task<Guid> CreateVariantAsync(Guid variantId, Guid productId, CreateVariantRequest request, Guid? organizationId = null)
         {
             using var conn = _db.CreateConnection();
             return await conn.QueryFirstAsync<Guid>(
@@ -166,44 +195,70 @@ namespace ProductService.Repositories
                 {
                     ProductVariantId = variantId,
                     ProductId = productId,
+                    OrganizationId = organizationId,
                     request.VariantCode,
                     request.VariantName,
                     request.Barcode,
                     SKU = request.Sku,
                     request.Description,
-                    request.Price
+                    request.Price,
+                    request.BuyPrice
                 },
                 commandType: CommandType.StoredProcedure);
         }
 
-        public async Task<dynamic> SetVariantPriceAsync(Guid variantId, decimal price)
+        public async Task<dynamic> SetVariantPriceAsync(
+            Guid variantId,
+            decimal price,
+            Guid? organizationId = null,
+            string? branchCode = null,
+            decimal? buyPrice = null,
+            decimal? originalPrice = null,
+            string? actor = null)
         {
             using var conn = _db.CreateConnection();
             return await conn.QueryFirstAsync<dynamic>(
                 "cat.usp_Variant_SetPrice",
-                new { ProductVariantId = variantId, Price = price },
+                new
+                {
+                    ProductVariantId = variantId,
+                    Price = price,
+                    OrganizationId = organizationId,
+                    BranchCode = string.IsNullOrWhiteSpace(branchCode) ? null : branchCode.Trim().ToUpperInvariant(),
+                    BuyPrice = buyPrice,
+                    OriginalPrice = originalPrice,
+                    Actor = string.IsNullOrWhiteSpace(actor) ? "system" : actor.Trim()
+                },
                 commandType: CommandType.StoredProcedure);
         }
 
-        public async Task<IEnumerable<dynamic>> GetVariantPriceHistoryAsync(Guid variantId)
+        public async Task<IEnumerable<dynamic>> GetVariantPriceHistoryAsync(
+            Guid variantId,
+            Guid? organizationId = null,
+            string? branchCode = null)
         {
             using var conn = _db.CreateConnection();
             return await conn.QueryAsync<dynamic>(
                 "cat.usp_Variant_GetPriceHistory",
-                new { ProductVariantId = variantId },
+                new
+                {
+                    ProductVariantId = variantId,
+                    OrganizationId = organizationId,
+                    BranchCode = string.IsNullOrWhiteSpace(branchCode) ? null : branchCode.Trim().ToUpperInvariant()
+                },
                 commandType: CommandType.StoredProcedure);
         }
 
-        public async Task<List<UnitConversionEdge>> GetUnitConversionsAsync(Guid productId)
+        public async Task<List<UnitConversionEdge>> GetUnitConversionsAsync(Guid productId, Guid? organizationId = null)
         {
             using var conn = _db.CreateConnection();
             return (await conn.QueryAsync<UnitConversionEdge>(
                 "cat.usp_UnitConversion_GetByProduct",
-                new { ProductId = productId },
+                new { ProductId = productId, OrganizationId = organizationId },
                 commandType: CommandType.StoredProcedure)).ToList();
         }
 
-        public async Task<Guid> UpsertUnitConversionAsync(Guid productId, UpsertUnitConversionRequest request)
+        public async Task<Guid> UpsertUnitConversionAsync(Guid productId, UpsertUnitConversionRequest request, Guid? organizationId = null)
         {
             using var conn = _db.CreateConnection();
             return await conn.QueryFirstAsync<Guid>(
@@ -214,24 +269,155 @@ namespace ProductService.Repositories
                     request.FromUnitId,
                     request.ToUnitId,
                     request.MultiplyValue,
-                    request.Notes
+                    request.Notes,
+                    OrganizationId = organizationId
                 },
                 commandType: CommandType.StoredProcedure);
         }
 
         // =====================================================================
+        // DANH MỤC CHI NHÁNH (cat.BranchVariantCatalogs — giá/trạng thái bán riêng)
+        // =====================================================================
+        public async Task<dynamic> UpsertBranchVariantCatalogAsync(
+            Guid organizationId,
+            Guid variantId,
+            UpsertBranchVariantCatalogRequest request,
+            string? actor)
+        {
+            using var conn = _db.CreateConnection();
+            return await conn.QueryFirstAsync<dynamic>(
+                "cat.usp_BranchCatalog_Upsert",
+                new
+                {
+                    OrganizationId = organizationId,
+                    BranchCode = request.BranchCode.Trim().ToUpperInvariant(),
+                    ProductVariantId = variantId,
+                    request.WarehouseRef,
+                    request.IsSellable,
+                    request.IsActive,
+                    request.SellingPrice,
+                    request.OriginalPrice,
+                    request.BuyPrice,
+                    request.PricingMode,
+                    request.PricingFormulaId,
+                    request.PriceScheduleItemCode,
+                    request.PricingParamsJson,
+                    Actor = string.IsNullOrWhiteSpace(actor) ? "system" : actor.Trim()
+                },
+                commandType: CommandType.StoredProcedure);
+        }
+
+        public async Task<List<dynamic>> GetBranchCatalogByProductAsync(
+            Guid organizationId,
+            Guid productId,
+            string? branchCode = null)
+        {
+            using var conn = _db.CreateConnection();
+            return (await conn.QueryAsync<dynamic>(
+                "cat.usp_BranchCatalog_GetByProduct",
+                new
+                {
+                    OrganizationId = organizationId,
+                    ProductId = productId,
+                    BranchCode = string.IsNullOrWhiteSpace(branchCode) ? null : branchCode.Trim().ToUpperInvariant()
+                },
+                commandType: CommandType.StoredProcedure)).ToList();
+        }
+
+        // =====================================================================
+        // SỔ MÃ BÁN HÀNG THEO PHẠM VI & THỜI HẠN (cat.CatalogCodeAssignments)
+        // =====================================================================
+        public async Task<dynamic> AssignCatalogCodeAsync(
+            Guid codeAssignmentId,
+            Guid organizationId,
+            AssignCatalogCodeRequest request,
+            string? actor)
+        {
+            using var conn = _db.CreateConnection();
+            return await conn.QueryFirstAsync<dynamic>(
+                "cat.usp_CatalogCode_Assign",
+                new
+                {
+                    CodeAssignmentId = codeAssignmentId,
+                    OrganizationId = organizationId,
+                    request.ScopeType,
+                    BranchCode = string.IsNullOrWhiteSpace(request.BranchCode) ? null : request.BranchCode.Trim().ToUpperInvariant(),
+                    request.CodeType,
+                    CodeValue = request.CodeValue.Trim().ToUpperInvariant(),
+                    request.TargetType,
+                    request.ProductId,
+                    request.ProductVariantId,
+                    request.EffectiveFromUtc,
+                    request.EffectiveToUtc,
+                    request.ConfirmOverride,
+                    request.ReassignPrevious,
+                    request.Reason,
+                    Actor = string.IsNullOrWhiteSpace(actor) ? "system" : actor.Trim()
+                },
+                commandType: CommandType.StoredProcedure);
+        }
+
+        public async Task<dynamic> RetireCatalogCodeAsync(
+            Guid codeAssignmentId,
+            Guid organizationId,
+            string? branchCode,
+            RetireCatalogCodeRequest request,
+            string? actor)
+        {
+            using var conn = _db.CreateConnection();
+            return await conn.QueryFirstAsync<dynamic>(
+                "cat.usp_CatalogCode_Retire",
+                new
+                {
+                    CodeAssignmentId = codeAssignmentId,
+                    OrganizationId = organizationId,
+                    BranchCode = string.IsNullOrWhiteSpace(branchCode) ? null : branchCode.Trim().ToUpperInvariant(),
+                    request.EffectiveToUtc,
+                    request.Reason,
+                    Actor = string.IsNullOrWhiteSpace(actor) ? "system" : actor.Trim()
+                },
+                commandType: CommandType.StoredProcedure);
+        }
+
+        public async Task<List<dynamic>> ListCatalogCodesAsync(
+            Guid organizationId,
+            string? branchCode = null,
+            Guid? productId = null,
+            string? codeValue = null,
+            bool includeRetired = true)
+        {
+            using var conn = _db.CreateConnection();
+            return (await conn.QueryAsync<dynamic>(
+                "cat.usp_CatalogCode_List",
+                new
+                {
+                    OrganizationId = organizationId,
+                    BranchCode = string.IsNullOrWhiteSpace(branchCode) ? null : branchCode.Trim().ToUpperInvariant(),
+                    ProductId = productId,
+                    CodeValue = string.IsNullOrWhiteSpace(codeValue) ? null : codeValue.Trim().ToUpperInvariant(),
+                    IncludeRetired = includeRetired
+                },
+                commandType: CommandType.StoredProcedure)).ToList();
+        }
+
+        // =====================================================================
         // QUẢN LÝ NHIỀU HÌNH ẢNH SẢN PHẨM (100% Stored Procedure — cat.ProductImages)
         // =====================================================================
-        public async Task<List<ProductImageDto>> GetProductImagesAsync(Guid productId)
+        public async Task<List<ProductImageDto>> GetProductImagesAsync(Guid productId, Guid? organizationId = null)
         {
             using var conn = _db.CreateConnection();
             return (await conn.QueryAsync<ProductImageDto>(
                 "cat.usp_ProductImage_GetByProduct",
-                new { ProductId = productId },
+                new { ProductId = productId, OrganizationId = organizationId },
                 commandType: CommandType.StoredProcedure)).ToList();
         }
 
-        public async Task<ProductImageDto> AddProductImageAsync(Guid productId, string imageUrl, int? displayOrder, bool setAsPrimary)
+        public async Task<ProductImageDto> AddProductImageAsync(
+            Guid productId,
+            string imageUrl,
+            int? displayOrder,
+            bool setAsPrimary,
+            Guid? organizationId = null)
         {
             using var conn = _db.CreateConnection();
             return await conn.QueryFirstAsync<ProductImageDto>(
@@ -242,27 +428,31 @@ namespace ProductService.Repositories
                     ProductId = productId,
                     ImageUrl = imageUrl,
                     DisplayOrder = displayOrder,
-                    SetAsPrimary = setAsPrimary
+                    SetAsPrimary = setAsPrimary,
+                    OrganizationId = organizationId
                 },
                 commandType: CommandType.StoredProcedure);
         }
 
-        public async Task<List<ProductImageDto>> ReorderProductImagesAsync(Guid productId, IReadOnlyList<Guid> orderedImageIds)
+        public async Task<List<ProductImageDto>> ReorderProductImagesAsync(
+            Guid productId,
+            IReadOnlyList<Guid> orderedImageIds,
+            Guid? organizationId = null)
         {
             var orderedIdsJson = System.Text.Json.JsonSerializer.Serialize(orderedImageIds);
             using var conn = _db.CreateConnection();
             return (await conn.QueryAsync<ProductImageDto>(
                 "cat.usp_ProductImage_Reorder",
-                new { ProductId = productId, OrderedIdsJson = orderedIdsJson },
+                new { ProductId = productId, OrderedIdsJson = orderedIdsJson, OrganizationId = organizationId },
                 commandType: CommandType.StoredProcedure)).ToList();
         }
 
-        public async Task<bool> DeleteProductImageAsync(Guid productId, Guid imageId)
+        public async Task<bool> DeleteProductImageAsync(Guid productId, Guid imageId, Guid? organizationId = null)
         {
             using var conn = _db.CreateConnection();
             var affected = await conn.ExecuteScalarAsync<int>(
                 "cat.usp_ProductImage_Deactivate",
-                new { ProductId = productId, ProductImageId = imageId },
+                new { ProductId = productId, ProductImageId = imageId, OrganizationId = organizationId },
                 commandType: CommandType.StoredProcedure);
             return affected > 0;
         }

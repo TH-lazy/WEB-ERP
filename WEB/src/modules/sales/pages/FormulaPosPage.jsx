@@ -119,6 +119,35 @@ function getIndustryFormulaProfile(industryCode, orgName) {
 function computeFormulaLocal(f) {
   const weight = Math.max(0, Number(f.weight) || 0);
   const unitPrice = Math.max(0, Number(f.unitPrice) || 0);
+  const buyPrice = Math.max(0, Number(f.buyPrice) || 0);
+  const purityPct = f.goldPurityPercent !== '' && f.goldPurityPercent !== null && f.goldPurityPercent !== undefined
+    ? Math.max(0, Math.min(100, Number(f.goldPurityPercent) || 0))
+    : null;
+  const purityFactor = f.applyPurityFactor && purityPct ? purityPct / 100 : 1;
+
+  if (f.lineType === 'BUYBACK') {
+    const effBuy = Math.round(buyPrice * purityFactor);
+    const gross = Math.round(weight * effBuy);
+    const deduction = Math.min(Math.max(0, Number(f.discountAmount) || 0), gross);
+    const net = Math.max(0, gross - deduction);
+    const purityLabel = purityPct ? ` [Tuổi ${f.goldAgeLabel || `${purityPct}%`}]` : '';
+    const parts = [`Thu mua ${weight} ${f.unitCode}${purityLabel} × BuyPrice ${formatVnd(effBuy)} = ${formatVnd(gross)}`];
+    if (deduction > 0) parts.push(`Khấu trừ (-${formatVnd(deduction)})`);
+    return {
+      baseMaterial: gross,
+      wastage: 0,
+      totalFees: 0,
+      subTotal: gross,
+      effDiscount: deduction,
+      taxable: net,
+      taxAmount: 0,
+      grandTotal: net,
+      effectiveUnitPrice: effBuy,
+      breakdownText: `${parts.join(' | ')} => ${formatVnd(net)}`,
+    };
+  }
+
+  const effSell = Math.round(unitPrice * purityFactor);
   const wastagePct = Math.max(0, Math.min(30, Number(f.wastagePercent) || 0));
   const laborFee = Math.max(0, Number(f.laborFee) || 0);
   const stoneFee = Math.max(0, Number(f.stoneFee) || 0);
@@ -127,7 +156,7 @@ function computeFormulaLocal(f) {
   const discountAmount = Math.max(0, Number(f.discountAmount) || 0);
   const taxRate = Math.max(0, Math.min(0.3, Number(f.taxRate) || 0));
 
-  const baseMaterial = Math.round(weight * unitPrice);
+  const baseMaterial = Math.round(weight * effSell);
   const wastage = Math.round(baseMaterial * (wastagePct / 100));
   const totalFees = Math.round(laborFee + stoneFee + craftFee + prepFee);
   const subTotal = baseMaterial + wastage + totalFees;
@@ -136,7 +165,8 @@ function computeFormulaLocal(f) {
   const taxAmount = Math.round(taxable * taxRate);
   const grandTotal = taxable + taxAmount;
 
-  const parts = [`${weight} ${f.unitCode} × ${formatVnd(unitPrice)} = ${formatVnd(baseMaterial)}`];
+  const purityLabel = purityPct ? ` [Tuổi ${f.goldAgeLabel || `${purityPct}%`}]` : '';
+  const parts = [`${weight} ${f.unitCode}${purityLabel} × ${formatVnd(effSell)} = ${formatVnd(baseMaterial)}`];
   if (wastage > 0) parts.push(`Hao hụt ${wastagePct}% (+${formatVnd(wastage)})`);
   if (laborFee > 0) parts.push(`${f.formulaType === 'JEWELRY_GOLD_CRAFT' ? 'Công' : 'Phụ phí dịch vụ'} (+${formatVnd(laborFee)})`);
   if (stoneFee > 0) parts.push(`Hột/Đá (+${formatVnd(stoneFee)})`);
@@ -154,6 +184,7 @@ function computeFormulaLocal(f) {
     taxable,
     taxAmount,
     grandTotal,
+    effectiveUnitPrice: effSell,
     breakdownText: `${parts.join(' | ')} => ${formatVnd(grandTotal)}`,
   };
 }
@@ -171,15 +202,27 @@ function FormulaPosPage() {
   const [schedules, setSchedules] = useState([]);
   const [formulas, setFormulas] = useState([]);
   const [warehouses, setWarehouses] = useState([]);
+  const [catalogProducts, setCatalogProducts] = useState([]);
+  const [scanCode, setScanCode] = useState('');
   const [includeHistory, setIncludeHistory] = useState(false);
   const [loading, setLoading] = useState(false);
   const [toast, setToast] = useState(null);
 
   const [calcForm, setCalcForm] = useState(() => ({
     formulaType: profile.formulaType,
+    lineType: 'SALE', // SALE | BUYBACK
+    productRef: '',
+    variantRef: '',
+    matchedCode: '',
     itemCode: '',
     itemName: '',
     unitCode: profile.defaultUnit,
+    baseUnitCode: profile.defaultUnit,
+    conversionFactor: 1,
+    buyPrice: 0,
+    goldPurityPercent: primaryInd === 'IND-JEWELRY' ? 99.99 : '',
+    goldAgeLabel: primaryInd === 'IND-JEWELRY' ? '24K (9999)' : '',
+    applyPurityFactor: false,
     wastagePercent: 0,
     discountAmount: 0,
     certOrBatch: '',
@@ -229,18 +272,47 @@ function FormulaPosPage() {
   const loadData = useCallback(async () => {
     setLoading(true);
     try {
-      const [schedData, formData, whData] = await Promise.all([
+      const [schedData, formData, whData, prodPaged] = await Promise.all([
         catalogService.getPriceSchedules({ industryCode: primaryInd, includeHistory }).catch(() => []),
         catalogService.getPricingFormulas({ industryCode: primaryInd, includeInactive: false }).catch(() => []),
         inventoryService.getWarehouses().catch(() => []),
+        catalogService.getProductsPaged({ page: 1, pageSize: 100, industryCode: primaryInd }).catch(() => ({ items: [] })),
       ]);
       setSchedules(Array.isArray(schedData) ? schedData : []);
       setFormulas(Array.isArray(formData) ? formData : []);
       setWarehouses(Array.isArray(whData) ? whData : []);
+      setCatalogProducts(Array.isArray(prodPaged?.items) ? prodPaged.items : []);
     } finally {
       setLoading(false);
     }
   }, [primaryInd, includeHistory]);
+
+  const handleLookupCatalogItem = async () => {
+    if (!scanCode.trim()) return;
+    try {
+      const hit = await catalogService.lookupByCode(scanCode.trim());
+      if (!hit) return;
+      const chosenVar = hit.variantId
+        ? hit
+        : (hit.variants && hit.variants.length > 0 ? { ...hit, ...hit.variants[0] } : hit);
+      setCalcForm((prev) => ({
+        ...prev,
+        productRef: hit.productId,
+        variantRef: chosenVar.variantId || '',
+        matchedCode: hit.matchedCode || scanCode.trim().toUpperCase(),
+        itemCode: chosenVar.skuCode || hit.productCode,
+        itemName: chosenVar.variantName || hit.productName,
+        unitCode: hit.baseUnitCode || prev.unitCode,
+        baseUnitCode: hit.baseUnitCode || prev.unitCode,
+        unitPrice: Number(chosenVar.scheduleSellPrice ?? chosenVar.currentPrice ?? prev.unitPrice),
+        buyPrice: Number(chosenVar.scheduleBuyPrice ?? chosenVar.buyPrice ?? prev.buyPrice),
+        goldPurityPercent: chosenVar.scheduleGoldPurityPercent ?? prev.goldPurityPercent,
+      }));
+      showToast('success', `Đã gắn định danh SP thật (${hit.productCode}) từ ${hit.matchedScope === 'BRANCH' ? 'mã chi nhánh' : 'mã chung'}.`);
+    } catch (err) {
+      showToast('error', err?.message || 'Không tra cứu được mã sản phẩm.');
+    }
+  };
 
   useEffect(() => {
     loadData();
@@ -253,10 +325,12 @@ function FormulaPosPage() {
     setCalcForm((prev) => ({
       ...prev,
       formulaType: profile.formulaType,
-      itemCode: sched.itemCode,
-      itemName: sched.itemName,
+      itemCode: prev.itemCode || sched.itemCode,
+      itemName: prev.productRef ? prev.itemName : sched.itemName,
       unitCode: sched.unitCode || profile.defaultUnit,
       unitPrice: Number(sched.sellPrice || 0),
+      buyPrice: Number(sched.buyPrice || 0),
+      goldPurityPercent: sched.goldPurityPercent ?? prev.goldPurityPercent,
       weight: profile.defaultForm.weight,
       laborFee: matchedFormula ? Number(matchedFormula.defaultLaborFee || 0) : profile.defaultForm.laborFee,
       stoneFee: matchedFormula ? Number(matchedFormula.defaultStoneFee || 0) : profile.defaultForm.stoneFee,
@@ -281,6 +355,10 @@ function FormulaPosPage() {
   };
 
   const handleAddCalculatedLine = async () => {
+    if (!calcForm.productRef || !calcForm.variantRef) {
+      showToast('error', 'Vui lòng quét mã hoặc chọn đúng Sản phẩm/Biến thể danh mục (ProductRef & VariantRef) trước khi thêm vào phiếu.');
+      return;
+    }
     if (!calcForm.itemName.trim()) {
       showToast('error', 'Vui lòng chọn mặt hàng từ bảng giá hoặc nhập tên sản phẩm.');
       return;
@@ -292,28 +370,57 @@ function FormulaPosPage() {
 
     let verified = liveCalc;
     try {
-      const serverCalc = await catalogService.calculateFormulaPrice({
-        formulaType: profile.formulaType,
-        itemName: calcForm.itemName.trim(),
-        unitCode: calcForm.unitCode,
-        weight: Number(calcForm.weight),
-        unitPrice: Number(calcForm.unitPrice),
-        wastagePercent: Number(calcForm.wastagePercent) || 0,
-        laborFee: Number(calcForm.laborFee) || 0,
-        stoneFee: Number(calcForm.stoneFee) || 0,
-        craftFee: Number(calcForm.craftFee) || 0,
-        prepFee: Number(calcForm.prepFee) || 0,
-        discountAmount: Number(calcForm.discountAmount) || 0,
-        taxRate: Number(calcForm.taxRate) || 0,
-      });
-      if (serverCalc) {
-        verified = {
-          ...liveCalc,
-          taxable: Number(serverCalc.taxableAmount),
-          taxAmount: Number(serverCalc.taxAmount),
-          grandTotal: Number(serverCalc.grandTotal),
-          breakdownText: serverCalc.breakdownText,
-        };
+      if (calcForm.lineType === 'BUYBACK') {
+        const serverBuyback = await catalogService.calculateBuybackPrice({
+          itemName: calcForm.itemName.trim(),
+          unitCode: calcForm.unitCode,
+          weight: Number(calcForm.weight),
+          buyPrice: Number(calcForm.buyPrice),
+          goldPurityPercent: calcForm.goldPurityPercent !== '' ? Number(calcForm.goldPurityPercent) : null,
+          goldAgeLabel: calcForm.goldAgeLabel || null,
+          applyPurityFactor: Boolean(calcForm.applyPurityFactor),
+          deductionAmount: Number(calcForm.discountAmount) || 0,
+        });
+        if (serverBuyback) {
+          verified = {
+            ...liveCalc,
+            taxable: Number(serverBuyback.netBuybackAmount),
+            taxAmount: 0,
+            grandTotal: Number(serverBuyback.netBuybackAmount),
+            effectiveUnitPrice: Number(serverBuyback.effectiveBuyPrice),
+            breakdownText: serverBuyback.breakdownText,
+          };
+        }
+      } else {
+        const serverCalc = await catalogService.calculateFormulaPrice({
+          formulaType: profile.formulaType,
+          itemName: calcForm.itemName.trim(),
+          unitCode: calcForm.unitCode,
+          baseUnitCode: calcForm.baseUnitCode || calcForm.unitCode,
+          conversionFactor: Number(calcForm.conversionFactor) || 1,
+          weight: Number(calcForm.weight),
+          unitPrice: Number(calcForm.unitPrice),
+          goldPurityPercent: calcForm.goldPurityPercent !== '' ? Number(calcForm.goldPurityPercent) : null,
+          goldAgeLabel: calcForm.goldAgeLabel || null,
+          applyPurityFactor: Boolean(calcForm.applyPurityFactor),
+          wastagePercent: Number(calcForm.wastagePercent) || 0,
+          laborFee: Number(calcForm.laborFee) || 0,
+          stoneFee: Number(calcForm.stoneFee) || 0,
+          craftFee: Number(calcForm.craftFee) || 0,
+          prepFee: Number(calcForm.prepFee) || 0,
+          discountAmount: Number(calcForm.discountAmount) || 0,
+          taxRate: Number(calcForm.taxRate) || 0,
+        });
+        if (serverCalc) {
+          verified = {
+            ...liveCalc,
+            taxable: Number(serverCalc.taxableAmount),
+            taxAmount: Number(serverCalc.taxAmount),
+            grandTotal: Number(serverCalc.grandTotal),
+            effectiveUnitPrice: Number(serverCalc.effectiveUnitPrice),
+            breakdownText: serverCalc.breakdownText,
+          };
+        }
       }
     } catch {
       // Fallback sang liveCalc đồng nhất công thức
@@ -324,21 +431,32 @@ function FormulaPosPage() {
       {
         lineKey: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
         ...calcForm,
-        itemCode: calcForm.itemCode || `FRM-${Date.now().toString().slice(-5)}`,
+        itemCode: calcForm.itemCode || calcForm.matchedCode,
         taxableAmount: verified.taxable,
         taxAmount: verified.taxAmount,
         grandTotal: verified.grandTotal,
+        effectiveUnitPrice: verified.effectiveUnitPrice,
         breakdownText: verified.breakdownText,
       },
     ]);
-    showToast('success', `Đã thêm "${calcForm.itemName}" (${formatVnd(verified.grandTotal)}) vào phiếu bán.`);
+    showToast(
+      'success',
+      `Đã thêm [${calcForm.lineType === 'BUYBACK' ? 'THU MUA' : 'BÁN'}] "${calcForm.itemName}" (${formatVnd(verified.grandTotal)}) vào phiếu.`
+    );
   };
 
   const cartSummary = useMemo(() => {
-    const subTotal = cart.reduce((s, i) => s + i.taxableAmount, 0);
-    const totalTax = cart.reduce((s, i) => s + i.taxAmount, 0);
-    const grandTotal = cart.reduce((s, i) => s + i.grandTotal, 0);
-    return { subTotal, totalTax, grandTotal };
+    const saleLines = cart.filter((i) => i.lineType !== 'BUYBACK');
+    const buybackLines = cart.filter((i) => i.lineType === 'BUYBACK');
+    const subTotal = saleLines.reduce((s, i) => s + i.taxableAmount, 0);
+    const totalTax = saleLines.reduce((s, i) => s + i.taxAmount, 0);
+    const grandTotal = saleLines.reduce((s, i) => s + i.grandTotal, 0);
+    const buybackTotal = buybackLines.reduce((s, i) => s + i.grandTotal, 0);
+    const netSettlement = grandTotal - buybackTotal;
+    const transactionType = saleLines.length > 0 && buybackLines.length > 0
+      ? 'TRADE_IN'
+      : (buybackLines.length > 0 ? 'BUYBACK' : 'SALE');
+    return { subTotal, totalTax, grandTotal, buybackTotal, netSettlement, transactionType };
   }, [cart]);
 
   const handleCheckoutFormulaOrder = async () => {
@@ -351,61 +469,100 @@ function FormulaPosPage() {
     setSubmitting(true);
     try {
       const whCode = warehouses[0]?.warehouseCode || warehouses[0]?.WarehouseCode || activeOrg?.organizationCode || 'WH-MAIN';
-      const formulaNotes = cart.map((i, idx) => `#${idx + 1} ${i.itemName}: ${i.breakdownText}${i.certOrBatch ? ` [Mã: ${i.certOrBatch}]` : ''}`);
+      const formulaNotes = cart.map((i, idx) => `#${idx + 1} [${i.lineType || 'SALE'}] ${i.itemName}: ${i.breakdownText}${i.certOrBatch ? ` [Mã: ${i.certOrBatch}]` : ''}`);
 
       const orderRes = await orderService.createOrder({
         organizationId: activeOrgId,
         channel: 'POS_FORMULA',
+        transactionType: cartSummary.transactionType,
         warehouseRef: whCode,
         customerName: customerName.trim() || 'Khách lẻ tại quầy',
         customerPhone: customerPhone.trim() || null,
         orderDiscountAmount: 0,
         shippingFee: 0,
         notes: [
-          `Bán theo công thức (${paymentMethod})`,
+          `POS Công thức / ${cartSummary.transactionType} (${paymentMethod})`,
           customerIdCard.trim() ? `CCCD=${customerIdCard.trim()}` : null,
           ...formulaNotes,
         ].filter(Boolean).join(' | '),
         createdBy: adminUser?.username || 'formula-pos',
-        lines: cart.map((item) => ({
-          warehouseRef: whCode,
-          productRef: item.itemCode,
-          variantRef: `${item.itemCode}-${item.unitCode}`,
-          skuCode: item.itemCode,
-          productNameSnapshot: `${item.itemName} (${item.weight} ${item.unitCode})`,
-          unitCodeSnapshot: item.unitCode,
-          qty: 1,
-          originalUnitPrice: item.taxableAmount,
-          unitPrice: item.taxableAmount,
-          lineDiscount: 0,
-          taxRate: Number(item.taxRate) || 0,
-        })),
+        lines: cart.map((item) => {
+          const qtyVal = Number(item.weight);
+          const convFactor = Number(item.conversionFactor) || 1;
+          const isBuyback = item.lineType === 'BUYBACK';
+          const perUnitAmount = qtyVal > 0 ? Math.round((item.taxableAmount / qtyVal) * 100) / 100 : item.taxableAmount;
+          return {
+            warehouseRef: whCode,
+            lineType: isBuyback ? 'BUYBACK' : 'SALE',
+            productRef: item.productRef,
+            variantRef: item.variantRef,
+            skuCode: item.itemCode,
+            matchedCodeSnapshot: item.matchedCode || item.itemCode,
+            productNameSnapshot: `${item.itemName} (${qtyVal} ${item.unitCode})`,
+            unitCodeSnapshot: item.unitCode,
+            baseUnitCodeSnapshot: item.baseUnitCode || item.unitCode,
+            conversionFactorSnapshot: convFactor,
+            baseQtySnapshot: qtyVal * convFactor,
+            pricingModeSnapshot: isBuyback ? 'JEWELRY_BUYBACK' : (item.formulaType || profile.formulaType),
+            pricingParametersJson: JSON.stringify({
+              lineType: isBuyback ? 'BUYBACK' : 'SALE',
+              formulaType: item.formulaType,
+              weight: qtyVal,
+              unitCode: item.unitCode,
+              sellUnitPrice: Number(item.unitPrice) || 0,
+              buyPrice: Number(item.buyPrice) || 0,
+              effectiveUnitPrice: Number(item.effectiveUnitPrice) || 0,
+              goldPurityPercent: item.goldPurityPercent !== '' ? Number(item.goldPurityPercent) : null,
+              goldAgeLabel: item.goldAgeLabel || null,
+              applyPurityFactor: Boolean(item.applyPurityFactor),
+              laborFee: Number(item.laborFee) || 0,
+              stoneFee: Number(item.stoneFee) || 0,
+              craftFee: Number(item.craftFee) || 0,
+              prepFee: Number(item.prepFee) || 0,
+              wastagePercent: Number(item.wastagePercent) || 0,
+              discountAmount: Number(item.discountAmount) || 0,
+              certOrBatch: item.certOrBatch || null,
+              breakdownText: item.breakdownText,
+            }),
+            qty: qtyVal,
+            originalUnitPrice: perUnitAmount,
+            unitPrice: perUnitAmount,
+            unitCostSnapshot: isBuyback ? perUnitAmount : undefined,
+            lineDiscount: 0,
+            taxRate: isBuyback ? 0 : (Number(item.taxRate) || 0) * 100,
+          };
+        }),
       });
 
       const created = orderRes?.data;
-      const finalTotal = Number(created?.grandTotal ?? cartSummary.grandTotal);
+      const netSettle = Number(created?.netSettlementAmount ?? cartSummary.netSettlement);
 
-      await orderService.recordPayment({
-        orderId: created.orderId,
-        paymentMethod,
-        providerName: paymentMethod === 'CASH' ? 'POS_CASH' : paymentMethod,
-        expectedAmount: finalTotal,
-        actualReceivedAmount: finalTotal,
-        tenderedAmount: paymentMethod === 'CASH' ? Math.max(finalTotal, Number(tenderedAmount) || finalTotal) : null,
-        gatewayFee: 0,
-        createdBy: adminUser?.username || 'formula-pos',
-      });
+      if (netSettle > 0) {
+        await orderService.recordPayment({
+          orderId: created.orderId,
+          paymentMethod,
+          providerName: paymentMethod === 'CASH' ? 'POS_CASH' : paymentMethod,
+          expectedAmount: netSettle,
+          actualReceivedAmount: netSettle,
+          tenderedAmount: paymentMethod === 'CASH' ? Math.max(netSettle, Number(tenderedAmount) || netSettle) : null,
+          gatewayFee: 0,
+          createdBy: adminUser?.username || 'formula-pos',
+        });
+      }
 
       setLastOrder({
         orderNo: created?.orderNo || created?.orderId,
+        transactionType: cartSummary.transactionType,
         customerName: customerName.trim() || 'Khách lẻ tại quầy',
         lines: [...cart],
-        grandTotal: finalTotal,
+        grandTotal: Number(created?.grandTotal ?? cartSummary.grandTotal),
+        buybackTotal: Number(created?.buybackTotal ?? cartSummary.buybackTotal),
+        netSettlementAmount: netSettle,
         createdAt: new Date().toLocaleString('vi-VN'),
       });
       setCart([]);
       setTenderedAmount('');
-      showToast('success', `Đã chốt đơn ${created?.orderNo || ''} thành công (${formatVnd(finalTotal)})!`);
+      showToast('success', `Đã chốt phiếu ${created?.orderNo || ''} (${cartSummary.transactionType} · Chênh lệch: ${formatVnd(netSettle)})!`);
     } catch (err) {
       showToast('error', err?.message || 'Lỗi tạo đơn hàng công thức.');
     } finally {
@@ -577,8 +734,66 @@ function FormulaPosPage() {
             <div className="card" style={{ padding: 16 }}>
               <h3 style={{ marginTop: 0, marginBottom: 12, fontSize: 15 }}>Thông số tính giá theo công thức ({primaryInd})</h3>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(175px, 1fr))', gap: 10 }}>
+                <div style={{ gridColumn: 'span 2', display: 'flex', gap: 6, alignItems: 'flex-end' }}>
+                  <div style={{ flex: 1 }}>
+                    <label className="form-label">Quét mã bán hàng / SKU (gắn ProductRef & VariantRef thật) *</label>
+                    <input
+                      type="text"
+                      className="form-input"
+                      style={{ width: '100%' }}
+                      placeholder="VD: NT1C, SKU, Barcode..."
+                      value={scanCode}
+                      onChange={(e) => setScanCode(e.target.value)}
+                      onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); handleLookupCatalogItem(); } }}
+                    />
+                  </div>
+                  <button type="button" className="btn-secondary" onClick={handleLookupCatalogItem}>Tra mã</button>
+                </div>
+                <div>
+                  <label className="form-label">Chọn nhanh sản phẩm danh mục *</label>
+                  <select
+                    className="form-input"
+                    style={{ width: '100%' }}
+                    value={calcForm.productRef}
+                    onChange={(e) => {
+                      const p = catalogProducts.find((x) => (x.productId || x.ProductId) === e.target.value);
+                      if (!p) return;
+                      setCalcForm((prev) => ({
+                        ...prev,
+                        productRef: p.productId || p.ProductId,
+                        variantRef: p.defaultVariantId || p.DefaultVariantId || '',
+                        matchedCode: p.sku || p.SKU || p.productCode || p.ProductCode,
+                        itemCode: p.sku || p.SKU || p.productCode || p.ProductCode,
+                        itemName: p.productName || p.ProductName,
+                        unitCode: p.baseUnitCode || p.BaseUnitCode || prev.unitCode,
+                        baseUnitCode: p.baseUnitCode || p.BaseUnitCode || prev.unitCode,
+                        unitPrice: Number(p.minPrice ?? p.MinPrice ?? prev.unitPrice),
+                        buyPrice: Number(p.buyPrice ?? p.BuyPrice ?? prev.buyPrice),
+                      }));
+                    }}
+                  >
+                    <option value="">-- Chọn mặt hàng --</option>
+                    {catalogProducts.map((p) => (
+                      <option key={p.productId || p.ProductId} value={p.productId || p.ProductId}>
+                        {p.productCode || p.ProductCode} — {p.productName || p.ProductName}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="form-label">Loại dòng giao dịch</label>
+                  <select
+                    className="form-input"
+                    style={{ width: '100%' }}
+                    value={calcForm.lineType}
+                    onChange={(e) => setCalcForm({ ...calcForm, lineType: e.target.value })}
+                  >
+                    <option value="SALE">Bán ra (SellPrice)</option>
+                    <option value="BUYBACK">Thu mua / Đổi vào (BuyPrice)</option>
+                  </select>
+                </div>
                 <div style={{ gridColumn: 'span 2' }}>
-                  <label className="form-label">Tên mặt hàng bán *</label>
+                  <label className="form-label">Tên mặt hàng *</label>
                   <input
                     type="text"
                     className="form-input"
@@ -592,16 +807,30 @@ function FormulaPosPage() {
                   <label className="form-label">Đơn vị tính</label>
                   <select className="form-input" style={{ width: '100%' }} value={calcForm.unitCode} onChange={(e) => setCalcForm({ ...calcForm, unitCode: e.target.value })}>
                     {profile.unitOptions.map((u) => <option key={u.value} value={u.value}>{u.label}</option>)}
+                    <option value="M">Mét (m)</option>
                   </select>
                 </div>
                 <div>
                   <label className="form-label">Trọng lượng / SL thực tế *</label>
                   <input type="number" step="0.01" min="0.01" className="form-input" style={{ width: '100%', fontWeight: 700 }} value={calcForm.weight} onChange={(e) => setCalcForm({ ...calcForm, weight: e.target.value })} />
                 </div>
-                <div>
-                  <label className="form-label">Đơn giá thời điểm (₫/{calcForm.unitCode}) *</label>
-                  <input type="number" min="0" className="form-input" style={{ width: '100%', fontWeight: 700 }} value={calcForm.unitPrice} onChange={(e) => setCalcForm({ ...calcForm, unitPrice: e.target.value })} />
-                </div>
+                {calcForm.lineType === 'BUYBACK' ? (
+                  <div>
+                    <label className="form-label">Đơn giá thu mua BuyPrice (₫/{calcForm.unitCode}) *</label>
+                    <input type="number" min="0" className="form-input" style={{ width: '100%', fontWeight: 700 }} value={calcForm.buyPrice} onChange={(e) => setCalcForm({ ...calcForm, buyPrice: e.target.value })} />
+                  </div>
+                ) : (
+                  <div>
+                    <label className="form-label">Đơn giá bán thời điểm (₫/{calcForm.unitCode}) *</label>
+                    <input type="number" min="0" className="form-input" style={{ width: '100%', fontWeight: 700 }} value={calcForm.unitPrice} onChange={(e) => setCalcForm({ ...calcForm, unitPrice: e.target.value })} />
+                  </div>
+                )}
+                {profile.formulaType === 'JEWELRY_GOLD_CRAFT' && (
+                  <div>
+                    <label className="form-label">Tuổi vàng (%)</label>
+                    <input type="number" step="0.01" min="1" max="100" className="form-input" style={{ width: '100%' }} value={calcForm.goldPurityPercent} onChange={(e) => setCalcForm({ ...calcForm, goldPurityPercent: e.target.value })} />
+                  </div>
+                )}
                 <div>
                   <label className="form-label">Hao hụt (%)</label>
                   <input type="number" step="0.1" min="0" max="30" className="form-input" style={{ width: '100%' }} value={calcForm.wastagePercent} onChange={(e) => setCalcForm({ ...calcForm, wastagePercent: e.target.value })} />
@@ -691,13 +920,20 @@ function FormulaPosPage() {
                 {cart.map((item) => (
                   <div key={item.lineKey} style={{ padding: 10, borderRadius: 8, border: '1px solid #e2e8f0', background: '#f8fafc' }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', gap: 6 }}>
-                      <strong style={{ fontSize: 13 }}>{item.itemName}</strong>
+                      <strong style={{ fontSize: 13 }}>
+                        <span className={`badge ${item.lineType === 'BUYBACK' ? 'badge-warning' : 'badge-info'}`} style={{ marginRight: 6, fontSize: 10 }}>
+                          {item.lineType === 'BUYBACK' ? 'THU MUA' : 'BÁN'}
+                        </span>
+                        {item.itemName}
+                      </strong>
                       <button type="button" className="btn-secondary" style={{ padding: '2px 6px', color: '#dc2626' }} onClick={() => setCart((p) => p.filter((x) => x.lineKey !== item.lineKey))}>
                         <Trash2 size={13} />
                       </button>
                     </div>
                     <div style={{ fontSize: 11.5, color: '#475569', marginTop: 4 }}>{item.breakdownText}</div>
-                    <div style={{ textAlign: 'right', fontWeight: 700, color: '#1d4ed8', marginTop: 4 }}>{formatVnd(item.grandTotal)}</div>
+                    <div style={{ textAlign: 'right', fontWeight: 700, color: item.lineType === 'BUYBACK' ? '#b45309' : '#1d4ed8', marginTop: 4 }}>
+                      {item.lineType === 'BUYBACK' ? `- ${formatVnd(item.grandTotal)}` : formatVnd(item.grandTotal)}
+                    </div>
                   </div>
                 ))}
               </div>
@@ -730,20 +966,30 @@ function FormulaPosPage() {
               )}
 
               <div style={{ padding: 10, borderRadius: 8, background: '#f1f5f9', fontSize: 13 }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between' }}><span>Tạm tính trước thuế:</span><strong>{formatVnd(cartSummary.subTotal)}</strong></div>
+                <div style={{ display: 'flex', justifyContent: 'space-between' }}><span>Tạm tính bán ra trước thuế:</span><strong>{formatVnd(cartSummary.subTotal)}</strong></div>
                 <div style={{ display: 'flex', justifyContent: 'space-between' }}><span>Thuế VAT:</span><strong>{formatVnd(cartSummary.totalTax)}</strong></div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 16, marginTop: 4, color: '#059669' }}>
-                  <strong>TỔNG THANH TOÁN:</strong><strong>{formatVnd(cartSummary.grandTotal)}</strong>
+                {cartSummary.buybackTotal > 0 && (
+                  <div style={{ display: 'flex', justifyContent: 'space-between', color: '#b45309' }}>
+                    <span>Thu mua / Thu đổi (BuyPrice):</span><strong>- {formatVnd(cartSummary.buybackTotal)}</strong>
+                  </div>
+                )}
+                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 16, marginTop: 4, color: cartSummary.netSettlement < 0 ? '#b45309' : '#059669' }}>
+                  <strong>{cartSummary.netSettlement < 0 ? 'CỬA HÀNG CHI TRẢ KHÁCH:' : 'TỔNG THANH TOÁN:'}</strong>
+                  <strong>{formatVnd(Math.abs(cartSummary.netSettlement))}</strong>
                 </div>
-                {paymentMethod === 'CASH' && Number(tenderedAmount) > cartSummary.grandTotal && (
+                {paymentMethod === 'CASH' && cartSummary.netSettlement > 0 && Number(tenderedAmount) > cartSummary.netSettlement && (
                   <div style={{ display: 'flex', justifyContent: 'space-between', color: '#b45309', marginTop: 4 }}>
-                    <span>Tiền thối lại khách:</span><strong>{formatVnd(Number(tenderedAmount) - cartSummary.grandTotal)}</strong>
+                    <span>Tiền thối lại khách:</span><strong>{formatVnd(Number(tenderedAmount) - cartSummary.netSettlement)}</strong>
                   </div>
                 )}
               </div>
 
               <button type="button" className="btn-primary" style={{ width: '100%', padding: '10px 14px', fontSize: 14 }} disabled={cart.length === 0 || submitting} onClick={handleCheckoutFormulaOrder}>
-                {submitting ? 'Đang tạo đơn & thanh toán...' : `Chốt đơn & Thu ${formatVnd(cartSummary.grandTotal)}`}
+                {submitting
+                  ? 'Đang chốt chứng từ...'
+                  : cartSummary.netSettlement < 0
+                    ? `Chốt phiếu ${cartSummary.transactionType} & Chi ${formatVnd(Math.abs(cartSummary.netSettlement))}`
+                    : `Chốt phiếu ${cartSummary.transactionType} & Thu ${formatVnd(cartSummary.netSettlement)}`}
               </button>
             </div>
 

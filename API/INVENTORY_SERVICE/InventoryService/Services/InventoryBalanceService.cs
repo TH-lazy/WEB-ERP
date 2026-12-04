@@ -319,6 +319,24 @@ namespace InventoryService.Services
             }
         }
 
+        public async Task<dynamic> BuybackReceiveAsync(BuybackReceiveRequest req)
+        {
+            if (req.OrganizationId == Guid.Empty) throw new BusinessException("OrganizationId không hợp lệ.");
+            if (string.IsNullOrWhiteSpace(req.WarehouseRef)) throw new BusinessException("WarehouseRef không được để trống.");
+            if (req.ProductRef == Guid.Empty || req.VariantRef == Guid.Empty) throw new BusinessException("ProductRef và VariantRef không hợp lệ.");
+            if (req.Qty <= 0) throw new BusinessException("Số lượng thu mua nhập kho phải lớn hơn 0.", ErrorCodes.InvalidQuantity);
+            if (req.UnitCost < 0) throw new BusinessException("Đơn giá thu mua (BuyPrice) không được âm.");
+
+            try
+            {
+                return await _repository.BuybackReceiveAsync(req);
+            }
+            catch (SqlException ex)
+            {
+                throw MapV4SqlException(ex);
+            }
+        }
+
         private static Exception MapV4SqlException(SqlException ex) => ex.Number switch
         {
             50001 => new NotFoundException(ex.Message),

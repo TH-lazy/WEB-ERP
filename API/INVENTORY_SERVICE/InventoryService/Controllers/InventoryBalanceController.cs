@@ -156,6 +156,17 @@ namespace InventoryService.Controllers
             return Ok(ApiResponse<object?>.Ok(data, "Nhập hoàn tồn kho (Return/Compensating) thành công."));
         }
 
+        [HttpPost("buyback-receive")]
+        [Authorize]
+        public async Task<IActionResult> BuybackReceive([FromBody] BuybackReceiveRequest request)
+        {
+            if (_tenant.OrganizationId.HasValue && _tenant.OrganizationId.Value != Guid.Empty)
+                request.OrganizationId = _tenant.OrganizationId.Value;
+
+            var data = await _service.BuybackReceiveAsync(request);
+            return Ok(ApiResponse<object?>.Ok(data, "Nhập kho hàng thu mua / thu đổi theo BuyPrice thành công."));
+        }
+
         [HttpPost("warehouses")]
         [Authorize(Policy = "inventory.stock.adjust")]
         public async Task<IActionResult> UpsertWarehouse([FromBody] UpsertWarehouseRequest request)

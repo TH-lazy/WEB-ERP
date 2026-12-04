@@ -93,9 +93,12 @@ namespace OrderService.Controllers
                 return Forbid();
             }
 
-            // Ép buộc OrganizationId từ TenantContext chống tạo đơn chéo cửa hàng
-            if (_tenant.OrganizationId.HasValue && _tenant.OrganizationId.Value != Guid.Empty)
-                request.OrganizationId = _tenant.OrganizationId.Value;
+            // Ép buộc OrganizationId & kiểm soát phạm vi Chi nhánh từ CatalogScopeGuard
+            var scope = CatalogScopeGuard.ResolveAndAuthorize(
+                _tenant, _current, request.OrganizationId == Guid.Empty ? null : request.OrganizationId, request.BranchCode,
+                requireOrganization: true, moduleCode: "ORDER");
+            request.OrganizationId = scope.OrganizationId;
+            request.BranchCode = scope.BranchCode;
 
             // Khách hàng Storefront không được mạo danh CustomerRef người khác hoặc tự bơm chiết khấu âm
             if (_current.IsCustomer)
