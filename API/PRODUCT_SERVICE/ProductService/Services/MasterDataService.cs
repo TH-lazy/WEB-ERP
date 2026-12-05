@@ -126,8 +126,13 @@ namespace ProductService.Services
             }
         }
 
-        public Task<List<PriceScheduleDto>> GetPriceSchedulesAsync(Guid? organizationId, string? industryCode, DateTime? atUtc, bool includeHistory)
-            => _repo.GetPriceSchedulesAsync(organizationId, industryCode, atUtc, includeHistory);
+        public Task<List<PriceScheduleDto>> GetPriceSchedulesAsync(
+            Guid? organizationId,
+            string? industryCode,
+            DateTime? atUtc,
+            bool includeHistory,
+            string? branchCode = null)
+            => _repo.GetPriceSchedulesAsync(organizationId, industryCode, atUtc, includeHistory, branchCode);
 
         public async Task<Guid> UpsertPriceScheduleAsync(Guid organizationId, UpsertPriceScheduleRequest request, string? createdBy)
         {

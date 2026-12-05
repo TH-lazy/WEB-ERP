@@ -152,6 +152,30 @@ namespace ERP.BuildingBlocks.Security.Authorization
 
             return allowedWarehouses.Contains(requestedWarehouseRef, StringComparer.OrdinalIgnoreCase);
         }
+
+        /// <summary>
+        /// Fail-Closed Branch Scope check:
+        /// - Khi moduleScope = BRANCH mà danh sách chi nhánh được gán rỗng => DENY (fail-closed).
+        /// - Khi moduleScope = BRANCH mà requestedBranchCode không nằm trong allowedBranches => DENY.
+        /// - Khi moduleScope = BRANCH và requireExplicitBranch = true mà requestedBranchCode rỗng => DENY (chặn ghi đè dữ liệu chung cấp tổ chức).
+        /// </summary>
+        public static bool CanAccessBranch(
+            string moduleScope,
+            IReadOnlyList<string> allowedBranches,
+            string? requestedBranchCode,
+            bool requireExplicitBranch = false)
+        {
+            if (!string.Equals(moduleScope, "BRANCH", StringComparison.OrdinalIgnoreCase))
+                return true;
+
+            if (allowedBranches == null || allowedBranches.Count == 0)
+                return false;
+
+            if (string.IsNullOrWhiteSpace(requestedBranchCode))
+                return !requireExplicitBranch;
+
+            return allowedBranches.Contains(requestedBranchCode.Trim(), StringComparer.OrdinalIgnoreCase);
+        }
     }
 
     public sealed class DynamicPermissionPolicyProvider : IAuthorizationPolicyProvider
@@ -335,6 +359,9 @@ namespace ERP.BuildingBlocks.Security.Authorization
 
         public bool CanAccessWarehouse(string? warehouseRef) =>
             PermissionEvaluator.CanAccessWarehouse(GetModuleScope("INVENTORY"), AllowedWarehouses, warehouseRef);
+
+        public bool CanAccessBranch(string? branchCode, string moduleCode = "PRODUCT", bool requireExplicitBranch = false) =>
+            PermissionEvaluator.CanAccessBranch(GetModuleScope(moduleCode), AllowedBranches, branchCode, requireExplicitBranch);
 
         public bool HasPermission(string permissionCode) =>
             PermissionEvaluator.IsAuthorized(permissionCode, Permissions);

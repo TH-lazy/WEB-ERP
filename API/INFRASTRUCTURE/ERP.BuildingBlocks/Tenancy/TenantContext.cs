@@ -5,7 +5,9 @@ namespace ERP.BuildingBlocks.Tenancy
     public class TenantContext
     {
         public const string HeaderName = "X-Organization-Id";
+        public const string BranchHeaderName = "X-Branch-Code";
         public Guid? OrganizationId { get; set; }
+        public string? BranchCode { get; set; }
         public string? AccountType { get; set; }
     }
 
@@ -51,6 +53,13 @@ namespace ERP.BuildingBlocks.Tenancy
             {
                 tenant.OrganizationId = jwtOrgId;
                 tenant.AccountType = claimAccType;
+            }
+
+            if (context.Request.Headers.TryGetValue(TenantContext.BranchHeaderName, out var branchVal))
+            {
+                var cleanBranch = branchVal.ToString().Trim();
+                if (!string.IsNullOrWhiteSpace(cleanBranch))
+                    tenant.BranchCode = cleanBranch.ToUpperInvariant();
             }
 
             await _next(context);

@@ -89,7 +89,12 @@ namespace ProductService.Repositories
             return (int)row.MovedProductCount;
         }
 
-        public async Task<List<PriceScheduleDto>> GetPriceSchedulesAsync(Guid? organizationId, string? industryCode, DateTime? atUtc, bool includeHistory)
+        public async Task<List<PriceScheduleDto>> GetPriceSchedulesAsync(
+            Guid? organizationId,
+            string? industryCode,
+            DateTime? atUtc,
+            bool includeHistory,
+            string? branchCode = null)
         {
             using var conn = _db.CreateConnection();
             return (await conn.QueryAsync<PriceScheduleDto>(
@@ -97,6 +102,7 @@ namespace ProductService.Repositories
                 new
                 {
                     OrganizationId = organizationId,
+                    BranchCode = string.IsNullOrWhiteSpace(branchCode) ? null : branchCode.Trim().ToUpperInvariant(),
                     IndustryCode = string.IsNullOrWhiteSpace(industryCode) ? null : industryCode.Trim(),
                     AtUtc = atUtc,
                     IncludeHistory = includeHistory
@@ -113,12 +119,14 @@ namespace ProductService.Repositories
                 {
                     PriceScheduleId = scheduleId,
                     OrganizationId = organizationId,
+                    BranchCode = string.IsNullOrWhiteSpace(request.BranchCode) ? null : request.BranchCode.Trim().ToUpperInvariant(),
                     request.IndustryCode,
                     request.ItemCode,
                     request.ItemName,
                     request.UnitCode,
                     request.BuyPrice,
                     request.SellPrice,
+                    request.GoldPurityPercent,
                     request.PricingMode,
                     request.EffectiveFromUtc,
                     request.EffectiveToUtc,

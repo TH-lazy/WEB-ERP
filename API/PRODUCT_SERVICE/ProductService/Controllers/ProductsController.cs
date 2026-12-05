@@ -54,10 +54,11 @@ namespace ProductService.Controllers
         [AllowAnonymous]
         public async Task<IActionResult> GetAll([FromQuery] ProductFilterQuery query)
         {
-            var isStaff = string.Equals(_tenant.AccountType, "STAFF", StringComparison.OrdinalIgnoreCase);
-            query.OrganizationId = isStaff && _tenant.OrganizationId.HasValue
-                ? _tenant.OrganizationId
-                : query.OrganizationId ?? _tenant.OrganizationId;
+            var scope = CatalogScopeGuard.ResolveAndAuthorize(
+                _tenant, _current, query.OrganizationId, query.BranchCode, requireOrganization: false);
+            query.OrganizationId = scope.OrganizationId == Guid.Empty ? query.OrganizationId : scope.OrganizationId;
+            query.BranchCode = scope.BranchCode;
+
             var paged = await _service.GetAllPagedAsync(query);
             RedactCostFieldsIfUnauthorized(paged.Items);
             Response.Headers["X-Total-Count"] = paged.TotalCount.ToString();
@@ -72,23 +73,29 @@ namespace ProductService.Controllers
         [AllowAnonymous]
         public async Task<IActionResult> GetPaged([FromQuery] ProductFilterQuery query)
         {
-            var isStaff = string.Equals(_tenant.AccountType, "STAFF", StringComparison.OrdinalIgnoreCase);
-            query.OrganizationId = isStaff && _tenant.OrganizationId.HasValue
-                ? _tenant.OrganizationId
-                : query.OrganizationId ?? _tenant.OrganizationId;
+            var scope = CatalogScopeGuard.ResolveAndAuthorize(
+                _tenant, _current, query.OrganizationId, query.BranchCode, requireOrganization: false);
+            query.OrganizationId = scope.OrganizationId == Guid.Empty ? query.OrganizationId : scope.OrganizationId;
+            query.BranchCode = scope.BranchCode;
+
             var paged = await _service.GetAllPagedAsync(query);
             RedactCostFieldsIfUnauthorized(paged.Items);
             return Ok(ApiResponse<PagedResult<dynamic>>.Ok(paged, "Lấy danh sách sản phẩm phân trang thành công."));
         }
 
         /// <summary>
-        /// Chi tiết sản phẩm đầy đủ: Product + Variants (kèm giá hiện hành) + UnitConversions + Images + Attributes.
+        /// Chi tiết sản phẩm đầy đủ: kiểm soát phạm vi Tổ chức & Chi nhánh trước khi trả về.
         /// </summary>
         [HttpGet("{productId:guid}")]
         [AllowAnonymous]
-        public async Task<IActionResult> GetById(Guid productId)
+        public async Task<IActionResult> GetById(
+            Guid productId,
+            [FromQuery] Guid? organizationId = null,
+            [FromQuery] string? branchCode = null)
         {
-            var detail = await _service.GetDetailByIdAsync(productId);
+            var scope = CatalogScopeGuard.ResolveAndAuthorize(
+                _tenant, _current, organizationId, branchCode, requireOrganization: true);
+            var detail = await _service.GetDetailByIdAsync(productId, scope.OrganizationId, scope.BranchCode);
             if (!_current.IsAuthenticated || !_current.HasPermission("product.products.view_cost"))
             {
                 var productProp = detail.GetType().GetProperty("product")?.GetValue(detail);
@@ -102,9 +109,11 @@ namespace ProductService.Controllers
 
         [HttpGet("{productId:guid}/images")]
         [AllowAnonymous]
-        public async Task<IActionResult> GetImages(Guid productId)
+        public async Task<IActionResult> GetImages(Guid productId, [FromQuery] Guid? organizationId = null)
         {
-            var images = await _service.GetProductImagesAsync(productId);
+            var scope = CatalogScopeGuard.ResolveAndAuthorize(
+                _tenant, _current, organizationId, null, requireOrganization: true);
+            var images = await _service.GetProductImagesAsync(productId, scope.OrganizationId);
             return Ok(ApiResponse<List<ProductImageDto>>.Ok(images, "Lấy danh sách hình ảnh sản phẩm thành công."));
         }
 
@@ -112,7 +121,9 @@ namespace ProductService.Controllers
         [Authorize(Policy = "product.products.update")]
         public async Task<IActionResult> AddImage(Guid productId, [FromBody] AddProductImageRequest request)
         {
-            var created = await _service.AddProductImageAsync(productId, request);
+            var scope = CatalogScopeGuard.ResolveAndAuthorize(
+                _tenant, _current, null, null, requireOrganization: true, isOrgLevelMutation: true);
+            var created = await _service.AddProductImageAsync(productId, request, scope.OrganizationId);
             return Ok(ApiResponse<ProductImageDto>.Ok(created, "Thêm hình ảnh sản phẩm thành công."));
         }
 
@@ -120,7 +131,9 @@ namespace ProductService.Controllers
         [Authorize(Policy = "product.products.update")]
         public async Task<IActionResult> ReorderImages(Guid productId, [FromBody] ReorderProductImagesRequest request)
         {
-            var updated = await _service.ReorderProductImagesAsync(productId, request);
+            var scope = CatalogScopeGuard.ResolveAndAuthorize(
+                _tenant, _current, null, null, requireOrganization: true, isOrgLevelMutation: true);
+            var updated = await _service.ReorderProductImagesAsync(productId, request, scope.OrganizationId);
             return Ok(ApiResponse<List<ProductImageDto>>.Ok(updated, "Cập nhật thứ tự hình ảnh sản phẩm thành công."));
         }
 
@@ -128,7 +141,9 @@ namespace ProductService.Controllers
         [Authorize(Policy = "product.products.update")]
         public async Task<IActionResult> DeleteImage(Guid productId, Guid imageId)
         {
-            await _service.DeleteProductImageAsync(productId, imageId);
+            var scope = CatalogScopeGuard.ResolveAndAuthorize(
+                _tenant, _current, null, null, requireOrganization: true, isOrgLevelMutation: true);
+            await _service.DeleteProductImageAsync(productId, imageId, scope.OrganizationId);
             return Ok(ApiResponse<object>.Ok(new { productId, imageId }, "Đã xóa hình ảnh sản phẩm."));
         }
 
@@ -156,37 +171,49 @@ namespace ProductService.Controllers
         [Authorize(Policy = "product.products.update")]
         public async Task<IActionResult> UpsertStorefrontConfig([FromBody] UpsertStorefrontDisplayConfigRequest request)
         {
-            var effectiveOrg = _tenant.OrganizationId ?? request.OrganizationId ?? Guid.Empty;
-            var saved = await _service.UpsertStorefrontDisplayConfigAsync(effectiveOrg, request, _current.Username);
+            var scope = CatalogScopeGuard.ResolveAndAuthorize(
+                _tenant, _current, request.OrganizationId, null, requireOrganization: true, isOrgLevelMutation: true);
+            var saved = await _service.UpsertStorefrontDisplayConfigAsync(scope.OrganizationId, request, _current.Username);
             return Ok(ApiResponse<StorefrontDisplayConfigDto>.Ok(saved, "Đã lưu cấu hình hiển thị Storefront."));
         }
 
-        /// <summary>
-        /// Quét nhanh mã Barcode / SKU / VariantCode phục vụ POS & bán hàng.
-        /// </summary>
         [HttpPost("sync-search")]
         [Authorize(Policy = "product.products.update")]
         public async Task<IActionResult> SyncMeilisearch(CancellationToken ct)
         {
-            var paged = await _service.GetAllPagedAsync(new ProductFilterQuery { OrganizationId = _tenant.OrganizationId, Page = 1, PageSize = 200 });
+            var scope = CatalogScopeGuard.ResolveAndAuthorize(
+                _tenant, _current, null, null, requireOrganization: true, isOrgLevelMutation: true);
+            var paged = await _service.GetAllPagedAsync(new ProductFilterQuery { OrganizationId = scope.OrganizationId, Page = 1, PageSize = 200 });
             var res = await _meiliSync.SyncProductsAsync(paged.Items, ct);
             return Ok(ApiResponse<object>.Ok(res, "Đã thực thi đồng bộ chỉ mục tìm kiếm Meilisearch."));
         }
 
+        /// <summary>
+        /// Quét mã Barcode / SKU / ProductCode tất định cho POS theo phạm vi Tổ chức & Chi nhánh:
+        /// - Ưu tiên mã chi nhánh trước mã dùng chung tổ chức.
+        /// - Trả RESOLVED_VARIANT (1 đích duy nhất), REQUIRES_VARIANT_SELECTION (nhiều biến thể) hoặc lỗi ERR_AMBIGUOUS_CODE nếu xung đột.
+        /// </summary>
         [HttpGet("lookup")]
         [AllowAnonymous]
-        public async Task<IActionResult> LookupByCode([FromQuery] string code)
+        public async Task<IActionResult> LookupByCode(
+            [FromQuery] string code,
+            [FromQuery] Guid? organizationId = null,
+            [FromQuery] string? branchCode = null,
+            [FromQuery] DateTime? atUtc = null)
         {
-            var result = await _service.LookupByCodeAsync(code);
-            return Ok(ApiResponse<object>.Ok(result, "Tra cứu sản phẩm theo mã thành công."));
+            var scope = CatalogScopeGuard.ResolveAndAuthorize(
+                _tenant, _current, organizationId, branchCode, requireOrganization: true);
+            var result = await _service.LookupByCodeAsync(code, scope.OrganizationId, scope.BranchCode, atUtc);
+            return Ok(ApiResponse<CatalogLookupResult>.Ok(result, "Tra cứu sản phẩm theo mã thành công."));
         }
 
         [HttpPost]
         [Authorize(Policy = "product.products.create")]
         public async Task<IActionResult> Create([FromBody] CreateProductRequest request)
         {
-            if (_tenant.OrganizationId.HasValue && _tenant.OrganizationId.Value != Guid.Empty)
-                request.OrganizationId = _tenant.OrganizationId.Value;
+            var scope = CatalogScopeGuard.ResolveAndAuthorize(
+                _tenant, _current, request.OrganizationId, null, requireOrganization: true, isOrgLevelMutation: true);
+            request.OrganizationId = scope.OrganizationId;
             var created = await _service.CreateAsync(request);
             return Ok(ApiResponse<object>.Ok(created, "Tạo sản phẩm thành công."));
         }
@@ -195,7 +222,9 @@ namespace ProductService.Controllers
         [Authorize(Policy = "product.products.update")]
         public async Task<IActionResult> Update(Guid productId, [FromBody] UpdateProductRequest request)
         {
-            await _service.UpdateAsync(productId, request);
+            var scope = CatalogScopeGuard.ResolveAndAuthorize(
+                _tenant, _current, null, null, requireOrganization: true, isOrgLevelMutation: true);
+            await _service.UpdateAsync(productId, request, scope.OrganizationId);
             return Ok(ApiResponse<object>.Ok(new { productId }, "Cập nhật sản phẩm thành công."));
         }
 
@@ -203,7 +232,9 @@ namespace ProductService.Controllers
         [Authorize(Policy = "product.products.delete")]
         public async Task<IActionResult> Deactivate(Guid productId)
         {
-            await _service.DeactivateAsync(productId);
+            var scope = CatalogScopeGuard.ResolveAndAuthorize(
+                _tenant, _current, null, null, requireOrganization: true, isOrgLevelMutation: true);
+            await _service.DeactivateAsync(productId, scope.OrganizationId, _current.Username);
             return Ok(ApiResponse<object>.Ok(new { productId, isActive = false }, "Đã ngừng kinh doanh sản phẩm."));
         }
 
@@ -211,7 +242,9 @@ namespace ProductService.Controllers
         [Authorize(Policy = "product.products.create")]
         public async Task<IActionResult> CreateVariant(Guid productId, [FromBody] CreateVariantRequest request)
         {
-            var variantId = await _service.CreateVariantAsync(productId, request);
+            var scope = CatalogScopeGuard.ResolveAndAuthorize(
+                _tenant, _current, null, null, requireOrganization: true, isOrgLevelMutation: true);
+            var variantId = await _service.CreateVariantAsync(productId, request, scope.OrganizationId);
             return Ok(ApiResponse<object>.Ok(new { productId, variantId }, "Thêm biến thể sản phẩm thành công."));
         }
 
@@ -219,28 +252,134 @@ namespace ProductService.Controllers
         [Authorize(Policy = "product.products.update")]
         public async Task<IActionResult> SetVariantPrice(Guid variantId, [FromBody] SetVariantPriceRequest request)
         {
-            var result = await _service.SetVariantPriceAsync(variantId, request.Price);
+            var isOrgMutation = string.IsNullOrWhiteSpace(request.BranchCode) && string.IsNullOrWhiteSpace(_tenant.BranchCode);
+            var scope = CatalogScopeGuard.ResolveAndAuthorize(
+                _tenant, _current, null, request.BranchCode, requireOrganization: true, isOrgLevelMutation: isOrgMutation);
+            var targetBranch = string.IsNullOrWhiteSpace(request.BranchCode) ? scope.BranchCode : request.BranchCode.Trim().ToUpperInvariant();
+            var result = await _service.SetVariantPriceAsync(
+                variantId,
+                request.Price,
+                scope.OrganizationId,
+                targetBranch,
+                request.BuyPrice,
+                request.OriginalPrice,
+                _current.Username);
             return Ok(ApiResponse<object>.Ok(result, "Cập nhật giá biến thể thành công."));
         }
 
         [HttpGet("/api/variants/{variantId:guid}/price-history")]
         [Authorize(Policy = "product.products.view")]
-        public async Task<IActionResult> GetVariantPriceHistory(Guid variantId)
+        public async Task<IActionResult> GetVariantPriceHistory(Guid variantId, [FromQuery] string? branchCode = null)
         {
-            var history = await _service.GetVariantPriceHistoryAsync(variantId);
+            var scope = CatalogScopeGuard.ResolveAndAuthorize(
+                _tenant, _current, null, branchCode, requireOrganization: true);
+            var history = await _service.GetVariantPriceHistoryAsync(variantId, scope.OrganizationId, scope.BranchCode);
             return Ok(ApiResponse<IEnumerable<dynamic>>.Ok(history, "Lấy lịch sử giá biến thể thành công."));
+        }
+
+        /// <summary>
+        /// Cấu hình giá bán, giá thu mua (BuyPrice), trạng thái bán (IsSellable) và chế độ công thức riêng cho chi nhánh trên Variant dùng chung.
+        /// </summary>
+        [HttpPut("/api/variants/{variantId:guid}/branch-catalog")]
+        [Authorize(Policy = "product.products.update")]
+        public async Task<IActionResult> UpsertBranchVariantCatalog(Guid variantId, [FromBody] UpsertBranchVariantCatalogRequest request)
+        {
+            var scope = CatalogScopeGuard.ResolveAndAuthorize(
+                _tenant, _current, null, request.BranchCode, requireOrganization: true, requireExplicitBranch: true);
+            request.BranchCode = scope.BranchCode!;
+            var saved = await _service.UpsertBranchVariantCatalogAsync(scope.OrganizationId, variantId, request, _current.Username);
+            return Ok(ApiResponse<object>.Ok(saved, "Cập nhật cấu hình sản phẩm theo chi nhánh thành công."));
+        }
+
+        [HttpGet("{productId:guid}/branch-catalog")]
+        [Authorize(Policy = "product.products.view")]
+        public async Task<IActionResult> GetBranchCatalog(Guid productId, [FromQuery] string? branchCode = null)
+        {
+            var scope = CatalogScopeGuard.ResolveAndAuthorize(
+                _tenant, _current, null, branchCode, requireOrganization: true);
+            var data = await _service.GetBranchCatalogByProductAsync(scope.OrganizationId, productId, scope.BranchCode);
+            return Ok(ApiResponse<List<dynamic>>.Ok(data, "Lấy cấu hình danh mục theo chi nhánh thành công."));
+        }
+
+        /// <summary>
+        /// Danh sách mã bán hàng (ProductCode / SKU / Barcode) theo phạm vi và thời hạn hiệu lực.
+        /// </summary>
+        [HttpGet("codes")]
+        [Authorize(Policy = "product.products.view")]
+        public async Task<IActionResult> ListCatalogCodes(
+            [FromQuery] string? branchCode = null,
+            [FromQuery] Guid? productId = null,
+            [FromQuery] string? codeValue = null,
+            [FromQuery] bool includeRetired = true)
+        {
+            var scope = CatalogScopeGuard.ResolveAndAuthorize(
+                _tenant, _current, null, branchCode, requireOrganization: true);
+            var data = await _service.ListCatalogCodesAsync(scope.OrganizationId, scope.BranchCode, productId, codeValue, includeRetired);
+            return Ok(ApiResponse<List<dynamic>>.Ok(data, "Lấy sổ quản lý mã bán hàng thành công."));
+        }
+
+        /// <summary>
+        /// Cấp hoặc cấp lại mã bán hàng theo phạm vi Tổ chức hoặc Chi nhánh (yêu cầu confirmOverride khi trùng mã chung tổ chức).
+        /// </summary>
+        [HttpPost("codes")]
+        [Authorize(Policy = "product.products.update")]
+        public async Task<IActionResult> AssignCatalogCode([FromBody] AssignCatalogCodeRequest request)
+        {
+            var isBranchScope = string.Equals(request.ScopeType, "BRANCH", StringComparison.OrdinalIgnoreCase);
+            var scope = CatalogScopeGuard.ResolveAndAuthorize(
+                _tenant,
+                _current,
+                null,
+                isBranchScope ? request.BranchCode : null,
+                requireOrganization: true,
+                isOrgLevelMutation: !isBranchScope,
+                requireExplicitBranch: isBranchScope);
+
+            if (isBranchScope)
+                request.BranchCode = scope.BranchCode;
+            else
+                request.BranchCode = null;
+
+            var assigned = await _service.AssignCatalogCodeAsync(scope.OrganizationId, request, _current.Username);
+            return Ok(ApiResponse<object>.Ok(assigned, "Cấp mã bán hàng thành công."));
+        }
+
+        /// <summary>
+        /// Kết thúc hiệu lực một mã bán hàng (retire) để chuẩn bị tái sử dụng cho sản phẩm/biến thể mới mà không làm hỏng chứng từ cũ.
+        /// </summary>
+        [HttpPost("codes/{codeAssignmentId:guid}/retire")]
+        [Authorize(Policy = "product.products.update")]
+        public async Task<IActionResult> RetireCatalogCode(
+            Guid codeAssignmentId,
+            [FromBody] RetireCatalogCodeRequest? request = null,
+            [FromQuery] string? branchCode = null)
+        {
+            var scope = CatalogScopeGuard.ResolveAndAuthorize(
+                _tenant, _current, null, branchCode, requireOrganization: true);
+            var enforceBranch = string.Equals(_current.GetModuleScope("PRODUCT"), "BRANCH", StringComparison.OrdinalIgnoreCase)
+                ? scope.BranchCode
+                : null;
+            var retired = await _service.RetireCatalogCodeAsync(
+                codeAssignmentId,
+                scope.OrganizationId,
+                enforceBranch,
+                request ?? new RetireCatalogCodeRequest(),
+                _current.Username);
+            return Ok(ApiResponse<object>.Ok(retired, "Đã kết thúc hiệu lực mã bán hàng."));
         }
 
         [HttpPost("{productId:guid}/unit-conversions")]
         [Authorize(Policy = "product.products.update")]
         public async Task<IActionResult> UpsertUnitConversion(Guid productId, [FromBody] UpsertUnitConversionRequest request)
         {
-            var conversionId = await _service.UpsertUnitConversionAsync(productId, request);
+            var scope = CatalogScopeGuard.ResolveAndAuthorize(
+                _tenant, _current, null, null, requireOrganization: true, isOrgLevelMutation: true);
+            var conversionId = await _service.UpsertUnitConversionAsync(productId, request, scope.OrganizationId);
             return Ok(ApiResponse<object>.Ok(new { productId, conversionId }, "Lưu quy đổi đơn vị tính thành công."));
         }
 
         /// <summary>
-        /// Quy đổi số lượng giữa 2 đơn vị tính bất kỳ của sản phẩm bằng thuật toán BFS đa cấp 2 chiều.
+        /// Quy đổi số lượng giữa 2 đơn vị tính bất kỳ của sản phẩm bằng thuật toán BFS đa cấp 2 chiều (có kiểm soát phạm vi tổ chức).
         /// </summary>
         [HttpGet("{productId:guid}/convert-unit")]
         [AllowAnonymous]
@@ -248,9 +387,12 @@ namespace ProductService.Controllers
             Guid productId,
             [FromQuery] string fromUnitCode,
             [FromQuery] string toUnitCode,
-            [FromQuery] decimal qty = 1m)
+            [FromQuery] decimal qty = 1m,
+            [FromQuery] Guid? organizationId = null)
         {
-            var result = await _service.ConvertUnitAsync(productId, fromUnitCode, toUnitCode, qty);
+            var scope = CatalogScopeGuard.ResolveAndAuthorize(
+                _tenant, _current, organizationId, null, requireOrganization: true);
+            var result = await _service.ConvertUnitAsync(productId, fromUnitCode, toUnitCode, qty, scope.OrganizationId);
             return Ok(ApiResponse<UnitConversionResult>.Ok(result, "Quy đổi đơn vị tính thành công."));
         }
     }

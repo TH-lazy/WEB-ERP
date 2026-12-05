@@ -75,6 +75,7 @@ function CreateOrder() {
   const [paymentMethod, setPaymentMethod] = useState('CASH');
   const [tenderedAmount, setTenderedAmount] = useState('');
   const [cart, setCart] = useState([]);
+  const [variantChoiceModal, setVariantChoiceModal] = useState(null);
   const [submitting, setSubmitting] = useState(false);
   const [resultMsg, setResultMsg] = useState(null);
 
@@ -232,8 +233,22 @@ function CreateOrder() {
 
   const addProductToCart = (p) => {
     const productId = p.productId || p.ProductId;
-    const sku = p.sku || p.SKU || p.productCode || p.ProductCode;
-    const variantRef = p.defaultVariantId || p.DefaultVariantId || p.variantId || p.VariantId || productId;
+    const sku = p.skuCode || p.SkuCode || p.sku || p.SKU || p.productCode || p.ProductCode;
+    const variantRef = p.variantId || p.VariantId || p.defaultVariantId || p.DefaultVariantId || '';
+    if (!productId || !variantRef) {
+      setResultMsg({
+        type: 'error',
+        text: `Không thể thêm "${p.productName || p.ProductName || sku}" do thiếu định danh biến thể (VariantRef). Hãy chọn biến thể cụ thể.`,
+      });
+      return;
+    }
+    if (p.isSellable === false || p.IsSellable === false) {
+      setResultMsg({
+        type: 'error',
+        text: `Mặt hàng "${p.variantName || p.productName || sku}" hiện đang tạm ngưng bán tại chi nhánh này.`,
+      });
+      return;
+    }
     const price = Number(p.currentPrice ?? p.CurrentPrice ?? p.minPrice ?? p.MinPrice ?? 0);
     const name = p.variantName || p.VariantName || p.productName || p.ProductName;
     const indCode = p.industryCode || p.IndustryCode || activeOrg?.primaryIndustryCode || '';
@@ -247,8 +262,12 @@ function CreateOrder() {
       return;
     }
 
-    const chosenWarehouse = stockInfo.bestWarehouse || selectedWarehouseCode || warehouses[0]?.warehouseCode;
+    const chosenWarehouse = p.branchWarehouseRef || stockInfo.bestWarehouse || selectedWarehouseCode || warehouses[0]?.warehouseCode;
     const availableInChosen = stockInfo.bestWarehouseQty || stockInfo.totalQty;
+    const baseUnit = p.baseUnitCode || p.BaseUnitCode || 'PCS';
+    const matchedCode = p.matchedCode || sku;
+    const matchedScope = p.matchedScope || 'ORGANIZATION';
+    const pricingMode = p.pricingMode || 'FIXED';
 
     setCart((prev) => {
       const idx = prev.findIndex((x) => x.variantRef === variantRef);
@@ -270,12 +289,17 @@ function CreateOrder() {
           productRef: productId,
           variantRef,
           skuCode: sku,
+          matchedCode,
+          matchedScope,
+          pricingMode,
           name,
           industryCode: indCode,
-          unitCode: p.baseUnitCode || p.BaseUnitCode || 'PCS',
+          unitCode: baseUnit,
+          baseUnitCode: baseUnit,
+          conversionFactor: 1,
           warehouseRef: chosenWarehouse,
           availableQty: availableInChosen,
-          taxRate: 10,
+          taxRate: Number(p.defaultVatRate ?? p.DefaultVatRate ?? 10),
           price,
           qty: 1,
           serialOrCert: '',
@@ -289,19 +313,33 @@ function CreateOrder() {
   const handleBarcodeEnter = async (e) => {
     if (e.key !== 'Enter' || !search.trim()) return;
     e.preventDefault();
+    const scannedCode = search.trim();
     try {
-      const hit = await catalogService.lookupByCode(search.trim());
-      if (hit) {
-        addProductToCart(hit);
-        setSearch('');
-        setResultMsg({ type: 'success', text: `Đã quét mã: ${hit.VariantName || hit.ProductName || hit.skuCode}` });
+      const hit = await catalogService.lookupByCode(scannedCode);
+      if (!hit) return;
+
+      if (hit.requiresVariantSelection || hit.resolutionStatus === 'REQUIRES_VARIANT_SELECTION') {
+        setVariantChoiceModal(hit);
+        setResultMsg({
+          type: 'info',
+          text: `Mã "${scannedCode}" khớp sản phẩm "${hit.productName}" có ${hit.variants?.length || 0} biến thể — vui lòng chọn đúng biến thể.`,
+        });
+        return;
       }
-    } catch {
-      const localHit = filteredProducts[0];
-      if (localHit) {
-        addProductToCart(localHit);
-        setSearch('');
+
+      addProductToCart(hit);
+      setSearch('');
+      setResultMsg({
+        type: 'success',
+        text: `Đã quét mã [${hit.matchedScope === 'BRANCH' ? 'MÃ CHI NHÁNH' : 'MÃ CHUNG'}]: ${hit.variantName || hit.productName || hit.skuCode}`,
+      });
+    } catch (err) {
+      // Tuyệt đối không fallback ngầm khi mã bị xung đột (ERR_AMBIGUOUS_CODE) hoặc lỗi phạm vi (403)
+      if (err?.errorCode === 'ERR_AMBIGUOUS_CODE' || err?.status === 403) {
+        setResultMsg({ type: 'error', text: err.message });
+        return;
       }
+      setResultMsg({ type: 'error', text: err?.message || `Không tìm thấy sản phẩm với mã "${scannedCode}".` });
     }
   };
 
@@ -484,11 +522,26 @@ function CreateOrder() {
         createdBy: adminUser?.username || 'cashier-pos',
         lines: cart.map((item) => ({
           warehouseRef: item.warehouseRef,
+          lineType: 'SALE',
           productRef: item.productRef,
           variantRef: item.variantRef,
           skuCode: item.skuCode,
+          matchedCodeSnapshot: item.matchedCode || item.skuCode,
           productNameSnapshot: item.name,
           unitCodeSnapshot: item.unitCode,
+          baseUnitCodeSnapshot: item.baseUnitCode || item.unitCode,
+          conversionFactorSnapshot: Number(item.conversionFactor || 1),
+          baseQtySnapshot: Number(item.qty) * Number(item.conversionFactor || 1),
+          pricingModeSnapshot: item.pricingMode || 'FIXED',
+          pricingParametersJson: JSON.stringify({
+            pricingMode: item.pricingMode || 'FIXED',
+            matchedCode: item.matchedCode || item.skuCode,
+            matchedScope: item.matchedScope || 'ORGANIZATION',
+            unitCode: item.unitCode,
+            baseUnitCode: item.baseUnitCode || item.unitCode,
+            conversionFactor: Number(item.conversionFactor || 1),
+            unitPrice: item.price,
+          }),
           qty: item.qty,
           originalUnitPrice: item.price,
           unitPrice: item.price,
@@ -586,6 +639,46 @@ function CreateOrder() {
           <div className={`alert-banner ${resultMsg.type}`}>
             {resultMsg.type === 'success' ? <CheckCircle size={17} /> : <AlertCircle size={17} />}
             <span>{resultMsg.text}</span>
+          </div>
+        )}
+
+        {variantChoiceModal && (
+          <div className="card" style={{ padding: 14, marginBottom: 12, border: '2px solid var(--primary)' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+              <strong>Chọn biến thể cho &ldquo;{variantChoiceModal.productName}&rdquo; (Mã: {variantChoiceModal.matchedCode})</strong>
+              <button type="button" className="btn-secondary" onClick={() => setVariantChoiceModal(null)}>Đóng</button>
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))', gap: 8 }}>
+              {(variantChoiceModal.variants || []).map((v) => (
+                <button
+                  key={v.variantId}
+                  type="button"
+                  className="btn-secondary"
+                  disabled={!v.isSellable}
+                  style={{ textAlign: 'left', padding: 10, display: 'flex', flexDirection: 'column', gap: 4 }}
+                  onClick={() => {
+                    addProductToCart({
+                      ...variantChoiceModal,
+                      variantId: v.variantId,
+                      variantCode: v.variantCode,
+                      variantName: v.variantName,
+                      skuCode: v.skuCode,
+                      barcode: v.barcode,
+                      currentPrice: v.currentPrice,
+                      isSellable: v.isSellable,
+                      pricingMode: v.pricingMode,
+                      branchWarehouseRef: v.branchWarehouseRef,
+                    });
+                    setVariantChoiceModal(null);
+                    setSearch('');
+                  }}
+                >
+                  <strong style={{ fontSize: 13 }}>{v.variantName}</strong>
+                  <span style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>{v.skuCode} · {formatVnd(v.currentPrice)}</span>
+                  {!v.isSellable && <span className="badge badge-danger">Tạm ngưng bán</span>}
+                </button>
+              ))}
+            </div>
           </div>
         )}
 

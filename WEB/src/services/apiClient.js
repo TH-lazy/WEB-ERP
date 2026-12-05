@@ -79,6 +79,7 @@ export async function apiRequest(path, options = {}) {
         localStorage.getItem('erp_elite_access_token')
       : null;
   const orgId = typeof localStorage !== 'undefined' ? localStorage.getItem('erp_elite_active_org_id') : null;
+  const branchCode = typeof localStorage !== 'undefined' ? localStorage.getItem('erp_elite_active_branch_code') : null;
 
   try {
     const response = await fetch(`${API_BASE_URL}${path}`, {
@@ -86,6 +87,7 @@ export async function apiRequest(path, options = {}) {
       headers: {
         'Content-Type': 'application/json',
         ...(orgId ? { 'X-Organization-Id': orgId } : {}),
+        ...(branchCode ? { 'X-Branch-Code': branchCode } : {}),
         ...(token ? { Authorization: `Bearer ${token}` } : {}),
         ...headers,
       },

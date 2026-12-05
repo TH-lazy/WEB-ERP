@@ -3,6 +3,7 @@ namespace ProductService.Models
     public class ProductFilterQuery
     {
         public Guid? OrganizationId { get; set; }
+        public string? BranchCode { get; set; }
         public string? IndustryCode { get; set; }
         public string? Search { get; set; }
         public Guid? CategoryId { get; set; }
@@ -72,11 +73,163 @@ namespace ProductService.Models
         public string? Sku { get; set; }
         public string? Description { get; set; }
         public decimal? Price { get; set; }
+        public decimal? BuyPrice { get; set; }
     }
 
     public class SetVariantPriceRequest
     {
         public decimal Price { get; set; }
+        public string? BranchCode { get; set; }
+        public decimal? BuyPrice { get; set; }
+        public decimal? OriginalPrice { get; set; }
+    }
+
+    public class UpsertBranchVariantCatalogRequest
+    {
+        public string BranchCode { get; set; } = string.Empty;
+        public string? WarehouseRef { get; set; }
+        public bool IsSellable { get; set; } = true;
+        public bool IsActive { get; set; } = true;
+        public decimal? SellingPrice { get; set; }
+        public decimal? OriginalPrice { get; set; }
+        public decimal? BuyPrice { get; set; }
+        public string PricingMode { get; set; } = "FIXED";
+        public Guid? PricingFormulaId { get; set; }
+        public string? PriceScheduleItemCode { get; set; }
+        public string? PricingParamsJson { get; set; }
+    }
+
+    public class AssignCatalogCodeRequest
+    {
+        public string ScopeType { get; set; } = "ORGANIZATION"; // ORGANIZATION | BRANCH
+        public string? BranchCode { get; set; }
+        public string CodeType { get; set; } = "SKU"; // PRODUCT_CODE | SKU | BARCODE
+        public string CodeValue { get; set; } = string.Empty;
+        public string TargetType { get; set; } = "VARIANT"; // PRODUCT | VARIANT
+        public Guid ProductId { get; set; }
+        public Guid? ProductVariantId { get; set; }
+        public DateTime? EffectiveFromUtc { get; set; }
+        public DateTime? EffectiveToUtc { get; set; }
+        public bool ConfirmOverride { get; set; }
+        public bool ReassignPrevious { get; set; }
+        public string? Reason { get; set; }
+    }
+
+    public class RetireCatalogCodeRequest
+    {
+        public DateTime? EffectiveToUtc { get; set; }
+        public string? Reason { get; set; }
+    }
+
+    public class CatalogLookupCandidate
+    {
+        public string MatchedScope { get; set; } = "ORGANIZATION";
+        public string CodeType { get; set; } = string.Empty;
+        public Guid? CodeAssignmentId { get; set; }
+        public string TargetType { get; set; } = "VARIANT";
+        public bool OverridesOrgCode { get; set; }
+        public string MatchedCode { get; set; } = string.Empty;
+        public string? BranchCode { get; set; }
+        public Guid OrganizationId { get; set; }
+        public Guid ProductId { get; set; }
+        public string ProductCode { get; set; } = string.Empty;
+        public string ProductName { get; set; } = string.Empty;
+        public string? IndustryCode { get; set; }
+        public string? InventoryTrackingType { get; set; }
+        public bool HasVariant { get; set; }
+        public bool ProductIsSellable { get; set; }
+        public string BaseUnitCode { get; set; } = "PCS";
+        public string? BaseUnitName { get; set; }
+        public decimal DefaultVatRate { get; set; } = 10m;
+        public Guid? VariantId { get; set; }
+        public string? VariantCode { get; set; }
+        public string? VariantName { get; set; }
+        public string SkuCode { get; set; } = string.Empty;
+        public string? Barcode { get; set; }
+        public bool IsSellable { get; set; } = true;
+        public decimal CurrentPrice { get; set; }
+        public decimal OriginalPrice { get; set; }
+        public decimal BuyPrice { get; set; }
+        public string PricingMode { get; set; } = "FIXED";
+        public Guid? PricingFormulaId { get; set; }
+        public string? PriceScheduleItemCode { get; set; }
+        public string? PricingParamsJson { get; set; }
+        public string? BranchWarehouseRef { get; set; }
+        public Guid? PriceScheduleId { get; set; }
+        public decimal? ScheduleSellPrice { get; set; }
+        public decimal? ScheduleBuyPrice { get; set; }
+        public string? ScheduleUnitCode { get; set; }
+        public decimal? ScheduleGoldPurityPercent { get; set; }
+    }
+
+    public class CatalogLookupVariantOption
+    {
+        public Guid VariantId { get; set; }
+        public Guid ProductId { get; set; }
+        public string VariantCode { get; set; } = string.Empty;
+        public string VariantName { get; set; } = string.Empty;
+        public string SkuCode { get; set; } = string.Empty;
+        public string? Barcode { get; set; }
+        public bool IsSellable { get; set; } = true;
+        public decimal CurrentPrice { get; set; }
+        public decimal OriginalPrice { get; set; }
+        public decimal BuyPrice { get; set; }
+        public string PricingMode { get; set; } = "FIXED";
+        public Guid? PricingFormulaId { get; set; }
+        public string? PriceScheduleItemCode { get; set; }
+        public string? PricingParamsJson { get; set; }
+        public string? BranchWarehouseRef { get; set; }
+        public Guid? PriceScheduleId { get; set; }
+        public decimal? ScheduleSellPrice { get; set; }
+        public decimal? ScheduleBuyPrice { get; set; }
+        public string? ScheduleUnitCode { get; set; }
+        public decimal? ScheduleGoldPurityPercent { get; set; }
+    }
+
+    public class CatalogLookupResult
+    {
+        public string ResolutionStatus { get; set; } = "RESOLVED_VARIANT"; // RESOLVED_VARIANT | REQUIRES_VARIANT_SELECTION
+        public bool RequiresVariantSelection { get; set; }
+        public string MatchType { get; set; } = "VARIANT";
+        public string MatchedScope { get; set; } = "ORGANIZATION";
+        public string MatchedCode { get; set; } = string.Empty;
+        public bool OverridesOrgCode { get; set; }
+        public Guid OrganizationId { get; set; }
+        public string? BranchCode { get; set; }
+        public Guid ProductId { get; set; }
+        public string ProductCode { get; set; } = string.Empty;
+        public string ProductName { get; set; } = string.Empty;
+        public string? IndustryCode { get; set; }
+        public string? InventoryTrackingType { get; set; }
+        public Guid? VariantId { get; set; }
+        public string? VariantCode { get; set; }
+        public string? VariantName { get; set; }
+        public string SkuCode { get; set; } = string.Empty;
+        public string? Barcode { get; set; }
+        public string BaseUnitCode { get; set; } = "PCS";
+        public decimal DefaultVatRate { get; set; } = 10m;
+        public decimal CurrentPrice { get; set; }
+        public decimal OriginalPrice { get; set; }
+        public decimal BuyPrice { get; set; }
+        public bool IsSellable { get; set; } = true;
+        public string PricingMode { get; set; } = "FIXED";
+        public Guid? PricingFormulaId { get; set; }
+        public string? PriceScheduleItemCode { get; set; }
+        public string? PricingParamsJson { get; set; }
+        public string? BranchWarehouseRef { get; set; }
+        public Guid? PriceScheduleId { get; set; }
+        public decimal? ScheduleSellPrice { get; set; }
+        public decimal? ScheduleBuyPrice { get; set; }
+        public string? ScheduleUnitCode { get; set; }
+        public decimal? ScheduleGoldPurityPercent { get; set; }
+        public List<CatalogLookupVariantOption> Variants { get; set; } = new();
+        public List<UnitConversionEdge> UnitConversions { get; set; } = new();
+    }
+
+    public class TradeInCalculationRequest
+    {
+        public ERP.BuildingBlocks.Pricing.FormulaPricingEngine.CalculationInput Sale { get; set; } = new();
+        public ERP.BuildingBlocks.Pricing.FormulaPricingEngine.BuybackInput Buyback { get; set; } = new();
     }
 
     public class UpsertUnitConversionRequest
@@ -173,12 +326,14 @@ namespace ProductService.Models
     {
         public Guid PriceScheduleId { get; set; }
         public Guid OrganizationId { get; set; }
+        public string? BranchCode { get; set; }
         public string IndustryCode { get; set; } = string.Empty;
         public string ItemCode { get; set; } = string.Empty;
         public string ItemName { get; set; } = string.Empty;
         public string UnitCode { get; set; } = "KG";
         public decimal BuyPrice { get; set; }
         public decimal SellPrice { get; set; }
+        public decimal? GoldPurityPercent { get; set; }
         public string PricingMode { get; set; } = "DAILY_MARKET";
         public DateTime EffectiveFromUtc { get; set; }
         public DateTime? EffectiveToUtc { get; set; }
@@ -192,12 +347,14 @@ namespace ProductService.Models
     public class UpsertPriceScheduleRequest
     {
         public Guid? PriceScheduleId { get; set; }
+        public string? BranchCode { get; set; }
         public string IndustryCode { get; set; } = string.Empty;
         public string ItemCode { get; set; } = string.Empty;
         public string ItemName { get; set; } = string.Empty;
         public string UnitCode { get; set; } = "KG";
         public decimal BuyPrice { get; set; }
         public decimal SellPrice { get; set; }
+        public decimal? GoldPurityPercent { get; set; }
         public string PricingMode { get; set; } = "DAILY_MARKET";
         public DateTime? EffectiveFromUtc { get; set; }
         public DateTime? EffectiveToUtc { get; set; }

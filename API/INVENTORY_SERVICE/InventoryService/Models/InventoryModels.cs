@@ -113,6 +113,21 @@ namespace InventoryService.Models
         public string? Reason { get; set; }
     }
 
+    public class BuybackReceiveRequest
+    {
+        public string RefNo { get; set; } = string.Empty;
+        public Guid OrganizationId { get; set; }
+        public string WarehouseRef { get; set; } = string.Empty;
+        public Guid ProductRef { get; set; }
+        public Guid VariantRef { get; set; }
+        public string SkuCode { get; set; } = string.Empty;
+        public string ProductName { get; set; } = string.Empty;
+        public string UnitCode { get; set; } = "CHI";
+        public decimal Qty { get; set; }
+        public decimal UnitCost { get; set; }
+        public string? Reason { get; set; }
+    }
+
     public class UpsertWarehouseRequest
     {
         public Guid? WarehouseId { get; set; }

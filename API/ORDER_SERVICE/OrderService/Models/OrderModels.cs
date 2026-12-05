@@ -3,14 +3,22 @@ namespace OrderService.Models
     public class CreateOrderLineRequest
     {
         public string? WarehouseRef { get; set; } // Cho phép tách nhiều kho trên từng dòng
+        public string LineType { get; set; } = "SALE"; // SALE | BUYBACK
         public Guid ProductRef { get; set; }
         public Guid VariantRef { get; set; }
         public string SkuCode { get; set; } = string.Empty;
+        public string? MatchedCodeSnapshot { get; set; }
         public string ProductNameSnapshot { get; set; } = string.Empty;
         public string UnitCodeSnapshot { get; set; } = "PCS";
+        public string? BaseUnitCodeSnapshot { get; set; }
+        public decimal? BaseQtySnapshot { get; set; }
+        public decimal ConversionFactorSnapshot { get; set; } = 1m;
+        public string PricingModeSnapshot { get; set; } = "FIXED";
+        public string? PricingParametersJson { get; set; }
         public decimal Qty { get; set; }
         public decimal OriginalUnitPrice { get; set; }
         public decimal UnitPrice { get; set; }
+        public decimal? UnitCostSnapshot { get; set; }
         public decimal LineDiscount { get; set; }
         public decimal TaxRate { get; set; } = 10m; // Hỗ trợ đa thuế suất 0 / 5 / 8 / 10%
     }
@@ -20,7 +28,9 @@ namespace OrderService.Models
         public Guid IdempotencyKey { get; set; } = Guid.NewGuid(); // Chống tạo trùng đơn
         public Guid? OriginalOrderId { get; set; } // Liên kết đơn đổi hàng (Exchange)
         public string Channel { get; set; } = "POS";
+        public string? TransactionType { get; set; } // SALE | BUYBACK | TRADE_IN (auto-inferred if omitted)
         public Guid OrganizationId { get; set; } = Guid.Parse("60000000-0000-0000-0000-000000000001");
+        public string? BranchCode { get; set; }
         public string WarehouseRef { get; set; } = "HCM-MAIN";
         public string? CustomerRef { get; set; }
         public string? CustomerName { get; set; }

@@ -25,13 +25,21 @@ export const catalogService = {
     return res?.data ?? { items: [], page: 1, pageSize: 50, totalCount: 0, totalPages: 0 };
   },
 
-  async getProductById(productId) {
-    const res = await apiRequest(`/api/products/${encodeURIComponent(productId)}`);
+  async getProductById(productId, options = {}) {
+    const params = new URLSearchParams();
+    if (options.branchCode) params.set('branchCode', options.branchCode);
+    if (options.organizationId) params.set('organizationId', options.organizationId);
+    const q = params.toString() ? `?${params.toString()}` : '';
+    const res = await apiRequest(`/api/products/${encodeURIComponent(productId)}${q}`);
     return res?.data ?? null;
   },
 
-  async lookupByCode(code) {
-    const res = await apiRequest(`/api/products/lookup?code=${encodeURIComponent(code)}`);
+  async lookupByCode(code, options = {}) {
+    const params = new URLSearchParams({ code });
+    if (options.branchCode) params.set('branchCode', options.branchCode);
+    if (options.organizationId) params.set('organizationId', options.organizationId);
+    if (options.atUtc) params.set('atUtc', options.atUtc);
+    const res = await apiRequest(`/api/products/lookup?${params.toString()}`);
     return res?.data ?? null;
   },
 
@@ -59,8 +67,54 @@ export const catalogService = {
     return res?.data ?? null;
   },
 
-  async setVariantPrice(variantId, price) {
-    const res = await apiRequest(`/api/variants/${encodeURIComponent(variantId)}/price`, { method: 'POST', body: { price } });
+  async setVariantPrice(variantId, price, options = {}) {
+    const res = await apiRequest(`/api/variants/${encodeURIComponent(variantId)}/price`, {
+      method: 'POST',
+      body: {
+        price,
+        ...(options.branchCode ? { branchCode: options.branchCode } : {}),
+        ...(options.buyPrice !== undefined ? { buyPrice: options.buyPrice } : {}),
+        ...(options.originalPrice !== undefined ? { originalPrice: options.originalPrice } : {}),
+      },
+    });
+    return res?.data ?? null;
+  },
+
+  async upsertBranchVariantCatalog(variantId, payload) {
+    const res = await apiRequest(`/api/variants/${encodeURIComponent(variantId)}/branch-catalog`, {
+      method: 'PUT',
+      body: payload,
+    });
+    return res?.data ?? null;
+  },
+
+  async getBranchCatalog(productId, branchCode = '') {
+    const q = branchCode ? `?branchCode=${encodeURIComponent(branchCode)}` : '';
+    const res = await apiRequest(`/api/products/${encodeURIComponent(productId)}/branch-catalog${q}`);
+    return res?.data ?? [];
+  },
+
+  async listCatalogCodes(options = {}) {
+    const params = new URLSearchParams();
+    if (options.branchCode) params.set('branchCode', options.branchCode);
+    if (options.productId) params.set('productId', options.productId);
+    if (options.codeValue) params.set('codeValue', options.codeValue);
+    if (options.includeRetired !== undefined) params.set('includeRetired', String(options.includeRetired));
+    const q = params.toString() ? `?${params.toString()}` : '';
+    const res = await apiRequest(`/api/products/codes${q}`);
+    return res?.data ?? [];
+  },
+
+  async assignCatalogCode(payload) {
+    const res = await apiRequest('/api/products/codes', { method: 'POST', body: payload });
+    return res?.data ?? null;
+  },
+
+  async retireCatalogCode(codeAssignmentId, payload = {}) {
+    const res = await apiRequest(`/api/products/codes/${encodeURIComponent(codeAssignmentId)}/retire`, {
+      method: 'POST',
+      body: payload,
+    });
     return res?.data ?? null;
   },
 
@@ -190,6 +244,16 @@ export const catalogService = {
 
   async calculateFormulaPrice(payload) {
     const res = await apiRequest('/api/pricing/calculate', { method: 'POST', body: payload });
+    return res?.data ?? null;
+  },
+
+  async calculateBuybackPrice(payload) {
+    const res = await apiRequest('/api/pricing/calculate-buyback', { method: 'POST', body: payload });
+    return res?.data ?? null;
+  },
+
+  async calculateTradeInPrice(payload) {
+    const res = await apiRequest('/api/pricing/calculate-trade-in', { method: 'POST', body: payload });
     return res?.data ?? null;
   },
 

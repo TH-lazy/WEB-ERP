@@ -479,5 +479,27 @@ namespace InventoryService.Repositories
                 },
                 commandType: CommandType.StoredProcedure);
         }
+
+        public async Task<dynamic> BuybackReceiveAsync(BuybackReceiveRequest req)
+        {
+            using IDbConnection connection = _context.CreateConnection();
+            return await connection.QueryFirstAsync<dynamic>(
+                "inv.usp_InventoryBalance_BuybackReceive",
+                new
+                {
+                    req.RefNo,
+                    req.OrganizationId,
+                    req.WarehouseRef,
+                    req.ProductRef,
+                    req.VariantRef,
+                    req.SkuCode,
+                    req.ProductName,
+                    UnitCode = string.IsNullOrWhiteSpace(req.UnitCode) ? "CHI" : req.UnitCode.Trim().ToUpperInvariant(),
+                    req.Qty,
+                    req.UnitCost,
+                    Reason = string.IsNullOrWhiteSpace(req.Reason) ? "Thu mua / Thu đổi tại quầy POS" : req.Reason.Trim()
+                },
+                commandType: CommandType.StoredProcedure);
+        }
     }
 }

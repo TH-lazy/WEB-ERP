@@ -121,13 +121,16 @@ namespace OrderService.Repositories
             Guid orderId,
             string orderNo,
             CreateOrderRequest request,
+            string transactionType,
             decimal subTotal,
             decimal lineDiscountTotal,
             decimal orderDiscountTotal,
             decimal taxTotal,
             decimal grandTotal,
+            decimal buybackTotal,
+            decimal netSettlementAmount,
             DateTime expiresAtUtc,
-            List<(ComputedOrderLine Line, Guid MsgId)> reservedLines)
+            List<(ComputedOrderLine Line, Guid? MsgId, decimal? UnitCostSnapshot, decimal BaseQtySnapshot)> preparedLines)
         {
             var linesTable = new DataTable();
             linesTable.Columns.Add("OrderLineId", typeof(Guid));
@@ -147,9 +150,21 @@ namespace OrderService.Repositories
             linesTable.Columns.Add("TaxAmount", typeof(decimal));
             linesTable.Columns.Add("LineTotal", typeof(decimal));
             linesTable.Columns.Add("ReserveMessageId", typeof(Guid));
+            linesTable.Columns.Add("LineType", typeof(string));
+            linesTable.Columns.Add("BaseUnitCodeSnapshot", typeof(string));
+            linesTable.Columns.Add("BaseQtySnapshot", typeof(decimal));
+            linesTable.Columns.Add("ConversionFactorSnapshot", typeof(decimal));
+            linesTable.Columns.Add("PricingModeSnapshot", typeof(string));
+            linesTable.Columns.Add("PricingParametersJson", typeof(string));
+            linesTable.Columns.Add("UnitCostSnapshot", typeof(decimal));
+            linesTable.Columns.Add("MatchedCodeSnapshot", typeof(string));
 
-            foreach (var (line, msgId) in reservedLines)
+            foreach (var (line, msgId, unitCostSnapshot, baseQtySnapshot) in preparedLines)
             {
+                var convFactor = line.Raw.ConversionFactorSnapshot > 0 ? line.Raw.ConversionFactorSnapshot : 1m;
+                var baseUnit = string.IsNullOrWhiteSpace(line.Raw.BaseUnitCodeSnapshot)
+                    ? line.Raw.UnitCodeSnapshot
+                    : line.Raw.BaseUnitCodeSnapshot.Trim().ToUpperInvariant();
                 linesTable.Rows.Add(
                     Guid.NewGuid(),
                     line.LineNumber,
@@ -164,10 +179,18 @@ namespace OrderService.Repositories
                     line.Raw.UnitPrice,
                     line.Raw.LineDiscount,
                     line.AllocatedOrderDiscount,
-                    line.Raw.TaxRate,
+                    line.IsBuyback ? 0m : line.Raw.TaxRate,
                     line.TaxAmount,
                     line.NetLineTotal,
-                    msgId);
+                    msgId.HasValue ? msgId.Value : DBNull.Value,
+                    line.IsBuyback ? "BUYBACK" : "SALE",
+                    baseUnit,
+                    baseQtySnapshot,
+                    convFactor,
+                    string.IsNullOrWhiteSpace(line.Raw.PricingModeSnapshot) ? "FIXED" : line.Raw.PricingModeSnapshot.Trim().ToUpperInvariant(),
+                    (object?)line.Raw.PricingParametersJson ?? DBNull.Value,
+                    unitCostSnapshot.HasValue ? unitCostSnapshot.Value : DBNull.Value,
+                    (object?)(string.IsNullOrWhiteSpace(line.Raw.MatchedCodeSnapshot) ? line.Raw.SkuCode : line.Raw.MatchedCodeSnapshot.Trim().ToUpperInvariant()) ?? DBNull.Value);
             }
 
             var p = new DynamicParameters();
@@ -177,7 +200,9 @@ namespace OrderService.Repositories
             p.Add("@OriginalOrderId", request.OriginalOrderId, DbType.Guid);
             p.Add("@Channel", request.Channel, DbType.String);
             p.Add("@OrganizationId", request.OrganizationId, DbType.Guid);
+            p.Add("@BranchCode", string.IsNullOrWhiteSpace(request.BranchCode) ? null : request.BranchCode.Trim().ToUpperInvariant(), DbType.String);
             p.Add("@WarehouseRef", request.WarehouseRef, DbType.String);
+            p.Add("@TransactionType", transactionType, DbType.String);
             p.Add("@CustomerRef", request.CustomerRef, DbType.String);
             p.Add("@CustomerName", request.CustomerName, DbType.String);
             p.Add("@CustomerPhone", request.CustomerPhone, DbType.String);
@@ -190,6 +215,8 @@ namespace OrderService.Repositories
             p.Add("@ShippingFee", Math.Max(0m, request.ShippingFee), DbType.Decimal);
             p.Add("@TaxAmount", taxTotal, DbType.Decimal);
             p.Add("@GrandTotal", grandTotal, DbType.Decimal);
+            p.Add("@BuybackTotal", buybackTotal, DbType.Decimal);
+            p.Add("@NetSettlementAmount", netSettlementAmount, DbType.Decimal);
             p.Add("@ExpiresAtUtc", expiresAtUtc, DbType.DateTime2);
             p.Add("@PromotionCode", request.PromotionCode, DbType.String);
             p.Add("@Notes", request.Notes, DbType.String);

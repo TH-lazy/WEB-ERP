@@ -78,21 +78,49 @@ namespace OrderService.Services
 
             foreach (var l in sortedRaw)
             {
+                if (l.ProductRef == Guid.Empty || l.VariantRef == Guid.Empty)
+                    throw new BusinessException("Mỗi dòng đơn hàng bắt buộc truyền đúng định danh ProductRef và VariantRef hợp lệ.");
                 if (l.Qty <= 0) throw new BusinessException("Số lượng sản phẩm phải lớn hơn 0.", ErrorCodes.InvalidQuantity);
+                if (l.ConversionFactorSnapshot <= 0) throw new BusinessException("Hệ số quy đổi đơn vị phải lớn hơn 0.");
                 if (l.UnitPrice < 0 || l.LineDiscount < 0) throw new BusinessException("Đơn giá và chiết khấu dòng không được âm.");
+                if (l.UnitCostSnapshot.HasValue && l.UnitCostSnapshot.Value < 0) throw new BusinessException("Giá vốn chốt tại thời điểm giao dịch không được âm.");
+                if (!string.IsNullOrWhiteSpace(l.PricingParametersJson))
+                {
+                    try { using var _ = JsonDocument.Parse(l.PricingParametersJson); }
+                    catch { throw new BusinessException("PricingParametersJson không đúng định dạng JSON."); }
+                }
             }
 
+            var transactionType = OrderDomainRules.ResolveTransactionType(request.TransactionType, sortedRaw);
             var computedLines = OrderDomainRules.ComputeLinesWithProration(sortedRaw, request.WarehouseRef, request.OrderDiscountAmount);
             var orderId = Guid.NewGuid();
-            var orderNo = $"SO-{DateTime.UtcNow:yyyyMMddHHmmss}-{Random.Shared.Next(100, 999)}";
+            var orderNoPrefix = transactionType == "BUYBACK" ? "BB" : (transactionType == "TRADE_IN" ? "TI" : "SO");
+            var orderNo = $"{orderNoPrefix}-{DateTime.UtcNow:yyyyMMddHHmmss}-{Random.Shared.Next(100, 999)}";
             var expiresAtUtc = DateTime.UtcNow.AddMinutes(Math.Max(5, request.ReservationMinutes));
             var inventoryClient = _httpFactory.CreateClient("InventoryApi");
-            var reservedSuccess = new List<(ComputedOrderLine Line, Guid MsgId)>();
+            var reservedSuccess = new List<(ComputedOrderLine Line, Guid MsgId, decimal ReserveQty)>();
+            var preparedLines = new List<(ComputedOrderLine Line, Guid? MsgId, decimal? UnitCostSnapshot, decimal BaseQtySnapshot)>();
 
             try
             {
                 foreach (var line in computedLines)
                 {
+                    var convFactor = line.Raw.ConversionFactorSnapshot > 0 ? line.Raw.ConversionFactorSnapshot : 1m;
+                    var baseQty = line.Raw.BaseQtySnapshot.HasValue && line.Raw.BaseQtySnapshot.Value > 0
+                        ? line.Raw.BaseQtySnapshot.Value
+                        : Math.Round(line.Raw.Qty * convFactor, 6, MidpointRounding.AwayFromZero);
+
+                    if (line.IsBuyback)
+                    {
+                        // Thu mua / Thu đổi theo BuyPrice: giá thu mua chính là giá vốn đầu vào của dòng hàng
+                        var buybackUnitCost = line.Raw.UnitCostSnapshot ?? line.Raw.UnitPrice;
+                        preparedLines.Add((line, null, buybackUnitCost, baseQty));
+                        continue;
+                    }
+
+                    var reserveQty = Math.Round(baseQty, 3, MidpointRounding.AwayFromZero);
+                    if (reserveQty <= 0) reserveQty = line.Raw.Qty;
+
                     var msgId = Guid.NewGuid();
                     var res = await inventoryClient.PostAsJsonAsync("/api/InventoryBalance/reserve", new
                     {
@@ -102,7 +130,7 @@ namespace OrderService.Services
                         refLine = line.LineNumber,
                         variantRef = line.Raw.VariantRef,
                         skuCode = line.Raw.SkuCode,
-                        qty = line.Raw.Qty
+                        qty = reserveQty
                     });
 
                     if (!res.IsSuccessStatusCode)
@@ -111,30 +139,85 @@ namespace OrderService.Services
                         throw new BusinessException($"Không thể giữ chỗ SKU {line.Raw.SkuCode} tại kho {line.WarehouseRef}: {body}", ErrorCodes.NotEnoughStock);
                     }
 
-                    reservedSuccess.Add((line, msgId));
+                    reservedSuccess.Add((line, msgId, reserveQty));
+
+                    // Chốt giá vốn tại thời điểm giao dịch (AvgCost từ InventoryService × hệ số quy đổi đơn vị)
+                    decimal? capturedUnitCost = line.Raw.UnitCostSnapshot;
+                    if (!capturedUnitCost.HasValue)
+                    {
+                        try
+                        {
+                            var wh = Uri.EscapeDataString(line.WarehouseRef);
+                            var costDoc = await inventoryClient.GetFromJsonAsync<JsonElement>($"/api/InventoryBalance/avg-cost?warehouseRef={wh}&variantRef={line.Raw.VariantRef}");
+                            if (costDoc.TryGetProperty("data", out var dataEl) && dataEl.TryGetProperty("avgCost", out var avgEl) && avgEl.TryGetDecimal(out var avgCost) && avgCost >= 0)
+                            {
+                                capturedUnitCost = Math.Round(avgCost * convFactor, 4, MidpointRounding.AwayFromZero);
+                            }
+                        }
+                        catch { /* Fallback best-effort nếu kho chưa có giá vốn */ }
+                    }
+
+                    preparedLines.Add((line, msgId, capturedUnitCost, baseQty));
                 }
 
-                var subTotal = computedLines.Sum(l => l.Raw.Qty * l.Raw.UnitPrice);
-                var lineDiscountTotal = computedLines.Sum(l => l.Raw.LineDiscount);
-                var orderDiscountTotal = computedLines.Sum(l => l.AllocatedOrderDiscount);
-                var taxTotal = computedLines.Sum(l => l.TaxAmount);
-                var grandTotal = computedLines.Sum(l => l.NetLineTotal) + Math.Max(0m, request.ShippingFee);
+                var saleLines = computedLines.Where(l => !l.IsBuyback).ToList();
+                var buybackLines = computedLines.Where(l => l.IsBuyback).ToList();
+
+                var subTotal = saleLines.Sum(l => l.Raw.Qty * l.Raw.UnitPrice);
+                var lineDiscountTotal = saleLines.Sum(l => l.Raw.LineDiscount);
+                var orderDiscountTotal = saleLines.Sum(l => l.AllocatedOrderDiscount);
+                var taxTotal = saleLines.Sum(l => l.TaxAmount);
+                var grandTotal = saleLines.Sum(l => l.NetLineTotal) + Math.Max(0m, request.ShippingFee);
+                var buybackTotal = buybackLines.Sum(l => l.NetLineTotal);
+                var netSettlementAmount = grandTotal - buybackTotal;
 
                 await _repo.CreateAsync(
-                    orderId, orderNo, request,
+                    orderId, orderNo, request, transactionType,
                     subTotal, lineDiscountTotal, orderDiscountTotal, taxTotal, grandTotal,
-                    expiresAtUtc, reservedSuccess);
+                    buybackTotal, netSettlementAmount,
+                    expiresAtUtc, preparedLines);
+
+                // Với các dòng thu mua (BUYBACK / TRADE_IN), nhập tồn kho ngay với giá vốn = BuyPrice
+                foreach (var (line, _, unitCostSnapshot, baseQtySnapshot) in preparedLines.Where(x => x.Line.IsBuyback))
+                {
+                    try
+                    {
+                        await inventoryClient.PostAsJsonAsync("/api/InventoryBalance/buyback-receive", new
+                        {
+                            refNo = orderNo,
+                            organizationId = request.OrganizationId,
+                            warehouseRef = line.WarehouseRef,
+                            productRef = line.Raw.ProductRef,
+                            variantRef = line.Raw.VariantRef,
+                            skuCode = line.Raw.SkuCode,
+                            productName = line.Raw.ProductNameSnapshot,
+                            unitCode = line.Raw.BaseUnitCodeSnapshot ?? line.Raw.UnitCodeSnapshot,
+                            qty = Math.Round(baseQtySnapshot, 3, MidpointRounding.AwayFromZero),
+                            unitCost = unitCostSnapshot ?? line.Raw.UnitPrice,
+                            reason = $"Thu mua/Thu đổi từ chứng từ {orderNo}"
+                        });
+                    }
+                    catch { /* Best-effort inbound sync */ }
+                }
 
                 return (new
                 {
                     orderId,
                     orderNo,
+                    transactionType,
+                    branchCode = request.BranchCode,
                     grandTotal,
+                    buybackTotal,
+                    netSettlementAmount,
                     orderDiscountAllocated = orderDiscountTotal,
                     taxAmount = taxTotal,
                     expiresAtUtc,
-                    status = "RESERVED"
-                }, "Tạo đơn hàng V2 và giữ chỗ tồn kho thành công.");
+                    status = transactionType == "BUYBACK" ? "COMPLETED" : "RESERVED"
+                }, transactionType == "BUYBACK"
+                    ? "Chốt phiếu thu mua theo BuyPrice thành công."
+                    : transactionType == "TRADE_IN"
+                        ? "Chốt giao dịch thu đổi (bán mới & thu mua cũ) thành công."
+                        : "Tạo đơn hàng V2 và giữ chỗ tồn kho thành công.");
             }
             catch (SqlException ex)
             {
@@ -443,9 +526,9 @@ namespace OrderService.Services
         private static async Task ReleaseReservedLinesAsync(
             HttpClient inventoryClient,
             string orderNo,
-            List<(ComputedOrderLine Line, Guid MsgId)> reservedSuccess)
+            List<(ComputedOrderLine Line, Guid MsgId, decimal ReserveQty)> reservedSuccess)
         {
-            foreach (var (line, _) in reservedSuccess)
+            foreach (var (line, _, reserveQty) in reservedSuccess)
             {
                 try
                 {
@@ -456,7 +539,7 @@ namespace OrderService.Services
                         warehouseRef = line.WarehouseRef,
                         refLine = line.LineNumber,
                         variantRef = line.Raw.VariantRef,
-                        qty = line.Raw.Qty
+                        qty = reserveQty
                     });
                 }
                 catch { /* Best-effort compensating release */ }
