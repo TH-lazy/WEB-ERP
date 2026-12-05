@@ -65,6 +65,16 @@ namespace CrmService.Services
             catch (SqlException ex) { throw MapSqlException(ex); }
         }
 
+        public async Task<(Guid CustomerId, string CustomerCode, bool IsCreated)> SyncStorefrontCustomerAsync(SyncStorefrontCustomerRequest req)
+        {
+            if (req.OrganizationId == Guid.Empty)
+                throw new BusinessException("Thiếu OrganizationId khi đồng bộ khách hàng Storefront.");
+            if (string.IsNullOrWhiteSpace(req.FullName) || string.IsNullOrWhiteSpace(req.Phone))
+                throw new BusinessException("Họ tên và số điện thoại là bắt buộc.");
+            try { return await _repo.UpsertFromStorefrontAsync(req); }
+            catch (SqlException ex) { throw MapSqlException(ex); }
+        }
+
         public async Task UpdateCustomerAsync(Guid customerId, UpdateCustomerRequest req)
         {
             if (string.IsNullOrWhiteSpace(req.FullName))

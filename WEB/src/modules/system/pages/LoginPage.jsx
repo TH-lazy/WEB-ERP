@@ -23,14 +23,17 @@ const GROUP_LABELS = {
   SALES: 'Bán hàng',
 };
 
+const IS_DEV = import.meta.env.DEV;
+
 function LoginPage() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const { loginAdmin, activeOrg, isPortLocked } = useTenantAuth();
   const { preferences, resolvedAccent, openAppearanceDrawer } = useAppearance();
 
-  const [username, setUsername] = useState(() => activeOrg?.demoAdminUsername || 'admin_mobile');
-  const [password, setPassword] = useState('Admin@123');
+  // U5 (Security): Chỉ điền sẵn tài khoản mẫu trong môi trường DEV; bản Production khởi tạo rỗng hoàn toàn
+  const [username, setUsername] = useState(() => (IS_DEV ? activeOrg?.demoAdminUsername || 'admin_mobile' : ''));
+  const [password, setPassword] = useState(() => (IS_DEV ? 'Admin@123' : ''));
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState(null);
 
@@ -127,9 +130,9 @@ function LoginPage() {
         <div
           style={{
             width: '100%',
-            maxWidth: 1020,
+            maxWidth: IS_DEV ? 1020 : 480,
             display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))',
+            gridTemplateColumns: IS_DEV ? 'repeat(auto-fit, minmax(340px, 1fr))' : '1fr',
             gap: '1.5rem',
             alignItems: 'start',
           }}
@@ -172,9 +175,10 @@ function LoginPage() {
                 <User size={16} />
                 <input
                   required
+                  autoComplete="username"
                   value={username}
                   onChange={(e) => setUsername(e.target.value)}
-                  placeholder={`VD: ${activeOrg?.demoAdminUsername || 'admin_mobile'}`}
+                  placeholder={IS_DEV ? `VD: ${activeOrg?.demoAdminUsername || 'admin_mobile'}` : 'Nhập tên đăng nhập...'}
                 />
               </div>
             </div>
@@ -186,6 +190,7 @@ function LoginPage() {
                 <input
                   type="password"
                   required
+                  autoComplete="current-password"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="Nhập mật khẩu..."
@@ -198,8 +203,9 @@ function LoginPage() {
             </button>
           </form>
 
-          {/* Right: Store Admin Account Selector */}
-          <div className="card" style={{ padding: '1.65rem', display: 'grid', gap: '0.9rem' }}>
+          {/* Right: Store Admin Account Selector (DEV-only — ẩn hoàn toàn trên Production build) */}
+          {IS_DEV && (
+            <div className="card" style={{ padding: '1.65rem', display: 'grid', gap: '0.9rem' }}>
             <div>
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.25rem' }}>
                 <Building2 size={18} className="text-primary" />
@@ -264,6 +270,7 @@ function LoginPage() {
               })}
             </div>
           </div>
+          )}
         </div>
       </div>
     </div>

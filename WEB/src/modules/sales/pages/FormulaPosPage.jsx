@@ -721,12 +721,20 @@ export default function FormulaPosPage() {
 
   const filteredQuickProducts = useMemo(() => {
     const kw = scanText.trim().toLowerCase();
-    if (!kw) return products.slice(0, 8);
-    return products
-      .filter((p) => {
-        const hay = `${p.productCode || ''} ${p.productName || ''} ${p.sku || ''} ${p.barcode || ''}`.toLowerCase();
-        return hay.includes(kw);
+    const mapped = products
+      .map((p) => {
+        const id = p?.productId || p?.ProductId || p?.id || '';
+        const name = String(p?.productName || p?.ProductName || p?.name || p?.variantName || '').trim();
+        const code = String(
+          p?.productCode || p?.ProductCode || p?.defaultSku || p?.DefaultSku || p?.skuCode || p?.SkuCode || p?.sku || p?.SKU || ''
+        ).trim();
+        const barcode = String(p?.barcode || p?.Barcode || '').trim();
+        return { raw: p, id, name, code, barcode };
       })
+      .filter((x) => x.name || x.code);
+    if (!kw) return mapped.slice(0, 8);
+    return mapped
+      .filter((x) => `${x.code} ${x.name} ${x.barcode}`.toLowerCase().includes(kw))
       .slice(0, 8);
   }, [products, scanText]);
 
@@ -919,28 +927,34 @@ export default function FormulaPosPage() {
             {/* Quick pick chips from catalog */}
             <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
               <span className="text-muted" style={{ fontSize: '0.75rem' }}>Chọn nhanh:</span>
-              {filteredQuickProducts.map((p) => (
-                <button
-                  key={p.productId}
-                  type="button"
-                  className="btn-secondary"
-                  style={{ fontSize: '0.75rem', padding: '0.22rem 0.55rem' }}
-                  onClick={async () => {
-                    try {
-                      const hit = await catalogService.lookupByCode(p.productCode || p.sku);
-                      if (hit?.requiresVariantSelection) {
-                        setVariantPicker({ hit, forcedQty: null });
-                      } else if (hit) {
-                        addHitToGrid(hit, null);
+              {filteredQuickProducts.map((item, idx) => {
+                const label = item.name && item.code
+                  ? `${item.name} (${item.code})`
+                  : item.name || item.code;
+                const lookupKey = item.code || item.name;
+                return (
+                  <button
+                    key={item.id || `${lookupKey}-${idx}`}
+                    type="button"
+                    className="btn-secondary"
+                    style={{ fontSize: '0.75rem', padding: '0.22rem 0.55rem' }}
+                    onClick={async () => {
+                      try {
+                        const hit = await catalogService.lookupByCode(lookupKey);
+                        if (hit?.requiresVariantSelection) {
+                          setVariantPicker({ hit, forcedQty: null });
+                        } else if (hit) {
+                          addHitToGrid(hit, null);
+                        }
+                      } catch (err) {
+                        setFeedback({ type: 'error', text: err?.message || 'Không tra cứu được sản phẩm.' });
                       }
-                    } catch (err) {
-                      setFeedback({ type: 'error', text: err?.message || 'Không tra cứu được sản phẩm.' });
-                    }
-                  }}
-                >
-                  {p.productName} ({p.productCode})
-                </button>
-              ))}
+                    }}
+                  >
+                    {label}
+                  </button>
+                );
+              })}
             </div>
           </div>
 

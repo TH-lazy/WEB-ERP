@@ -25,6 +25,17 @@ import Pagination from '../../../components/Pagination';
 import VietQrPaymentBox from '../../../components/pos/VietQrPaymentBox';
 import ReceiptPrintModal from '../../../components/pos/ReceiptPrintModal';
 import { formatVnd } from '../../../data/multiIndustrySeed';
+import { formatDateTimeVN } from '../../../utils/dateFormat';
+
+const PAYMENT_STATUS_META = {
+  UNPAID: { label: 'Chưa thu', cls: 'badge-warning' },
+  PARTIAL_PAID: { label: 'Thu một phần', cls: 'badge-info' },
+  PAID: { label: 'Đã thu đủ', cls: 'badge-success' },
+  OVERPAID: { label: 'Thu dư', cls: 'badge-success' },
+  REFUNDED: { label: 'Đã hoàn tiền', cls: 'badge-neutral' },
+  PARTIAL_REFUNDED: { label: 'Hoàn một phần', cls: 'badge-warning' },
+  DISPUTED: { label: 'Tranh chấp', cls: 'badge-error' },
+};
 
 const ORDER_STATUS_META = {
   PENDING_CONFIRMATION: { label: 'Chờ xác nhận', cls: 'badge-warning' },
@@ -106,6 +117,14 @@ function OrderList() {
 
   const [cancelModalOpen, setCancelModalOpen] = useState(false);
   const [cancelReason, setCancelReason] = useState('');
+
+  const [invoiceModalOpen, setInvoiceModalOpen] = useState(false);
+  const [invoiceForm, setInvoiceForm] = useState({
+    buyerTaxCode: '',
+    buyerCompanyName: '',
+    buyerAddress: '',
+    buyerEmail: '',
+  });
 
   const [receiptData, setReceiptData] = useState(null);
 
@@ -411,20 +430,35 @@ function OrderList() {
     }
   };
 
-  // --- Action 6: Issue VAT Invoice ---
-  const handleIssueInvoice = async () => {
+  // --- Action 6: Open TT78 VAT Invoice Modal (U1 — replaces window.prompt) ---
+  const openInvoiceModal = () => {
+    const o = selectedOrder?.order || {};
+    setInvoiceForm({
+      buyerTaxCode: '',
+      buyerCompanyName: o.customerName || o.CustomerName || '',
+      buyerAddress: o.shippingAddress || o.ShippingAddress || '',
+      buyerEmail: '',
+    });
+    setInvoiceModalOpen(true);
+  };
+
+  const submitIssueInvoice = async (e, personalOnly = false) => {
+    if (e) e.preventDefault();
     const o = selectedOrder?.order || {};
     const orderId = o.orderId || o.OrderId;
     const orderNo = o.orderNo || o.OrderNo;
     if (!orderId) return;
-    const taxCode = window.prompt(`Nhập Mã số thuế người mua cho đơn ${orderNo} (bỏ trống nếu xuất cá nhân):`, '');
-    if (taxCode === null) return;
     setBusyAction('invoice');
     setFeedback(null);
     try {
-      const res = await orderService.issueInvoice(orderId, taxCode.trim());
+      const taxCode = personalOnly ? '' : invoiceForm.buyerTaxCode.trim();
+      const res = await orderService.issueInvoice(orderId, taxCode);
       const invNo = res?.data?.invoiceNo || res?.data?.InvoiceNo || 'VAT-OK';
-      setFeedback({ type: 'success', text: `Đã phát hành Hóa đơn GTGT (${invNo}) cho đơn ${orderNo}.` });
+      setInvoiceModalOpen(false);
+      setFeedback({
+        type: 'success',
+        text: `Đã phát hành Hóa đơn GTGT (${invNo}) theo NĐ 123/TT 78 cho đơn ${orderNo}${taxCode ? ` · MST: ${taxCode}` : ' (Khách cá nhân)'}.`,
+      });
       await refreshSelectedAndList(orderId);
     } catch (err) {
       setFeedback({ type: 'error', text: err?.message || 'Không thể phát hành hóa đơn GTGT.' });
@@ -459,8 +493,8 @@ function OrderList() {
       orgHotline: activeOrg?.hotline || '',
       orderNo: o.orderNo || o.OrderNo,
       createdAt: (o.createdAtUtc || o.CreatedAtUtc)
-        ? new Date(o.createdAtUtc || o.CreatedAtUtc).toLocaleString('vi-VN')
-        : new Date().toLocaleString('vi-VN'),
+        ? formatDateTimeVN(o.createdAtUtc || o.CreatedAtUtc)
+        : formatDateTimeVN(new Date()),
       cashier: o.confirmedBy || o.ConfirmedBy || actorName,
       customer: {
         fullName: o.customerName || o.CustomerName || 'Khách lẻ',
@@ -482,6 +516,12 @@ function OrderList() {
   const renderStatusBadge = (status) => {
     const code = String(status || '').toUpperCase();
     const meta = ORDER_STATUS_META[code] || { label: code, cls: 'badge-neutral' };
+    return <span className={`badge ${meta.cls}`}>{meta.label}</span>;
+  };
+
+  const renderPaymentStatusBadge = (payStatus) => {
+    const code = String(payStatus || 'UNPAID').toUpperCase();
+    const meta = PAYMENT_STATUS_META[code] || { label: code, cls: 'badge-neutral' };
     return <span className={`badge ${meta.cls}`}>{meta.label}</span>;
   };
 
@@ -699,11 +739,7 @@ function OrderList() {
                         </div>
                       )}
                     </td>
-                    <td>
-                      <span className={`badge ${payStatus === 'PAID' || payStatus === 'OVERPAID' ? 'badge-success' : 'badge-warning'}`}>
-                        {payStatus}
-                      </span>
-                    </td>
+                    <td>{renderPaymentStatusBadge(payStatus)}</td>
                     <td>{renderStatusBadge(status)}</td>
                     <td>
                       <div className="actions-cell">
@@ -750,9 +786,7 @@ function OrderList() {
               <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                 <h2 style={{ margin: 0, fontSize: '1.18rem' }}>Đơn hàng {selOrderNo}</h2>
                 {renderStatusBadge(selStatus)}
-                <span className={`badge ${selPayStatus === 'PAID' ? 'badge-success' : 'badge-warning'}`}>
-                  {selPayStatus}
-                </span>
+                {renderPaymentStatusBadge(selPayStatus)}
                 <span className="badge badge-neutral">{selHeader.channel || selHeader.Channel || 'POS'}</span>
               </div>
               <div className="text-muted" style={{ fontSize: '0.84rem', marginTop: 4 }}>
@@ -858,7 +892,7 @@ function OrderList() {
                 <button
                   type="button"
                   className="btn-outline"
-                  onClick={handleIssueInvoice}
+                  onClick={openInvoiceModal}
                   disabled={busyAction === 'invoice'}
                 >
                   <FileText size={15} /> {busyAction === 'invoice' ? 'Đang phát hành...' : 'Xuất Hóa đơn GTGT'}
@@ -916,7 +950,8 @@ function OrderList() {
               <strong>Lịch sử trạng thái ({(selectedOrder.histories || []).length})</strong>
               {(selectedOrder.histories || []).map((h, idx) => (
                 <div key={h.historyId || h.HistoryId || idx} className="text-muted">
-                  • <strong>{h.toStatus || h.ToStatus}</strong>: {h.reason || h.Reason || ''} ({h.changedBy || h.ChangedBy || 'system'})
+                  • <strong>{ORDER_STATUS_META[String(h.toStatus || h.ToStatus || '').toUpperCase()]?.label || (h.toStatus || h.ToStatus)}</strong>: {h.reason || h.Reason || ''} ({h.changedBy || h.ChangedBy || 'system'}
+                  {(h.changedAtUtc || h.ChangedAtUtc) ? ` · ${formatDateTimeVN(h.changedAtUtc || h.ChangedAtUtc)}` : ''})
                 </div>
               ))}
               {(selectedOrder.shipments || []).length > 0 && (
@@ -1157,6 +1192,69 @@ function OrderList() {
               <button type="submit" className="btn-primary" disabled={busyAction === 'cancel'}>
                 {busyAction === 'cancel' ? 'Đang hủy...' : 'Xác nhận hủy đơn'}
               </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* MODAL 5: XUẤT HÓA ĐƠN ĐIỆN TỬ GTGT CHUẨN NĐ 123 / TT 78 (U1) */}
+      {invoiceModalOpen && (
+        <div role="dialog" aria-modal="true" aria-label="Xuất Hóa đơn GTGT" style={{ position: 'fixed', inset: 0, zIndex: 1100, background: 'rgba(15, 23, 42, 0.55)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '1rem' }}>
+          <form onSubmit={(e) => submitIssueInvoice(e, false)} className="card" style={{ width: '100%', maxWidth: 520, display: 'grid', gap: '0.95rem' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <h3 style={{ margin: 0 }}>Xuất Hóa đơn GTGT (NĐ 123 / TT 78) — {selOrderNo}</h3>
+              <button type="button" className="btn-icon-sm" onClick={() => setInvoiceModalOpen(false)}><X size={16} /></button>
+            </div>
+            <div className="input-group-grid">
+              <div className="input-field">
+                <label>Mã số thuế người mua</label>
+                <input
+                  value={invoiceForm.buyerTaxCode}
+                  onChange={(e) => setInvoiceForm((f) => ({ ...f, buyerTaxCode: e.target.value }))}
+                  placeholder="VD: 0312345678 (bỏ trống nếu cá nhân)"
+                />
+              </div>
+              <div className="input-field">
+                <label>Email nhận HĐĐT</label>
+                <input
+                  type="email"
+                  value={invoiceForm.buyerEmail}
+                  onChange={(e) => setInvoiceForm((f) => ({ ...f, buyerEmail: e.target.value }))}
+                  placeholder="ketoan@congty.vn"
+                />
+              </div>
+            </div>
+            <div className="input-field">
+              <label>Tên công ty / Người mua</label>
+              <input
+                value={invoiceForm.buyerCompanyName}
+                onChange={(e) => setInvoiceForm((f) => ({ ...f, buyerCompanyName: e.target.value }))}
+                placeholder="Công ty TNHH ... hoặc Họ tên người mua"
+              />
+            </div>
+            <div className="input-field">
+              <label>Địa chỉ xuất hóa đơn</label>
+              <input
+                value={invoiceForm.buyerAddress}
+                onChange={(e) => setInvoiceForm((f) => ({ ...f, buyerAddress: e.target.value }))}
+                placeholder="Địa chỉ đăng ký kinh doanh / Địa chỉ khách hàng"
+              />
+            </div>
+            <div style={{ display: 'flex', justifyContent: 'space-between', gap: '0.6rem', flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                className="btn-outline"
+                disabled={busyAction === 'invoice'}
+                onClick={() => submitIssueInvoice(null, true)}
+              >
+                Xuất hóa đơn cá nhân (không MST)
+              </button>
+              <div style={{ display: 'flex', gap: '0.5rem' }}>
+                <button type="button" className="btn-outline" onClick={() => setInvoiceModalOpen(false)}>Đóng</button>
+                <button type="submit" className="btn-primary" disabled={busyAction === 'invoice'}>
+                  {busyAction === 'invoice' ? 'Đang phát hành...' : 'Phát hành Hóa đơn GTGT'}
+                </button>
+              </div>
             </div>
           </form>
         </div>

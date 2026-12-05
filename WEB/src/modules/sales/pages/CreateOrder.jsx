@@ -33,6 +33,7 @@ import { useAppearance } from '../../../context/AppearanceContext';
 import { useTenantAuth } from '../../../context/TenantAuthContext';
 import { formatVnd } from '../../../data/multiIndustrySeed';
 import { parseScaleEan13 } from '../../../utils/scaleBarcodeParser';
+import { getIndustryCapabilities } from '../../../config/industryCapabilities';
 import { playScanErrorBuzz, playScanSuccessBeep, speakPaymentConfirmed } from '../../../utils/posAudioFeedback';
 import CccdQrScannerModal from '../../../components/pos/CccdQrScannerModal';
 import HoldOrderTabs from '../../../components/pos/HoldOrderTabs';
@@ -942,7 +943,11 @@ function CreateOrder() {
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 onKeyDown={handleBarcodeEnter}
-                placeholder="Quét mã vạch / Tem cân EAN-13 (20...) / SKU nhấn Enter..."
+                placeholder={
+                  getIndustryCapabilities(activeOrg?.primaryIndustryCode).hasScaleBarcode
+                    ? 'Quét mã vạch / Tem cân EAN-13 (20...) / SKU nhấn Enter...'
+                    : 'Quét mã vạch / Serial / SKU hoặc nhập tên sản phẩm...'
+                }
               />
             </div>
             <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>

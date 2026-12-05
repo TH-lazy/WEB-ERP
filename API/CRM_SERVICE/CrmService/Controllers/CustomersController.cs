@@ -1,9 +1,11 @@
 using CrmService.Models;
 using CrmService.Services;
 using ERP.BuildingBlocks.Common;
+using ERP.BuildingBlocks.Security;
 using ERP.BuildingBlocks.Tenancy;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Configuration;
 
 namespace CrmService.Controllers
 {
@@ -13,11 +15,13 @@ namespace CrmService.Controllers
     {
         private readonly CrmAppService _service;
         private readonly TenantContext _tenant;
+        private readonly IConfiguration _config;
 
-        public CustomersController(CrmAppService service, TenantContext tenant)
+        public CustomersController(CrmAppService service, TenantContext tenant, IConfiguration config)
         {
             _service = service;
             _tenant = tenant;
+            _config = config;
         }
 
         [HttpGet("groups")]
@@ -78,6 +82,29 @@ namespace CrmService.Controllers
         {
             var (customerId, customerCode) = await _service.CreateCustomerAsync(request, _tenant.OrganizationId);
             return Ok(ApiResponse<object>.Ok(new { customerId, customerCode }, $"Tạo khách hàng ({customerCode}) thành công."));
+        }
+
+        /// <summary>
+        /// H3 (BUG-LIVE-003): Endpoint nội bộ S2S fail-closed xác thực X-Internal-Service-Key để IdentityService đồng bộ
+        /// khách hàng tự đăng ký Storefront vào CRM (idempotent theo OrganizationId + Phone, tự sinh mã KH-xxxxxx).
+        /// </summary>
+        [HttpPost("internal/sync-storefront")]
+        [AllowAnonymous]
+        public async Task<IActionResult> SyncStorefrontCustomer([FromBody] SyncStorefrontCustomerRequest request)
+        {
+            var providedKey = Request.Headers[InternalServiceKeyGuard.HeaderName].FirstOrDefault();
+            if (!InternalServiceKeyGuard.IsValid(providedKey, _config))
+            {
+                return Unauthorized(ApiResponse<object>.Fail("Không có quyền truy cập endpoint đồng bộ nội bộ.", ErrorCodes.Unauthorized));
+            }
+
+            if (request.OrganizationId == Guid.Empty && _tenant.OrganizationId.HasValue)
+                request.OrganizationId = _tenant.OrganizationId.Value;
+
+            var (customerId, customerCode, isCreated) = await _service.SyncStorefrontCustomerAsync(request);
+            return Ok(ApiResponse<object>.Ok(
+                new { customerId, customerCode, isCreated },
+                isCreated ? $"Đồng bộ mới khách hàng Storefront ({customerCode}) thành công." : $"Đã khớp khách hàng CRM hiện có ({customerCode})."));
         }
 
         [HttpPut("{customerId:guid}")]

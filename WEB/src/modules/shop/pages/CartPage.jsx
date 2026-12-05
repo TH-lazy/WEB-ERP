@@ -192,7 +192,7 @@ function CartPage() {
                 <span>{formatVnd(tax)}</span>
               </div>
               <div className="summary-row grand-total">
-                <span>Tổng thanh toán</span>
+                <span>Tổng giá trị dự kiến</span>
                 <span className="text-primary">{formatVnd(total)}</span>
               </div>
             </div>
@@ -203,7 +203,7 @@ function CartPage() {
               style={{ width: '100%' }}
               onClick={() => navigate('/checkout', { state: { coupon: coupon.trim().toUpperCase(), discount, subtotal, tax, total } })}
             >
-              Tiến hành thanh toán <ArrowRight size={17} />
+              Tiến hành đặt hàng <ArrowRight size={17} />
             </button>
           </aside>
         </div>

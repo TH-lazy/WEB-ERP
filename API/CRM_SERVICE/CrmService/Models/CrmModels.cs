@@ -80,6 +80,16 @@ namespace CrmService.Models
         public decimal PayAmount { get; set; }
     }
 
+    public class SyncStorefrontCustomerRequest
+    {
+        public Guid OrganizationId { get; set; }
+        public string FullName { get; set; } = string.Empty;
+        public string Phone { get; set; } = string.Empty;
+        public string? Email { get; set; }
+        public string? Username { get; set; }
+        public string? AddressLine { get; set; }
+    }
+
     public class EcosystemLoyaltyTransactRequest
     {
         public Guid EcosystemId { get; set; }

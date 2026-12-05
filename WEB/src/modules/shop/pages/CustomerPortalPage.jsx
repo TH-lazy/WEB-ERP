@@ -21,8 +21,8 @@ import { useTenantAuth } from '../../../context/TenantAuthContext';
 import { useAppearance } from '../../../context/AppearanceContext';
 import { orderService } from '../../../services/orderService';
 import { crmService } from '../../../services/crmService';
-import { DEMO_ECOSYSTEM_WALLET } from '../../../data/organizationsConfig';
 import { formatVnd } from '../../../data/multiIndustrySeed';
+import { formatDateTimeVN, formatDateVN } from '../../../utils/dateFormat';
 import '../StorefrontShop.css';
 
 const STATUS_META = {
@@ -58,7 +58,7 @@ function CustomerPortalPage() {
   const [loadingDetail, setLoadingDetail] = useState(false);
   const [cancellingId, setCancellingId] = useState(null);
 
-  const [ecoData, setEcoData] = useState(isEcosystem ? DEMO_ECOSYSTEM_WALLET : null);
+  const [ecoData, setEcoData] = useState(null);
   const [addresses, setAddresses] = useState([
     {
       id: 1,
@@ -97,7 +97,7 @@ function CustomerPortalPage() {
             setEcoData(data);
           }
         } catch {
-          if (alive) setEcoData(DEMO_ECOSYSTEM_WALLET);
+          if (alive) setEcoData(null);
         }
       } else if (alive) {
         setEcoData(null);
@@ -331,7 +331,7 @@ function CustomerPortalPage() {
                               {lineCount > 1 ? ` (+${lineCount - 1} SP khác)` : ''}
                             </div>
                             <small className="text-muted">
-                              {createdAt ? new Date(createdAt).toLocaleString('vi-VN') : ''}
+                              {createdAt ? formatDateTimeVN(createdAt) : ''}
                             </small>
                           </td>
                           <td>{renderOrderStatusBadge(status)}</td>
@@ -421,7 +421,7 @@ function CustomerPortalPage() {
                         • <strong>{STATUS_META[String(h.toStatus || h.ToStatus || '').toUpperCase()]?.label || (h.toStatus || h.ToStatus)}</strong>
                         {' — '}
                         {h.reason || h.Reason || ''}
-                        {(h.changedAtUtc || h.ChangedAtUtc) ? ` (${new Date(h.changedAtUtc || h.ChangedAtUtc).toLocaleString('vi-VN')})` : ''}
+                        {(h.changedAtUtc || h.ChangedAtUtc) ? ` (${formatDateTimeVN(h.changedAtUtc || h.ChangedAtUtc)})` : ''}
                       </div>
                     ))}
                   </div>
@@ -530,7 +530,7 @@ function CustomerPortalPage() {
                       <strong>{o.firstProductName || o.FirstProductName || 'Sản phẩm chính hãng'}</strong>
                       <div className="text-muted" style={{ fontSize: '0.82rem' }}>
                         Đơn <code>{o.orderNo || o.OrderNo}</code> · Kích hoạt ngày{' '}
-                        {new Date(o.updatedAtUtc || o.UpdatedAtUtc || o.createdAtUtc || o.CreatedAtUtc).toLocaleDateString('vi-VN')}
+                        {formatDateVN(o.updatedAtUtc || o.UpdatedAtUtc || o.createdAtUtc || o.CreatedAtUtc)}
                       </div>
                     </div>
                     <span className="badge badge-success">

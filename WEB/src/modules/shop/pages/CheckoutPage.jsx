@@ -283,7 +283,7 @@ function CheckoutPage() {
 
           <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap' }}>
             <button type="button" className="btn-primary" onClick={() => navigate('/account')}>
-              Theo dõi đơn hàng (/account)
+              Theo dõi đơn hàng của tôi
             </button>
             <Link to="/products" className="btn-outline">
               Tiếp tục mua sắm
