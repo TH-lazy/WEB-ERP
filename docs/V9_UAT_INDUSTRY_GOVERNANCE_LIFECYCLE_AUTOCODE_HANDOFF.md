@@ -3,13 +3,13 @@
 | Trường thông tin | Giá trị |
 | --- | --- |
 | **Document ID** | `ERP-HND-009` |
-| **Document Title** | QA Handoff — ERP ELITE V9.0 (`ERP-SPEC-003 v1.1.0` Full 3 Waves + `OBS-V8-001`) |
-| **Version** | `1.0.0` |
-| **Status** | `Review` (Sẵn sàng kiểm thử độc lập bởi `QA-02`) |
+| **Document Title** | QA Handoff — ERP ELITE V9.0 (`ERP-SPEC-003 v1.1.0` Full 3 Waves + `OBS-V8-001` + QA Round 1 Defect Fixes) |
+| **Version** | `1.1.0` |
+| **Status** | `Review` (Vòng 2 — Sẵn sàng tái kiểm độc lập bởi `QA-02`) |
 | **Author** | `DEV-01` |
 | **Reviewer** | `QA-02` / `Project Owner` |
 | **Branch** | `feat/v9-uat-industry-governance-lifecycle-autocode` |
-| **Baseline Reference** | `ERP-SPEC-003 v1.1.0`, `QA-UAT-FEEDBACK-V8-001`, `QA-REVIEW-V8-002` (`OBS-V8-001`) |
+| **Baseline Reference** | `ERP-SPEC-003 v1.1.0`, `QA-UAT-FEEDBACK-V8-001`, `QA-REVIEW-V8-002`, `QA-REVIEW-V9-001` |
 
 ---
 
@@ -172,5 +172,31 @@ Triển khai trọn vẹn 3 Waves được Project Owner phê duyệt theo đặ
 3. **Receipt Isolation (`DEF-UAT-004`)**: Thanh toán 1 đơn trên `STORE-PC` → `ReceiptPrintModal` chỉ hiện `Khổ K80` và `Khổ A5 (Phiếu Giao Hàng & Bảo Hành)`, tuyệt đối không có `"Giấy Đảm Bảo Vàng"`. Kiểm tra trên `STORE-JEWELRY` → hiện `Giấy Đảm Bảo Vàng`.
 4. **Terminology CMS & CI Gate (`IMP-ARCH-003`)**: Sửa `product.singular` trên `/admin/settings/terminology` cho `STORE-PC` → xác nhận nhãn đổi tức thì, `STORE-JEWELRY` không bị ảnh hưởng; bấm Khôi phục mặc định. Chạy `node scripts/check-industry-isolation.mjs` xác nhận exit 0.
 5. **CustomerCombobox (`IMP-UX-005`)**: Trên cả `CreateOrder` và `FormulaPosPage`, bấm focus ô khách hàng (mở ngay Khách lẻ + Top 8), duyệt phím `↓/↑/Enter`, lọc chip `Doanh nghiệp/VIP`, tạo nhanh KH bỏ trống mã → sinh `KH-000001`.
-6. **Product Lifecycle (`IMP-ARCH-004`)**: Tạo SP ở `INCOMING_HOLD / COMING_SOON` → kiểm tra Storefront hiện `"Sắp ra mắt"` và khóa nút Thêm vào giỏ; quét mã tại POS bị chặn kèm lý do rõ ràng; chuyển `ACTIVE / PUBLISHED` → bán bình thường.
-7. **Atomic Auto-Code (`IMP-ARCH-005`)**: Tạo mới bỏ trống mã trên Sản phẩm (`SP-000001`), Danh mục (`DM-00001`), Công thức (`CT-0001`), Bảng giá (`BG-0001`), Khách hàng (`KH-000001`), NCC (`NCC-00001`), Kho (`KHO-001`) và kiểm tra tạo song song không trùng mã.
+6. **Product Lifecycle (`IMP-ARCH-004` + `DEF-V9-001` + `OBS-V9-001`)**:
+   - Tạo SP ở `DRAFT/HIDDEN`, `ACTIVE/POS_ONLY`, `SUSPENDED/HIDDEN`, `DISCONTINUED/HIDDEN`, `INCOMING_HOLD/COMING_SOON`.
+   - Gọi ẩn danh `GET /api/products?forStorefront=false`, `GET /api/products/paged?forStorefront=false`, và `GET /api/products/{id}` với các SP không được mở bán công khai → xác nhận API ép `ForStorefront=true` (fail-closed) và trả `404 NotFound` trên `GetById`.
+   - Kiểm tra `HomePage` & `ProductListingPage` chỉ hiện `PUBLISHED`/`COMING_SOON`; `ProductDetailPage` khóa mua cho mọi trạng thái `lifecycleStatus !== 'ACTIVE' || storefrontVisibility !== 'PUBLISHED'`.
+   - Kiểm tra cả `CreateOrder.jsx` và `FormulaPosPage.jsx` chặn quét/thêm SP không `ACTIVE` kèm thông điệp chi tiết từng trạng thái (`INCOMING_HOLD`, `DRAFT`, `SUSPENDED`, `DISCONTINUED` + `statusReason`).
+7. **Cross-Org Display Isolation (`DEF-V9-002`)**: Đăng nhập / chọn `STORE-JEWELRY` trong `localStorage`, sau đó mở trực tiếp `/price-board?org=STORE-PC` và `/customer-display?org=STORE-PC` → xác nhận zero thuật ngữ vàng bạc rò rỉ sang màn hình PC và `BroadcastChannel` mang đầy đủ `organizationId` & `industryCode`.
+8. **Atomic Auto-Code (`IMP-ARCH-005`)**: Tạo mới bỏ trống mã trên Sản phẩm (`SP-000001`), Danh mục (`DM-00001`), Công thức (`CT-0001`), Bảng giá (`BG-0001`), Khách hàng (`KH-000001`), NCC (`NCC-00001`), Kho (`KHO-001`) và kiểm tra tạo song song không trùng mã.
+
+---
+
+## 13. Phụ lục Vòng 2 — Xử lý lỗi `QA-REVIEW-V9-001` (`v1.1.0`)
+
+| Mã phát hiện | Mức độ | Giải pháp đã triển khai | Tệp thay đổi |
+| --- | --- | --- | --- |
+| `DEF-V9-001` | **High** | Tạo `StorefrontVisibilityGuard` fail-closed: mọi caller ẩn danh hoặc không có `product.products.view` bị ép `ForStorefront = true` trên `GetAll`/`GetPaged` và nhận `404 NotFound` trên `GetById` nếu sản phẩm không thuộc `{ACTIVE, INCOMING_HOLD} × {PUBLISHED, COMING_SOON}` hoặc `IsActive = false`. Cập nhật `HomePage.jsx` gửi `forStorefront: true` + giữ `lifecycleStatus`/`storefrontVisibility`; siết chặt `ProductDetailPage.jsx` khóa mua cho mọi trạng thái khác `ACTIVE + PUBLISHED` với banner phân biệt từng trạng thái. Bổ sung 21 test cases xUnit (`V9_07`, `V9_08`, `V9_09`). | `StorefrontVisibilityGuard.cs`, `ProductsController.cs`, `HomePage.jsx`, `ProductDetailPage.jsx`, `V9IndustryGovernanceLifecycleAutoCodeTests.cs` |
+| `DEF-V9-002` | **Medium** | Nâng cấp `TerminologyContext.jsx` thêm `resolveStaticTerminologyDictionary(industryCode)` và `useIndustryTerminology(overrideIndustryCode, overrideOrgId)` cô lập hoàn toàn khỏi `activeOrg` trong `localStorage` khi có phạm vi chỉ định (`?org=X`). Cập nhật `PublicPriceBoardPage.jsx` và `CustomerDisplayPage.jsx` tải thuật ngữ theo `resolvedIndustry`/`resolvedOrgId` của tổ chức đích (trung tính khi đang tải org khác). Cập nhật `CreateOrder.jsx` và `FormulaPosPage.jsx` gửi kèm `organizationId` & `industryCode` qua `BroadcastChannel`. | `TerminologyContext.jsx`, `PublicPriceBoardPage.jsx`, `CustomerDisplayPage.jsx`, `CreateOrder.jsx`, `FormulaPosPage.jsx` |
+| `OBS-V9-001` | **Low** | Nâng cấp `addProductToCart` trên `CreateOrder.jsx` kiểm tra `lifecycleStatus !== 'ACTIVE' || isSellable === false` và hiển thị lý do chi tiết từng trạng thái (`INCOMING_HOLD`, `DRAFT`, `SUSPENDED`, `DISCONTINUED` + `statusReason`) đồng nhất với `FormulaPosPage.jsx`. | `CreateOrder.jsx` |
+
+### Kết quả kiểm chứng Vòng 2 (Actual Evidence)
+
+| Hạng mục kiểm thử | Lệnh thực thi | Kết quả thực tế | Trạng thái |
+| --- | --- | --- | --- |
+| Static & Anti-Leakage Gates `[1/7..5/7]` | `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/verify-project.ps1 -Quick` | `5/5 PASS` — `check-industry-isolation.mjs`: `0 violations` | **COMPLETED** |
+| Backend Release Build (12 projects) | `dotnet build API/ERP_ELITE.sln -c Release --nologo` | `Build succeeded. 0 Warning(s), 0 Error(s)` | **COMPLETED** |
+| Backend xUnit Suite (incl. `V9_07..V9_09`) | `dotnet test API/TESTS/ERP.UnitTests -c Release --no-build --nologo --verbosity minimal` | `Passed: 183, Failed: 0, Skipped: 0, Total: 183` (+21 new fail-closed cases) | **COMPLETED** |
+| QA Platform Tests | `dotnet test QA/tests/ERP.QA.PlatformTests -c Release --nologo --verbosity minimal` | `Passed: 16, Failed: 0, Skipped: 0, Total: 16` | **COMPLETED** |
+| Frontend ESLint + Production Build | `Push-Location WEB; npm run lint; npm run build; Pop-Location` | `eslint .`: `0 errors, 0 warnings`; `vite build`: `✓ built in 9.59s` | **COMPLETED** |
+| Isolated LocalDB SQL 2x + 10 Smoke Tests | Kế thừa từ Vòng 1 (không sửa đổi file SQL trong Vòng 2) | `ALL_V9_SQL_SMOKE_TESTS_PASSED` | **COMPLETED (Unchanged from Round 1)** |

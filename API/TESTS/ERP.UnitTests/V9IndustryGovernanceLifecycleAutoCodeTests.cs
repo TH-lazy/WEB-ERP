@@ -1,6 +1,8 @@
+using System.Collections.Generic;
 using ERP.BuildingBlocks.Exceptions;
 using ERP.BuildingBlocks.Pricing;
 using ERP.BuildingBlocks.Validation;
+using ProductService.Services;
 using Xunit;
 
 namespace ERP.UnitTests
@@ -86,6 +88,93 @@ namespace ERP.UnitTests
             var formatted = $"{prefix}-{seq.ToString().PadLeft(pad, '0')}";
             Assert.Equal(expected, formatted);
             Assert.Equal(expected, MasterDataValidator.ValidateCode(formatted, "AutoCode"));
+        }
+
+        [Theory]
+        [InlineData(false, false, false, true)]  // DEF-V9-001: Anonymous requesting ForStorefront=false MUST be forced true
+        [InlineData(false, false, true, true)]
+        [InlineData(true, false, false, true)]   // Authenticated WITHOUT product.products.view MUST be forced true
+        [InlineData(true, false, true, true)]
+        [InlineData(true, true, false, false)]   // Authorized staff WITH product.products.view may query internal catalog
+        [InlineData(true, true, true, true)]
+        public void V9_07_StorefrontVisibilityGuard_EnforcesFailClosedForAnonymousAndUnauthorizedCallers(
+            bool isAuthenticated,
+            bool hasProductViewPermission,
+            bool requestedForStorefront,
+            bool expectedEnforced)
+        {
+            var actual = StorefrontVisibilityGuard.ShouldEnforceStorefrontFilter(
+                isAuthenticated,
+                hasProductViewPermission,
+                requestedForStorefront);
+            Assert.Equal(expectedEnforced, actual);
+        }
+
+        [Theory]
+        [InlineData("ACTIVE", "PUBLISHED", true, true)]
+        [InlineData("INCOMING_HOLD", "COMING_SOON", true, true)]
+        [InlineData("ACTIVE", "COMING_SOON", true, true)]
+        [InlineData("DRAFT", "HIDDEN", true, false)]
+        [InlineData("DRAFT", "PUBLISHED", true, false)]
+        [InlineData("ACTIVE", "HIDDEN", true, false)]
+        [InlineData("ACTIVE", "POS_ONLY", true, false)]
+        [InlineData("INCOMING_HOLD", "HIDDEN", true, false)]
+        [InlineData("SUSPENDED", "PUBLISHED", true, false)]
+        [InlineData("SUSPENDED", "HIDDEN", true, false)]
+        [InlineData("DISCONTINUED", "PUBLISHED", true, false)]
+        [InlineData("DISCONTINUED", "HIDDEN", true, false)]
+        [InlineData("ACTIVE", "PUBLISHED", false, false)]
+        [InlineData(null, null, true, false)]
+        public void V9_08_StorefrontVisibilityGuard_FiltersLifecycleAndVisibilityMatrix(
+            string? lifecycleStatus,
+            string? storefrontVisibility,
+            bool isActive,
+            bool expectedVisible)
+        {
+            var actual = StorefrontVisibilityGuard.IsProductVisibleOnStorefront(
+                lifecycleStatus,
+                storefrontVisibility,
+                isActive);
+            Assert.Equal(expectedVisible, actual);
+        }
+
+        [Fact]
+        public void V9_09_StorefrontVisibilityGuard_DynamicPayload_IsFailClosed()
+        {
+            Assert.False(StorefrontVisibilityGuard.IsDynamicProductVisibleOnStorefront(null));
+            Assert.False(StorefrontVisibilityGuard.IsDynamicProductVisibleOnStorefront(new Dictionary<string, object>()));
+
+            var published = new Dictionary<string, object>
+            {
+                ["LifecycleStatus"] = "ACTIVE",
+                ["StorefrontVisibility"] = "PUBLISHED",
+                ["IsActive"] = true
+            };
+            Assert.True(StorefrontVisibilityGuard.IsDynamicProductVisibleOnStorefront(published));
+
+            var comingSoon = new Dictionary<string, object>
+            {
+                ["lifecycleStatus"] = "INCOMING_HOLD",
+                ["storefrontVisibility"] = "COMING_SOON",
+                ["isActive"] = 1
+            };
+            Assert.True(StorefrontVisibilityGuard.IsDynamicProductVisibleOnStorefront(comingSoon));
+
+            var posOnly = new Dictionary<string, object>
+            {
+                ["LifecycleStatus"] = "ACTIVE",
+                ["StorefrontVisibility"] = "POS_ONLY",
+                ["IsActive"] = true
+            };
+            Assert.False(StorefrontVisibilityGuard.IsDynamicProductVisibleOnStorefront(posOnly));
+
+            var draft = new Dictionary<string, object>
+            {
+                ["LifecycleStatus"] = "DRAFT",
+                ["StorefrontVisibility"] = "HIDDEN",
+                ["IsActive"] = true
+            };
+            Assert.False(StorefrontVisibilityGuard.IsDynamicProductVisibleOnStorefront(draft));
         }
     }
 }

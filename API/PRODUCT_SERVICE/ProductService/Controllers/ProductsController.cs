@@ -1,4 +1,5 @@
 using ERP.BuildingBlocks.Common;
+using ERP.BuildingBlocks.Exceptions;
 using ERP.BuildingBlocks.Security.Authorization;
 using ERP.BuildingBlocks.Tenancy;
 using Microsoft.AspNetCore.Authorization;
@@ -58,6 +59,10 @@ namespace ProductService.Controllers
                 _tenant, _current, query.OrganizationId, query.BranchCode, requireOrganization: false);
             query.OrganizationId = scope.OrganizationId == Guid.Empty ? query.OrganizationId : scope.OrganizationId;
             query.BranchCode = scope.BranchCode;
+            // DEF-V9-001 Fail-Closed: Khách vãng lai / không có product.products.view luôn bị ép ForStorefront = true
+            var canViewInternal = _current.IsAuthenticated && _current.HasPermission("product.products.view");
+            query.ForStorefront = StorefrontVisibilityGuard.ShouldEnforceStorefrontFilter(
+                _current.IsAuthenticated, canViewInternal, query.ForStorefront);
 
             var paged = await _service.GetAllPagedAsync(query);
             RedactCostFieldsIfUnauthorized(paged.Items);
@@ -77,6 +82,10 @@ namespace ProductService.Controllers
                 _tenant, _current, query.OrganizationId, query.BranchCode, requireOrganization: false);
             query.OrganizationId = scope.OrganizationId == Guid.Empty ? query.OrganizationId : scope.OrganizationId;
             query.BranchCode = scope.BranchCode;
+            // DEF-V9-001 Fail-Closed: Khách vãng lai / không có product.products.view luôn bị ép ForStorefront = true
+            var canViewInternal = _current.IsAuthenticated && _current.HasPermission("product.products.view");
+            query.ForStorefront = StorefrontVisibilityGuard.ShouldEnforceStorefrontFilter(
+                _current.IsAuthenticated, canViewInternal, query.ForStorefront);
 
             var paged = await _service.GetAllPagedAsync(query);
             RedactCostFieldsIfUnauthorized(paged.Items);
@@ -96,9 +105,15 @@ namespace ProductService.Controllers
             var scope = CatalogScopeGuard.ResolveAndAuthorize(
                 _tenant, _current, organizationId, branchCode, requireOrganization: true);
             var detail = await _service.GetDetailByIdAsync(productId, scope.OrganizationId, scope.BranchCode);
+            var productProp = detail.GetType().GetProperty("product")?.GetValue(detail);
+            // DEF-V9-001 Fail-Closed: Chặn khách vãng lai truy cập trực tiếp sản phẩm DRAFT/HIDDEN/POS_ONLY/SUSPENDED/DISCONTINUED
+            var canViewInternal = _current.IsAuthenticated && _current.HasPermission("product.products.view");
+            if (!canViewInternal && !StorefrontVisibilityGuard.IsDynamicProductVisibleOnStorefront(productProp))
+            {
+                throw new NotFoundException($"Không tìm thấy sản phẩm {productId}.");
+            }
             if (!_current.IsAuthenticated || !_current.HasPermission("product.products.view_cost"))
             {
-                var productProp = detail.GetType().GetProperty("product")?.GetValue(detail);
                 if (productProp is IDictionary<string, object> dict)
                 {
                     foreach (var f in SensitiveCostFields) dict.Remove(f);

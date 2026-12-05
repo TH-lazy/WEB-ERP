@@ -18,7 +18,6 @@ const fmt = (n) => Math.round(Number(n) || 0).toLocaleString('vi-VN');
 export default function PublicPriceBoardPage({ overrideOrgCode, overrideTheme, embedded = false }) {
   const [searchParams] = useSearchParams();
   const { activeOrg } = useTenantAuth();
-  const { t } = useIndustryTerminology();
 
   const orgCode = overrideOrgCode || searchParams.get('org') || searchParams.get('orgCode') || activeOrg?.organizationCode || '';
   const branchCode = searchParams.get('branch') || searchParams.get('branchCode') || '';
@@ -30,6 +29,22 @@ export default function PublicPriceBoardPage({ overrideOrgCode, overrideTheme, e
   const [clock, setClock] = useState(() => new Date());
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+
+  // DEF-V9-002: Cô lập hoàn toàn ngữ cảnh tổ chức theo ?org= (không mượn activeOrg trong localStorage khi khác orgCode)
+  const isDifferentOrg = Boolean(
+    orgCode &&
+    activeOrg?.organizationCode &&
+    orgCode.trim().toUpperCase() !== String(activeOrg.organizationCode).trim().toUpperCase()
+  );
+  const resolvedIndustry =
+    data?.organization?.primaryIndustryCode ||
+    (isDifferentOrg ? '' : activeOrg?.primaryIndustryCode || '');
+  const resolvedOrgId =
+    data?.organization?.organizationId ||
+    (isDifferentOrg ? '' : activeOrg?.organizationId || '');
+
+  const { t } = useIndustryTerminology(resolvedIndustry, resolvedOrgId);
+  const capabilities = useMemo(() => getIndustryCapabilities(resolvedIndustry), [resolvedIndustry]);
 
   const loadData = useCallback(async () => {
     if (!orgCode) {
@@ -46,10 +61,10 @@ export default function PublicPriceBoardPage({ overrideOrgCode, overrideTheme, e
       setData(res);
       setError('');
 
-      const ind = res?.organization?.primaryIndustryCode || activeOrg?.primaryIndustryCode || '';
+      const ind = res?.organization?.primaryIndustryCode || (isDifferentOrg ? '' : activeOrg?.primaryIndustryCode || '');
       const caps = getIndustryCapabilities(ind);
       if (!caps.hasDailyPriceBoard || !res?.items || res.items.length === 0) {
-        const orgId = res?.organization?.organizationId || activeOrg?.organizationId;
+        const orgId = res?.organization?.organizationId || (isDifferentOrg ? '' : activeOrg?.organizationId || '');
         if (orgId) {
           const paged = await catalogService
             .getProductsPaged({
@@ -70,7 +85,7 @@ export default function PublicPriceBoardPage({ overrideOrgCode, overrideTheme, e
     } finally {
       setLoading(false);
     }
-  }, [orgCode, branchCode, dateParam, activeOrg?.organizationId, activeOrg?.primaryIndustryCode]);
+  }, [orgCode, branchCode, dateParam, isDifferentOrg, activeOrg?.organizationId, activeOrg?.primaryIndustryCode]);
 
   useEffect(() => {
     loadData();
@@ -81,9 +96,6 @@ export default function PublicPriceBoardPage({ overrideOrgCode, overrideTheme, e
       clearInterval(clockId);
     };
   }, [loadData]);
-
-  const resolvedIndustry = data?.organization?.primaryIndustryCode || activeOrg?.primaryIndustryCode || '';
-  const capabilities = useMemo(() => getIndustryCapabilities(resolvedIndustry), [resolvedIndustry]);
 
   const resolvedThemeKey = useMemo(() => {
     if (themeParam && ['gold', 'fresh', 'retail'].includes(themeParam)) return themeParam;

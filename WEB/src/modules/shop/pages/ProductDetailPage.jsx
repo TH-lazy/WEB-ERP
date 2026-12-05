@@ -779,35 +779,56 @@ function ProductDetailPage() {
             </div>
           )}
 
-          {/* Quantity & Actions */}
-          {(String(product.storefrontVisibility || '').toUpperCase() === 'COMING_SOON' ||
-            String(product.lifecycleStatus || '').toUpperCase() === 'INCOMING_HOLD') ? (
-            <div className="alert-banner warning" style={{ marginTop: 4 }}>
-              <Sparkles size={16} />
-              <span>
-                <strong>Sắp ra mắt — Chưa mở bán.</strong> Sản phẩm đang chờ nhập kho hoàn tất trước khi mở đặt hàng.
-              </span>
-            </div>
-          ) : (
-            <div style={{ display: 'flex', gap: '0.7rem', alignItems: 'center', flexWrap: 'wrap' }}>
-              <div className="sf-qty-stepper">
-                <button type="button" onClick={() => setQty((q) => Math.max(1, q - 1))} aria-label="Giảm số lượng">
-                  <Minus size={15} />
+          {/* Quantity & Actions (DEF-V9-001 Fail-Closed: chỉ cho đặt hàng khi ACTIVE + PUBLISHED) */}
+          {(() => {
+            const life = String(product.lifecycleStatus || 'ACTIVE').toUpperCase();
+            const vis = String(product.storefrontVisibility || 'PUBLISHED').toUpperCase();
+            const canBuyOnline = life === 'ACTIVE' && vis === 'PUBLISHED';
+            if (!canBuyOnline) {
+              const statusTitle =
+                vis === 'COMING_SOON' || life === 'INCOMING_HOLD'
+                  ? 'Sắp ra mắt — Chưa mở bán.'
+                  : vis === 'POS_ONLY'
+                    ? 'Sản phẩm chỉ mở bán trực tiếp tại quầy POS.'
+                    : life === 'SUSPENDED'
+                      ? 'Sản phẩm đang tạm ngưng bán.'
+                      : life === 'DISCONTINUED'
+                        ? 'Sản phẩm đã ngừng kinh doanh.'
+                        : 'Sản phẩm hiện chưa mở bán trực tuyến.';
+              const statusDetail =
+                vis === 'COMING_SOON' || life === 'INCOMING_HOLD'
+                  ? 'Sản phẩm đang chờ nhập kho hoàn tất trước khi mở đặt hàng.'
+                  : 'Vui lòng liên hệ nhân viên cửa hàng để được tư vấn thêm.';
+              return (
+                <div className="alert-banner warning" style={{ marginTop: 4 }}>
+                  <Sparkles size={16} />
+                  <span>
+                    <strong>{statusTitle}</strong> {statusDetail}
+                  </span>
+                </div>
+              );
+            }
+            return (
+              <div style={{ display: 'flex', gap: '0.7rem', alignItems: 'center', flexWrap: 'wrap' }}>
+                <div className="sf-qty-stepper">
+                  <button type="button" onClick={() => setQty((q) => Math.max(1, q - 1))} aria-label="Giảm số lượng">
+                    <Minus size={15} />
+                  </button>
+                  <span>{qty}</span>
+                  <button type="button" onClick={() => setQty((q) => Math.min(selectedVariant.stock || 99, q + 1))} aria-label="Tăng số lượng">
+                    <Plus size={15} />
+                  </button>
+                </div>
+
+                <button type="button" className="btn-outline" style={{ flex: 1 }} onClick={() => handleAdd(false)}>
+                  <ShoppingCart size={17} /> {industryCfg.ctaAddLabel}
                 </button>
-                <span>{qty}</span>
-                <button type="button" onClick={() => setQty((q) => Math.min(selectedVariant.stock || 99, q + 1))} aria-label="Tăng số lượng">
-                  <Plus size={15} />
+                <button type="button" className="btn-primary" style={{ flex: 1.2 }} onClick={() => handleAdd(true)}>
+                  {industryCfg.ctaBuyLabel}
                 </button>
               </div>
-
-              <button type="button" className="btn-outline" style={{ flex: 1 }} onClick={() => handleAdd(false)}>
-                <ShoppingCart size={17} /> {industryCfg.ctaAddLabel}
-              </button>
-              <button type="button" className="btn-primary" style={{ flex: 1.2 }} onClick={() => handleAdd(true)}>
-                {industryCfg.ctaBuyLabel}
-              </button>
-            </div>
-          )}
+            );
+          })()}
 
           {addedMsg && (
             <div className="alert-banner success">

@@ -8,6 +8,18 @@ import { terminologyService } from '../services/terminologyService';
 
 const TerminologyContext = createContext(null);
 
+/**
+ * Pure helper (testable): Trả về từ điển cô lập cho một industryCode xác định (NEUTRAL + INDUSTRY_PACK).
+ * Tuyệt đối không mượn dữ liệu của ngành/tổ chức khác trong localStorage.
+ */
+export function resolveStaticTerminologyDictionary(industryCode) {
+  const staticInd = getIndustryTerminologyPack(industryCode);
+  return {
+    ...COMMON_TERMINOLOGY,
+    ...staticInd,
+  };
+}
+
 export function TerminologyProvider({ children }) {
   const { activeOrg, activeOrgId } = useTenantAuth();
   const industryCode = activeOrg?.primaryIndustryCode || '';
@@ -25,7 +37,6 @@ export function TerminologyProvider({ children }) {
         setLoadedKey(`${activeOrgId || ''}:${industryCode || ''}`);
       }
     } catch {
-      // Fallback transparently to static industry pack + neutral common dictionary
       setServerDict({});
     }
   }, [activeOrgId, industryCode]);
@@ -53,11 +64,10 @@ export function TerminologyProvider({ children }) {
   }, [activeOrgId, industryCode]);
 
   const effectiveDictionary = useMemo(() => {
-    const staticInd = getIndustryTerminologyPack(industryCode);
+    const base = resolveStaticTerminologyDictionary(industryCode);
     const activeServer = loadedKey === `${activeOrgId || ''}:${industryCode || ''}` ? serverDict : {};
     return {
-      ...COMMON_TERMINOLOGY,
-      ...staticInd,
+      ...base,
       ...activeServer,
     };
   }, [industryCode, serverDict, loadedKey, activeOrgId]);
@@ -76,34 +86,85 @@ export function TerminologyProvider({ children }) {
 
   const value = useMemo(
     () => ({
+      organizationId: activeOrgId || '',
       industryCode,
       capabilities,
       dictionary: effectiveDictionary,
       t,
       refreshTerminology,
     }),
-    [industryCode, capabilities, effectiveDictionary, t, refreshTerminology]
+    [activeOrgId, industryCode, capabilities, effectiveDictionary, t, refreshTerminology]
   );
 
   return <TerminologyContext.Provider value={value}>{children}</TerminologyContext.Provider>;
 }
 
-export function useIndustryTerminology() {
+/**
+ * Hook đọc từ điển thuật ngữ theo ngữ cảnh.
+ * DEF-V9-002: Khi truyền overrideIndustryCode hoặc overrideOrgId (VD trên /price-board?org=X hoặc /customer-display?org=X),
+ * hook cô lập hoàn toàn khỏi activeOrg trong localStorage và nạp riêng từ điển của tổ chức/ngành mục tiêu.
+ */
+export function useIndustryTerminology(overrideIndustryCode, overrideOrgId) {
   const ctx = useContext(TerminologyContext);
-  if (ctx) return ctx;
-  return {
-    industryCode: '',
-    capabilities: getIndustryCapabilities(''),
-    dictionary: COMMON_TERMINOLOGY,
-    t: (k, fb = '') => COMMON_TERMINOLOGY[k] || fb || k,
-    refreshTerminology: () => Promise.resolve(),
-  };
+  const hasExplicitScope = overrideIndustryCode !== undefined || overrideOrgId !== undefined;
+  const targetInd = hasExplicitScope ? String(overrideIndustryCode || '').trim().toUpperCase() : ctx?.industryCode || '';
+  const targetOrg = hasExplicitScope ? String(overrideOrgId || '').trim() : ctx?.organizationId || '';
+
+  const matchesContext =
+    Boolean(ctx) &&
+    (!hasExplicitScope ||
+      (targetInd === String(ctx.industryCode || '').trim().toUpperCase() &&
+        (!targetOrg || targetOrg === String(ctx.organizationId || '').trim())));
+
+  const [overrideState, setOverrideState] = useState({ key: '', dict: {} });
+  const scopeKey = `${targetOrg}:${targetInd}`;
+
+  useEffect(() => {
+    if (matchesContext || !hasExplicitScope) return undefined;
+    if (!targetOrg && !targetInd) return undefined;
+    let alive = true;
+    terminologyService
+      .getEffective({
+        organizationId: targetOrg || undefined,
+        industryCode: targetInd || undefined,
+      })
+      .then((data) => {
+        if (!alive) return;
+        if (data?.dictionary && typeof data.dictionary === 'object') {
+          setOverrideState({ key: scopeKey, dict: data.dictionary });
+        }
+      })
+      .catch(() => {
+        if (alive) setOverrideState({ key: scopeKey, dict: {} });
+      });
+    return () => {
+      alive = false;
+    };
+  }, [matchesContext, hasExplicitScope, targetOrg, targetInd, scopeKey]);
+
+  return useMemo(() => {
+    if (matchesContext && ctx) return ctx;
+
+    const base = resolveStaticTerminologyDictionary(targetInd);
+    const activeServer = overrideState.key === scopeKey ? overrideState.dict : {};
+    const dict = { ...base, ...activeServer };
+    const caps = getIndustryCapabilities(targetInd);
+
+    return {
+      organizationId: targetOrg,
+      industryCode: targetInd,
+      capabilities: caps,
+      dictionary: dict,
+      t: (k, fb = '') => (Object.prototype.hasOwnProperty.call(dict, k) ? dict[k] : fb || COMMON_TERMINOLOGY[k] || k),
+      refreshTerminology: () => Promise.resolve(),
+    };
+  }, [matchesContext, ctx, targetInd, targetOrg, overrideState, scopeKey]);
 }
 
 export function useIndustryCapabilities(overrideIndustryCode) {
   const ctx = useContext(TerminologyContext);
   return useMemo(() => {
-    if (overrideIndustryCode) return getIndustryCapabilities(overrideIndustryCode);
+    if (overrideIndustryCode !== undefined) return getIndustryCapabilities(overrideIndustryCode);
     return ctx?.capabilities || getIndustryCapabilities('');
   }, [overrideIndustryCode, ctx]);
 }

@@ -289,7 +289,12 @@ export default function FormulaPosPage() {
   useEffect(() => {
     if (!displayChannelRef.current) return;
     if (computedRows.length === 0) {
-      displayChannelRef.current.postMessage({ type: 'IDLE', orgCode });
+      displayChannelRef.current.postMessage({
+        type: 'IDLE',
+        orgCode,
+        organizationId: activeOrgId || '',
+        industryCode,
+      });
       return;
     }
     const qrAmount =
@@ -302,6 +307,8 @@ export default function FormulaPosPage() {
     displayChannelRef.current.postMessage({
       type: qrAmount > 0 ? 'PAYMENT_QR' : 'CART_UPDATE',
       orgCode,
+      organizationId: activeOrgId || '',
+      industryCode,
       orgName: activeOrg?.organizationName || orgCode,
       customerName: selectedCustomer?.fullName || selectedCustomer?.FullName || 'Khách lẻ',
       items: computedRows.map((r) => ({
@@ -329,7 +336,7 @@ export default function FormulaPosPage() {
             }
           : null,
     });
-  }, [computedRows, summary, orgCode, activeOrg?.organizationName, selectedCustomer, paymentMethod, splitSecondMethod, splitFirstAmount, posSettings]);
+  }, [computedRows, summary, orgCode, activeOrgId, industryCode, activeOrg?.organizationName, selectedCustomer, paymentMethod, splitSecondMethod, splitFirstAmount, posSettings]);
 
   const addHitToGrid = useCallback(
     (hit, forcedQty = null) => {
@@ -618,6 +625,8 @@ export default function FormulaPosPage() {
       displayChannelRef.current?.postMessage({
         type: 'ORDER_COMPLETED',
         orgCode,
+        organizationId: activeOrgId || '',
+        industryCode,
         orderNo: created?.orderNo,
         netSettlementAmount: summary.netSettlement,
       });
@@ -688,6 +697,7 @@ export default function FormulaPosPage() {
     posSettings.enableAudio,
     posSettings.enableTts,
     orgCode,
+    industryCode,
     activeOrg,
   ]);
 

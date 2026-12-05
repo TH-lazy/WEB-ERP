@@ -313,10 +313,19 @@ function CreateOrder() {
       });
       return;
     }
-    if (p.isSellable === false || p.IsSellable === false) {
+    const lifecycle = String(p.lifecycleStatus || p.LifecycleStatus || 'ACTIVE').toUpperCase();
+    const statusReason = p.statusReason || p.StatusReason || '';
+    if (lifecycle !== 'ACTIVE' || p.isSellable === false || p.IsSellable === false) {
+      const reasonMap = {
+        INCOMING_HOLD: 'Hàng mới nhập / đang giữ chờ mở bán (INCOMING_HOLD). Cần duyệt mở bán (ACTIVE) trong Danh mục sản phẩm trước khi lập hóa đơn.',
+        DRAFT: 'Sản phẩm đang ở trạng thái Nháp (DRAFT), chưa được phép giao dịch.',
+        SUSPENDED: 'Sản phẩm đang bị tạm ngưng kinh doanh (SUSPENDED).',
+        DISCONTINUED: 'Sản phẩm đã ngừng kinh doanh vĩnh viễn (DISCONTINUED).',
+      };
+      const detail = reasonMap[lifecycle] || 'Sản phẩm hiện đang tạm ngưng bán tại chi nhánh này.';
       setResultMsg({
         type: 'error',
-        text: `Mặt hàng "${p.variantName || p.productName || sku}" hiện đang tạm ngưng bán tại chi nhánh này.`,
+        text: `Không thể thêm "${p.variantName || p.productName || sku}": ${detail}${statusReason ? ` (Lý do: ${statusReason})` : ''}`,
       });
       return;
     }
@@ -584,13 +593,17 @@ function CreateOrder() {
   useEffect(() => {
     if (!displayChannelRef.current) return;
     const orgCode = activeOrg?.organizationCode || 'ORG-MAIN';
+    const organizationId = activeOrg?.organizationId || '';
+    const industryCode = activeOrg?.primaryIndustryCode || '';
     if (cart.length === 0) {
-      displayChannelRef.current.postMessage({ type: 'IDLE', orgCode });
+      displayChannelRef.current.postMessage({ type: 'IDLE', orgCode, organizationId, industryCode });
       return;
     }
     displayChannelRef.current.postMessage({
       type: vietQrAmount > 0 ? 'PAYMENT_QR' : 'CART_UPDATE',
       orgCode,
+      organizationId,
+      industryCode,
       orgName: activeOrg?.organizationName || orgCode,
       customerName: customerName || 'Khách lẻ',
       items: cart.map((i) => ({
@@ -861,6 +874,8 @@ function CreateOrder() {
       displayChannelRef.current?.postMessage({
         type: 'ORDER_COMPLETED',
         orgCode: activeOrg?.organizationCode || 'ORG-MAIN',
+        organizationId: activeOrg?.organizationId || '',
+        industryCode: activeOrg?.primaryIndustryCode || '',
         orderNo: created?.orderNo,
         netSettlementAmount: orderGrandTotal,
       });

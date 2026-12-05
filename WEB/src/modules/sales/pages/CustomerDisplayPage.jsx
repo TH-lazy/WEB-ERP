@@ -19,15 +19,23 @@ export const POS_DISPLAY_CHANNEL_NAME = 'erp_elite_pos_display';
 export default function CustomerDisplayPage() {
   const [searchParams] = useSearchParams();
   const { activeOrg } = useTenantAuth();
-  const { t } = useIndustryTerminology();
 
   const defaultOrg = searchParams.get('org') || searchParams.get('orgCode') || activeOrg?.organizationCode || '';
   const defaultTheme = searchParams.get('theme') || '';
+  const defaultIndustryParam = searchParams.get('industry') || searchParams.get('industryCode') || '';
+
+  const isDifferentOrg = Boolean(
+    defaultOrg &&
+    activeOrg?.organizationCode &&
+    defaultOrg.trim().toUpperCase() !== String(activeOrg.organizationCode).trim().toUpperCase()
+  );
 
   const [displayState, setDisplayState] = useState({
     mode: 'IDLE', // IDLE | CART | COMPLETED
     orgCode: defaultOrg,
-    orgName: activeOrg?.organizationName || '',
+    organizationId: isDifferentOrg ? '' : activeOrg?.organizationId || '',
+    industryCode: defaultIndustryParam || (isDifferentOrg ? '' : activeOrg?.primaryIndustryCode || ''),
+    orgName: isDifferentOrg ? '' : activeOrg?.organizationName || '',
     customerName: '',
     items: [],
     subTotal: 0,
@@ -39,6 +47,9 @@ export default function CustomerDisplayPage() {
     vietQr: null,
   });
   const idleTimerRef = useRef(null);
+
+  // DEF-V9-002: Cô lập hoàn toàn thuật ngữ theo ngành của cửa hàng đang hiển thị (không leak activeOrg cũ)
+  const { t } = useIndustryTerminology(displayState.industryCode, displayState.organizationId);
 
   useEffect(() => {
     if (typeof BroadcastChannel === 'undefined') return undefined;
@@ -54,7 +65,15 @@ export default function CustomerDisplayPage() {
       }
 
       if (msg.type === 'IDLE') {
-        setDisplayState((prev) => ({ ...prev, mode: 'IDLE', items: [], vietQr: null }));
+        setDisplayState((prev) => ({
+          ...prev,
+          mode: 'IDLE',
+          orgCode: msg.orgCode || prev.orgCode,
+          organizationId: msg.organizationId ?? prev.organizationId,
+          industryCode: msg.industryCode ?? prev.industryCode,
+          items: [],
+          vietQr: null,
+        }));
         return;
       }
 
@@ -71,11 +90,13 @@ export default function CustomerDisplayPage() {
             }))
           : [];
 
-        setDisplayState({
+        setDisplayState((prev) => ({
           mode: safeItems.length > 0 ? 'CART' : 'IDLE',
           orgCode: msg.orgCode || defaultOrg,
+          organizationId: msg.organizationId ?? prev.organizationId,
+          industryCode: msg.industryCode ?? prev.industryCode,
           orgName: msg.orgName || '',
-          customerName: msg.customerName || t('pos.customer.walkIn', 'Khách lẻ'),
+          customerName: msg.customerName || 'Khách lẻ',
           items: safeItems,
           subTotal: Number(msg.subTotal) || 0,
           discountTotal: Number(msg.discountTotal) || 0,
@@ -84,7 +105,7 @@ export default function CustomerDisplayPage() {
           netSettlementAmount: Number(msg.netSettlementAmount) || 0,
           orderNo: msg.orderNo || '',
           vietQr: msg.vietQr || null,
-        });
+        }));
         return;
       }
 
@@ -92,6 +113,9 @@ export default function CustomerDisplayPage() {
         setDisplayState((prev) => ({
           ...prev,
           mode: 'COMPLETED',
+          orgCode: msg.orgCode || prev.orgCode,
+          organizationId: msg.organizationId ?? prev.organizationId,
+          industryCode: msg.industryCode ?? prev.industryCode,
           orderNo: msg.orderNo || prev.orderNo,
           netSettlementAmount: Number(msg.netSettlementAmount ?? prev.netSettlementAmount) || 0,
           vietQr: null,
@@ -106,7 +130,7 @@ export default function CustomerDisplayPage() {
       if (idleTimerRef.current) clearTimeout(idleTimerRef.current);
       channel.close();
     };
-  }, [defaultOrg, t]);
+  }, [defaultOrg]);
 
   if (displayState.mode === 'IDLE') {
     return (
