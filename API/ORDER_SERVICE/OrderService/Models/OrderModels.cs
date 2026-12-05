@@ -96,7 +96,8 @@ namespace OrderService.Models
     {
         public Guid OrderId { get; set; }
         public Guid IdempotencyKey { get; set; } = Guid.NewGuid(); // Chống Double Charge
-        public string PaymentMethod { get; set; } = "CASH"; // CASH / VIETQR / VNPAY / CARD / COD / LOYALTY
+        public string PaymentMethod { get; set; } = "CASH"; // CASH / VIETQR / VNPAY / CARD / COD / LOYALTY / CASH_PAYOUT / BANK_TRANSFER_OUT
+        public string PaymentDirection { get; set; } = "INBOUND"; // INBOUND | OUTBOUND
         public string? ProviderName { get; set; }
         public string? ProviderTxnId { get; set; }
         public decimal ExpectedAmount { get; set; }

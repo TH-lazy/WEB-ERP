@@ -55,6 +55,11 @@ namespace ProductService.Services
                         DefaultVatRate = c.DefaultVatRate,
                         ShowOnBackoffice = c.ShowOnBackoffice,
                         ShowOnStorefront = c.ShowOnStorefront,
+                        DefaultPricingFormulaId = c.DefaultPricingFormulaId,
+                        DefaultPriceScheduleItemCode = c.DefaultPriceScheduleItemCode,
+                        DefaultFormulaCode = c.DefaultFormulaCode,
+                        DefaultFormulaName = c.DefaultFormulaName,
+                        DefaultCalculationMode = c.DefaultCalculationMode,
                         IsActive = c.IsActive,
                         ProductCount = c.ProductCount,
                         TotalProductCount = c.TotalProductCount
@@ -161,6 +166,127 @@ namespace ProductService.Services
             try
             {
                 await _repo.DeactivatePriceScheduleAsync(scheduleId, organizationId);
+            }
+            catch (SqlException ex)
+            {
+                throw MapSqlException(ex);
+            }
+        }
+
+        public async Task<DailyPriceBoardResponseDto> GetDailyPriceBoardAsync(
+            Guid organizationId,
+            string? branchCode,
+            string? industryCode,
+            DateTime? businessDate,
+            bool publishedOnly = false,
+            bool changedTodayOnly = false)
+        {
+            try
+            {
+                var (items, org) = await _repo.GetEffectivePriceBoardAsync(
+                    organizationId, null, branchCode, industryCode, businessDate, publishedOnly, changedTodayOnly);
+                return new DailyPriceBoardResponseDto
+                {
+                    Organization = org,
+                    Items = items,
+                    UpdatedTodayCount = items.Count(i => string.Equals(i.PriceSourceStatus, "UPDATED_TODAY", StringComparison.OrdinalIgnoreCase)),
+                    CarriedForwardCount = items.Count(i => string.Equals(i.PriceSourceStatus, "CARRIED_FORWARD", StringComparison.OrdinalIgnoreCase)),
+                    PublishedCount = items.Count(i => i.IsPublishedToBoard)
+                };
+            }
+            catch (SqlException ex)
+            {
+                throw MapSqlException(ex);
+            }
+        }
+
+        public async Task<PublicPriceBoardResponseDto> GetPublicPriceBoardAsync(
+            string? orgCode,
+            Guid? organizationId,
+            string? branchCode,
+            string? industryCode,
+            DateTime? businessDate)
+        {
+            if (string.IsNullOrWhiteSpace(orgCode) && (!organizationId.HasValue || organizationId.Value == Guid.Empty))
+                throw new BusinessException("Cần cung cấp orgCode hoặc organizationId để hiển thị Bảng Giá niêm yết.");
+
+            try
+            {
+                var (items, org) = await _repo.GetEffectivePriceBoardAsync(
+                    organizationId, orgCode, branchCode, industryCode, businessDate, publishedOnly: true, changedTodayOnly: false);
+
+                // Strict Whitelist Mapping (AC-P04): ZERO cost/margin/internal notes fields exposed
+                var publicItems = items.Select(i => new PublicPriceBoardItemDto
+                {
+                    ItemCode = i.ItemCode,
+                    ItemName = i.ItemName,
+                    UnitCode = i.UnitCode,
+                    BuyPrice = i.BuyPrice,
+                    SellPrice = i.SellPrice,
+                    GoldPurityPercent = i.GoldPurityPercent,
+                    PricingMode = i.PricingMode,
+                    EffectiveFromUtc = i.EffectiveFromUtc,
+                    BusinessDate = i.BusinessDate,
+                    DisplayOrder = i.DisplayOrder,
+                    BoardGroupName = i.BoardGroupName,
+                    PreviousBuyPrice = i.PreviousBuyPrice,
+                    PreviousSellPrice = i.PreviousSellPrice,
+                    BuyDelta = i.BuyDelta,
+                    SellDelta = i.SellDelta,
+                    SellDeltaPercent = i.SellDeltaPercent,
+                    PriceSourceStatus = i.PriceSourceStatus
+                }).ToList();
+
+                return new PublicPriceBoardResponseDto
+                {
+                    Organization = org,
+                    Items = publicItems,
+                    UpdatedTodayCount = publicItems.Count(i => string.Equals(i.PriceSourceStatus, "UPDATED_TODAY", StringComparison.OrdinalIgnoreCase)),
+                    CarriedForwardCount = publicItems.Count(i => string.Equals(i.PriceSourceStatus, "CARRIED_FORWARD", StringComparison.OrdinalIgnoreCase)),
+                    GeneratedAtUtc = DateTime.UtcNow
+                };
+            }
+            catch (SqlException ex)
+            {
+                throw MapSqlException(ex);
+            }
+        }
+
+        public async Task<dynamic> BulkPublishPriceSchedulesAsync(Guid organizationId, BulkPublishPriceScheduleRequest request, string actor)
+        {
+            if (organizationId == Guid.Empty)
+                throw new BusinessException("Thiếu OrganizationId cửa hàng hiện tại.");
+            if (string.IsNullOrWhiteSpace(request.IndustryCode))
+                throw new BusinessException("Thiếu IndustryCode cho bảng giá.");
+            if (request.Items == null || request.Items.Count == 0)
+                throw new BusinessException("Danh sách mặt hàng công bố giá không được trống.");
+            foreach (var it in request.Items)
+            {
+                if (string.IsNullOrWhiteSpace(it.ItemCode) || string.IsNullOrWhiteSpace(it.ItemName))
+                    throw new BusinessException("Mã mặt hàng và Tên mặt hàng không được để trống.");
+                if (it.BuyPrice < 0 || it.SellPrice < 0)
+                    throw new BusinessException($"Đơn giá của mã '{it.ItemCode}' không được âm.");
+            }
+
+            try
+            {
+                return await _repo.BulkPublishPriceSchedulesAsync(organizationId, request, actor);
+            }
+            catch (SqlException ex)
+            {
+                throw MapSqlException(ex);
+            }
+        }
+
+        public async Task<int> BindFormulaCategoriesAsync(Guid organizationId, Guid formulaId, BindFormulaCategoriesRequest request)
+        {
+            if (organizationId == Guid.Empty || formulaId == Guid.Empty)
+                throw new BusinessException("Thiếu OrganizationId hoặc FormulaId.");
+            try
+            {
+                var boundCount = await _repo.BindFormulaCategoriesAsync(organizationId, formulaId, request);
+                await InvalidateCategoryCacheAsync(organizationId, null);
+                return boundCount;
             }
             catch (SqlException ex)
             {

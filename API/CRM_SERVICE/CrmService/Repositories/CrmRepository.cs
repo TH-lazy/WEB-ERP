@@ -79,6 +79,12 @@ namespace CrmService.Repositories
                     req.Phone,
                     req.Email,
                     req.IdentityNo,
+                    req.OldIdentityNo,
+                    req.DateOfBirth,
+                    req.Gender,
+                    req.PermanentAddress,
+                    req.IdentityIssuedDate,
+                    req.IdentityIssuedPlace,
                     req.CustomerType,
                     req.CompanyName,
                     req.TaxCode,
@@ -90,6 +96,20 @@ namespace CrmService.Repositories
                     OrganizationId = organizationId ?? req.OrganizationId,
                     req.AddressLine,
                     req.Notes
+                },
+                commandType: CommandType.StoredProcedure);
+        }
+
+        public async Task<dynamic?> LookupByIdentityAsync(Guid organizationId, string? identityNo, string? phone)
+        {
+            using var conn = _db.CreateConnection();
+            return await conn.QueryFirstOrDefaultAsync<dynamic>(
+                "crm.usp_Customer_GetByIdentityNo",
+                new
+                {
+                    OrganizationId = organizationId,
+                    IdentityNo = string.IsNullOrWhiteSpace(identityNo) ? null : identityNo.Trim(),
+                    Phone = string.IsNullOrWhiteSpace(phone) ? null : phone.Trim()
                 },
                 commandType: CommandType.StoredProcedure);
         }
@@ -106,6 +126,12 @@ namespace CrmService.Repositories
                     req.Phone,
                     req.Email,
                     req.IdentityNo,
+                    req.OldIdentityNo,
+                    req.DateOfBirth,
+                    req.Gender,
+                    req.PermanentAddress,
+                    req.IdentityIssuedDate,
+                    req.IdentityIssuedPlace,
                     req.CustomerType,
                     req.CompanyName,
                     req.TaxCode,

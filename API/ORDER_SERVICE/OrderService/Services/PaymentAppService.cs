@@ -32,6 +32,24 @@ namespace OrderService.Services
         }
 
         /// <summary>
+        /// V8.0 (IMP-UX-003): Chuẩn hóa danh sách kênh bán tại quầy được phép kích hoạt Auto-Issue POS.
+        /// Bổ sung POS_FORMULA (FormulaPosPage) bên cạnh POS và FORMULA.
+        /// </summary>
+        public static bool IsPosAutoIssueChannel(string? channel) =>
+            string.Equals(channel, "POS", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(channel, "FORMULA", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(channel, "POS_FORMULA", StringComparison.OrdinalIgnoreCase);
+
+        /// <summary>
+        /// V8.0 (Split Payment Idempotency): Chỉ kích hoạt Auto-Issue POS một lần duy nhất khi đơn đã thanh toán đủ (PAID / OVERPAID),
+        /// tránh xuất kho sớm khi mới thanh toán chặng 1 của Split Payment (PARTIAL_PAID).
+        /// </summary>
+        public static bool ShouldTriggerPosAutoIssue(string? channel, string? orderPaymentStatus) =>
+            IsPosAutoIssueChannel(channel) &&
+            (string.Equals(orderPaymentStatus, "PAID", StringComparison.OrdinalIgnoreCase) ||
+             string.Equals(orderPaymentStatus, "OVERPAID", StringComparison.OrdinalIgnoreCase));
+
+        /// <summary>
         /// DEF-V7-004: Chỉ gộp COGS vào OrderPaid khi chính giao dịch thanh toán này vừa thực hiện Auto-Issue POS
         /// (emitAccountingShippedEvent = false). Với đơn PARTIAL_SHIPPED hoặc đơn đã xuất kho trước đó,
         /// sự kiện OrderShipped đã ghi nhận COGS riêng -> TUYỆT ĐỐI đặt IncludeCogs = false để tránh ghi đúp TK 632/156!
@@ -115,8 +133,13 @@ namespace OrderService.Services
                     }, "Giao dịch trùng IdempotencyKey — không thu tiền lặp.");
                 }
 
-                // V7.0 + DEF-V7-003 + DEF-V7-004: Với đơn bán tại quầy (POS), tự động xuất kho (Auto-Issue) dùng System Token & lấy Exact COGS đúng phần vừa xuất
-                var (autoIssuedPos, autoIssuedCogs, autoIssueWarning) = await TryAutoIssuePosOrderAsync(request.OrderId, request.CreatedBy);
+                string orderPayStatus = (string)result.OrderPaymentStatus;
+                // V7.0 + V8.0: Chỉ kích hoạt Auto-Issue POS khi đơn đã thanh toán đủ (PAID/OVERPAID — tương thích Split Payment) & kênh thuộc POS/FORMULA/POS_FORMULA
+                var (autoIssuedPos, autoIssuedCogs, autoIssueWarning) =
+                    (string.Equals(orderPayStatus, "PAID", StringComparison.OrdinalIgnoreCase) ||
+                     string.Equals(orderPayStatus, "OVERPAID", StringComparison.OrdinalIgnoreCase))
+                        ? await TryAutoIssuePosOrderAsync(request.OrderId, request.CreatedBy)
+                        : (false, 0m, (string?)null);
 
                 await EnqueueRealOrderPaidEventAsync(
                     request.OrderId,
@@ -131,7 +154,8 @@ namespace OrderService.Services
                 {
                     paymentId = (Guid)result.PaymentId,
                     paymentStatus = (string)result.PaymentStatus,
-                    orderPaymentStatus = (string)result.OrderPaymentStatus,
+                    paymentDirection = ((IDictionary<string, object>)result).TryGetValue("PaymentDirection", out var pd) ? pd?.ToString() : request.PaymentDirection,
+                    orderPaymentStatus = orderPayStatus,
                     orderStatus = autoIssuedPos ? "SHIPPED" : (string)result.OrderStatus,
                     paidAmount = (decimal)result.PaidAmount,
                     changeAmount = (decimal?)result.ChangeAmount,
@@ -159,8 +183,7 @@ namespace OrderService.Services
                 var orderDict = order as IDictionary<string, object>;
                 string channel = orderDict != null && orderDict.TryGetValue("Channel", out var chVal) && chVal != null
                     ? chVal.ToString() ?? "" : "";
-                if (!string.Equals(channel, "POS", StringComparison.OrdinalIgnoreCase) &&
-                    !string.Equals(channel, "FORMULA", StringComparison.OrdinalIgnoreCase))
+                if (!IsPosAutoIssueChannel(channel))
                 {
                     return (false, 0m, null);
                 }

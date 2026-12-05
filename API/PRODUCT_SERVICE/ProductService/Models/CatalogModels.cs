@@ -131,6 +131,7 @@ namespace ProductService.Models
         public string MatchedCode { get; set; } = string.Empty;
         public string? BranchCode { get; set; }
         public Guid OrganizationId { get; set; }
+        public Guid? CategoryId { get; set; }
         public Guid ProductId { get; set; }
         public string ProductCode { get; set; } = string.Empty;
         public string ProductName { get; set; } = string.Empty;
@@ -160,6 +161,23 @@ namespace ProductService.Models
         public decimal? ScheduleBuyPrice { get; set; }
         public string? ScheduleUnitCode { get; set; }
         public decimal? ScheduleGoldPurityPercent { get; set; }
+        public DateTime? ScheduleBusinessDate { get; set; }
+        public DateTime? ScheduleEffectiveFromUtc { get; set; }
+        public string? SchedulePriceSourceStatus { get; set; }
+        public string? EffectiveFormulaCode { get; set; }
+        public string? EffectiveFormulaName { get; set; }
+        public string EffectiveCalculationMode { get; set; } = "FIXED_UNIT_PRICE";
+        public string? VisibleFieldsJson { get; set; }
+        public bool AllowManualPriceEdit { get; set; } = true;
+        public string? FormulaDefaultUnitCode { get; set; }
+        public decimal FormulaDefaultLaborFee { get; set; }
+        public decimal FormulaDefaultStoneFee { get; set; }
+        public decimal FormulaDefaultCraftFee { get; set; }
+        public decimal FormulaDefaultPrepFee { get; set; }
+        public decimal FormulaDefaultWastagePct { get; set; }
+        public decimal FormulaDefaultTaxRate { get; set; }
+        public decimal? FormulaDefaultGoldPurityPercent { get; set; }
+        public bool FormulaApplyPurityFactor { get; set; }
     }
 
     public class CatalogLookupVariantOption
@@ -184,6 +202,23 @@ namespace ProductService.Models
         public decimal? ScheduleBuyPrice { get; set; }
         public string? ScheduleUnitCode { get; set; }
         public decimal? ScheduleGoldPurityPercent { get; set; }
+        public DateTime? ScheduleBusinessDate { get; set; }
+        public DateTime? ScheduleEffectiveFromUtc { get; set; }
+        public string? SchedulePriceSourceStatus { get; set; }
+        public string? EffectiveFormulaCode { get; set; }
+        public string? EffectiveFormulaName { get; set; }
+        public string EffectiveCalculationMode { get; set; } = "FIXED_UNIT_PRICE";
+        public string? VisibleFieldsJson { get; set; }
+        public bool AllowManualPriceEdit { get; set; } = true;
+        public string? FormulaDefaultUnitCode { get; set; }
+        public decimal FormulaDefaultLaborFee { get; set; }
+        public decimal FormulaDefaultStoneFee { get; set; }
+        public decimal FormulaDefaultCraftFee { get; set; }
+        public decimal FormulaDefaultPrepFee { get; set; }
+        public decimal FormulaDefaultWastagePct { get; set; }
+        public decimal FormulaDefaultTaxRate { get; set; }
+        public decimal? FormulaDefaultGoldPurityPercent { get; set; }
+        public bool FormulaApplyPurityFactor { get; set; }
     }
 
     public class CatalogLookupResult
@@ -222,6 +257,23 @@ namespace ProductService.Models
         public decimal? ScheduleBuyPrice { get; set; }
         public string? ScheduleUnitCode { get; set; }
         public decimal? ScheduleGoldPurityPercent { get; set; }
+        public DateTime? ScheduleBusinessDate { get; set; }
+        public DateTime? ScheduleEffectiveFromUtc { get; set; }
+        public string? SchedulePriceSourceStatus { get; set; }
+        public string? EffectiveFormulaCode { get; set; }
+        public string? EffectiveFormulaName { get; set; }
+        public string EffectiveCalculationMode { get; set; } = "FIXED_UNIT_PRICE";
+        public string? VisibleFieldsJson { get; set; }
+        public bool AllowManualPriceEdit { get; set; } = true;
+        public string? FormulaDefaultUnitCode { get; set; }
+        public decimal FormulaDefaultLaborFee { get; set; }
+        public decimal FormulaDefaultStoneFee { get; set; }
+        public decimal FormulaDefaultCraftFee { get; set; }
+        public decimal FormulaDefaultPrepFee { get; set; }
+        public decimal FormulaDefaultWastagePct { get; set; }
+        public decimal FormulaDefaultTaxRate { get; set; }
+        public decimal? FormulaDefaultGoldPurityPercent { get; set; }
+        public bool FormulaApplyPurityFactor { get; set; }
         public List<CatalogLookupVariantOption> Variants { get; set; } = new();
         public List<UnitConversionEdge> UnitConversions { get; set; } = new();
     }
@@ -278,6 +330,11 @@ namespace ProductService.Models
         public decimal DefaultVatRate { get; set; } = 10m;
         public bool ShowOnBackoffice { get; set; } = true;
         public bool ShowOnStorefront { get; set; } = true;
+        public Guid? DefaultPricingFormulaId { get; set; }
+        public string? DefaultPriceScheduleItemCode { get; set; }
+        public string? DefaultFormulaCode { get; set; }
+        public string? DefaultFormulaName { get; set; }
+        public string? DefaultCalculationMode { get; set; }
         public bool IsActive { get; set; }
         public int ProductCount { get; set; }
         public int TotalProductCount { get; set; }
@@ -299,6 +356,8 @@ namespace ProductService.Models
         public decimal DefaultVatRate { get; set; } = 10m;
         public bool ShowOnBackoffice { get; set; } = true;
         public bool ShowOnStorefront { get; set; } = true;
+        public Guid? DefaultPricingFormulaId { get; set; }
+        public string? DefaultPriceScheduleItemCode { get; set; }
         public bool IsActive { get; set; } = true;
     }
 
@@ -312,6 +371,8 @@ namespace ProductService.Models
         public decimal DefaultVatRate { get; set; } = 10m;
         public bool ShowOnBackoffice { get; set; } = true;
         public bool ShowOnStorefront { get; set; } = true;
+        public Guid? DefaultPricingFormulaId { get; set; }
+        public string? DefaultPriceScheduleItemCode { get; set; }
         public bool IsActive { get; set; } = true;
     }
 
@@ -337,6 +398,10 @@ namespace ProductService.Models
         public string PricingMode { get; set; } = "DAILY_MARKET";
         public DateTime EffectiveFromUtc { get; set; }
         public DateTime? EffectiveToUtc { get; set; }
+        public DateTime? BusinessDate { get; set; }
+        public bool IsPublishedToBoard { get; set; } = true;
+        public int DisplayOrder { get; set; } = 100;
+        public string? BoardGroupName { get; set; }
         public string? Note { get; set; }
         public bool IsActive { get; set; }
         public bool IsCurrentlyEffective { get; set; }
@@ -358,7 +423,125 @@ namespace ProductService.Models
         public string PricingMode { get; set; } = "DAILY_MARKET";
         public DateTime? EffectiveFromUtc { get; set; }
         public DateTime? EffectiveToUtc { get; set; }
+        public bool IsPublishedToBoard { get; set; } = true;
+        public int DisplayOrder { get; set; } = 100;
+        public string? BoardGroupName { get; set; }
         public string? Note { get; set; }
+    }
+
+    public class DailyPriceBoardItemDto
+    {
+        public Guid PriceScheduleId { get; set; }
+        public Guid OrganizationId { get; set; }
+        public string? BranchCode { get; set; }
+        public string IndustryCode { get; set; } = string.Empty;
+        public string ItemCode { get; set; } = string.Empty;
+        public string ItemName { get; set; } = string.Empty;
+        public string UnitCode { get; set; } = "KG";
+        public decimal BuyPrice { get; set; }
+        public decimal SellPrice { get; set; }
+        public decimal? GoldPurityPercent { get; set; }
+        public string PricingMode { get; set; } = "DAILY_MARKET";
+        public DateTime EffectiveFromUtc { get; set; }
+        public DateTime? EffectiveToUtc { get; set; }
+        public DateTime BusinessDate { get; set; }
+        public bool IsPublishedToBoard { get; set; } = true;
+        public int DisplayOrder { get; set; } = 100;
+        public string? BoardGroupName { get; set; }
+        public string? Note { get; set; }
+        public string? CreatedBy { get; set; }
+        public decimal? PreviousBuyPrice { get; set; }
+        public decimal? PreviousSellPrice { get; set; }
+        public decimal BuyDelta { get; set; }
+        public decimal SellDelta { get; set; }
+        public decimal SellDeltaPercent { get; set; }
+        public string PriceSourceStatus { get; set; } = "CARRIED_FORWARD"; // UPDATED_TODAY | CARRIED_FORWARD
+    }
+
+    /// <summary>
+    /// V8.0 (AC-P04): Strict Whitelist DTO cho Bảng Giá Niêm Yết công khai (/price-board).
+    /// TUYỆT ĐỐI KHÔNG chứa giá vốn (AvgCost/LatestCost/UnitCost), biên lợi nhuận (Margin), hay ghi chú nội bộ.
+    /// </summary>
+    public sealed class PublicPriceBoardItemDto
+    {
+        public string ItemCode { get; set; } = string.Empty;
+        public string ItemName { get; set; } = string.Empty;
+        public string UnitCode { get; set; } = "KG";
+        public decimal BuyPrice { get; set; }
+        public decimal SellPrice { get; set; }
+        public decimal? GoldPurityPercent { get; set; }
+        public string PricingMode { get; set; } = "DAILY_MARKET";
+        public DateTime EffectiveFromUtc { get; set; }
+        public DateTime BusinessDate { get; set; }
+        public int DisplayOrder { get; set; } = 100;
+        public string? BoardGroupName { get; set; }
+        public decimal? PreviousBuyPrice { get; set; }
+        public decimal? PreviousSellPrice { get; set; }
+        public decimal BuyDelta { get; set; }
+        public decimal SellDelta { get; set; }
+        public decimal SellDeltaPercent { get; set; }
+        public string PriceSourceStatus { get; set; } = "CARRIED_FORWARD";
+    }
+
+    public sealed class PriceBoardOrgInfoDto
+    {
+        public Guid OrganizationId { get; set; }
+        public string OrganizationCode { get; set; } = string.Empty;
+        public string OrganizationName { get; set; } = string.Empty;
+        public string? PrimaryIndustryCode { get; set; }
+        public string? PrimaryColor { get; set; }
+        public string? Hotline { get; set; }
+        public string? Headquarters { get; set; }
+        public DateTime TargetBusinessDate { get; set; }
+        public DateTime ServerUtcNow { get; set; }
+    }
+
+    public sealed class DailyPriceBoardResponseDto
+    {
+        public PriceBoardOrgInfoDto? Organization { get; set; }
+        public List<DailyPriceBoardItemDto> Items { get; set; } = new();
+        public int UpdatedTodayCount { get; set; }
+        public int CarriedForwardCount { get; set; }
+        public int PublishedCount { get; set; }
+    }
+
+    public sealed class PublicPriceBoardResponseDto
+    {
+        public PriceBoardOrgInfoDto? Organization { get; set; }
+        public List<PublicPriceBoardItemDto> Items { get; set; } = new();
+        public int UpdatedTodayCount { get; set; }
+        public int CarriedForwardCount { get; set; }
+        public DateTime GeneratedAtUtc { get; set; } = DateTime.UtcNow;
+    }
+
+    public class BulkPublishPriceScheduleItemRequest
+    {
+        public string ItemCode { get; set; } = string.Empty;
+        public string ItemName { get; set; } = string.Empty;
+        public string UnitCode { get; set; } = "KG";
+        public decimal BuyPrice { get; set; }
+        public decimal SellPrice { get; set; }
+        public decimal? GoldPurityPercent { get; set; }
+        public string PricingMode { get; set; } = "DAILY_MARKET";
+        public bool IsPublishedToBoard { get; set; } = true;
+        public int DisplayOrder { get; set; } = 100;
+        public string? BoardGroupName { get; set; }
+        public string? Note { get; set; }
+    }
+
+    public class BulkPublishPriceScheduleRequest
+    {
+        public string? BranchCode { get; set; }
+        public string IndustryCode { get; set; } = string.Empty;
+        public DateTime? EffectiveFromUtc { get; set; }
+        public List<BulkPublishPriceScheduleItemRequest> Items { get; set; } = new();
+    }
+
+    public class BindFormulaCategoriesRequest
+    {
+        public List<Guid> CategoryIds { get; set; } = new();
+        public string? DefaultScheduleItemCode { get; set; }
+        public bool ApplyScheduleCode { get; set; }
     }
 
     public class PricingFormulaDto
@@ -369,8 +552,15 @@ namespace ProductService.Models
         public string FormulaCode { get; set; } = string.Empty;
         public string FormulaName { get; set; } = string.Empty;
         public string FormulaType { get; set; } = "JEWELRY_GOLD_CRAFT";
+        public string CalculationMode { get; set; } = "GOLD_TLV_PLUS_LABOR";
+        public string? FormulaGroupName { get; set; }
         public string ExpressionText { get; set; } = string.Empty;
         public string DefaultUnitCode { get; set; } = "CHI";
+        public string? DefaultScheduleItemCode { get; set; }
+        public decimal? DefaultGoldPurityPercent { get; set; }
+        public bool ApplyPurityFactor { get; set; }
+        public string? VisibleFieldsJson { get; set; }
+        public bool AllowManualPriceEdit { get; set; } = true;
         public decimal DefaultLaborFee { get; set; }
         public decimal DefaultStoneFee { get; set; }
         public decimal DefaultCraftFee { get; set; }
@@ -378,6 +568,8 @@ namespace ProductService.Models
         public decimal DefaultWastagePct { get; set; }
         public decimal DefaultTaxRate { get; set; }
         public bool IsActive { get; set; }
+        public int AssignedCategoryCount { get; set; }
+        public string? AssignedCategoryIdsCsv { get; set; }
     }
 
     public class UpsertPricingFormulaRequest
@@ -387,8 +579,15 @@ namespace ProductService.Models
         public string FormulaCode { get; set; } = string.Empty;
         public string FormulaName { get; set; } = string.Empty;
         public string FormulaType { get; set; } = "JEWELRY_GOLD_CRAFT";
+        public string? CalculationMode { get; set; }
+        public string? FormulaGroupName { get; set; }
         public string ExpressionText { get; set; } = string.Empty;
         public string DefaultUnitCode { get; set; } = "CHI";
+        public string? DefaultScheduleItemCode { get; set; }
+        public decimal? DefaultGoldPurityPercent { get; set; }
+        public bool ApplyPurityFactor { get; set; }
+        public string? VisibleFieldsJson { get; set; }
+        public bool AllowManualPriceEdit { get; set; } = true;
         public decimal DefaultLaborFee { get; set; }
         public decimal DefaultStoneFee { get; set; }
         public decimal DefaultCraftFee { get; set; }

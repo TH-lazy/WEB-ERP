@@ -91,6 +91,63 @@ namespace ProductService.Controllers
             return Ok(ApiResponse<object>.Ok(new { formulaId = id }, "Lưu mẫu công thức tính giá thành công."));
         }
 
+        // =====================================================================
+        // V8.0 (IMP-ARCH-002): BẢNG GIÁ NGÀY CARRY-FORWARD, PUBLIC TV BOARD & GÁN CÔNG THỨC DANH MỤC
+        // =====================================================================
+
+        [HttpGet("daily-board")]
+        [Authorize(Policy = "pricing.prices.view")]
+        public async Task<IActionResult> GetDailyBoard(
+            [FromQuery] string? branchCode = null,
+            [FromQuery] string? industryCode = null,
+            [FromQuery] DateTime? businessDate = null,
+            [FromQuery] bool publishedOnly = false,
+            [FromQuery] bool changedTodayOnly = false)
+        {
+            var scope = CatalogScopeGuard.ResolveAndAuthorize(_tenant, _current, null, branchCode, requireOrganization: true);
+            var data = await _service.GetDailyPriceBoardAsync(
+                scope.OrganizationId, scope.BranchCode, industryCode, businessDate, publishedOnly, changedTodayOnly);
+            return Ok(ApiResponse<DailyPriceBoardResponseDto>.Ok(data, "Lấy bảng giá hiệu lực theo ngày (Carry-Forward) thành công."));
+        }
+
+        [HttpPost("schedules/bulk-publish")]
+        [Authorize(Policy = "pricing.prices.manage")]
+        public async Task<IActionResult> BulkPublishSchedules([FromBody] BulkPublishPriceScheduleRequest request)
+        {
+            var isOrgLevel = string.IsNullOrWhiteSpace(request.BranchCode) && string.IsNullOrWhiteSpace(_tenant.BranchCode);
+            var scope = CatalogScopeGuard.ResolveAndAuthorize(
+                _tenant, _current, null, request.BranchCode, requireOrganization: true, isOrgLevelMutation: isOrgLevel);
+            request.BranchCode = string.IsNullOrWhiteSpace(request.BranchCode) ? scope.BranchCode : request.BranchCode.Trim().ToUpperInvariant();
+            var res = await _service.BulkPublishPriceSchedulesAsync(scope.OrganizationId, request, _current.Username ?? "admin");
+            return Ok(ApiResponse<object>.Ok(res, "Công bố phiên giá mới hàng loạt thành công."));
+        }
+
+        [HttpGet("public/price-board")]
+        [AllowAnonymous]
+        public async Task<IActionResult> GetPublicPriceBoard(
+            [FromQuery] string? orgCode = null,
+            [FromQuery] Guid? organizationId = null,
+            [FromQuery] string? branchCode = null,
+            [FromQuery] string? industryCode = null,
+            [FromQuery] DateTime? businessDate = null)
+        {
+            var effectiveOrgId = organizationId ?? _tenant.OrganizationId;
+            var data = await _service.GetPublicPriceBoardAsync(orgCode, effectiveOrgId, branchCode, industryCode, businessDate);
+            return Ok(ApiResponse<PublicPriceBoardResponseDto>.Ok(data, "Lấy bảng giá niêm yết công khai thành công."));
+        }
+
+        [HttpPost("formulas/{formulaId:guid}/bind-categories")]
+        [Authorize(Policy = "pricing.prices.manage")]
+        public async Task<IActionResult> BindFormulaCategories(Guid formulaId, [FromBody] BindFormulaCategoriesRequest request)
+        {
+            var scope = CatalogScopeGuard.ResolveAndAuthorize(
+                _tenant, _current, null, null, requireOrganization: true, isOrgLevelMutation: true);
+            var boundCount = await _service.BindFormulaCategoriesAsync(scope.OrganizationId, formulaId, request);
+            return Ok(ApiResponse<object>.Ok(
+                new { formulaId, boundCategoryCount = boundCount },
+                $"Đã gán công thức mặc định cho {boundCount} danh mục thành công."));
+        }
+
         [HttpPost("calculate")]
         [AllowAnonymous]
         public IActionResult Calculate([FromBody] FormulaPricingEngine.CalculationInput input)

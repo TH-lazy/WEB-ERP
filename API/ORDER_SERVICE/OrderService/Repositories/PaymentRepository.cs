@@ -31,7 +31,8 @@ namespace OrderService.Repositories
                     request.ActualReceivedAmount,
                     request.TenderedAmount,
                     request.GatewayFee,
-                    CreatedBy = request.CreatedBy ?? "system"
+                    CreatedBy = request.CreatedBy ?? "system",
+                    PaymentDirection = string.IsNullOrWhiteSpace(request.PaymentDirection) ? "INBOUND" : request.PaymentDirection.Trim().ToUpperInvariant()
                 },
                 commandType: CommandType.StoredProcedure);
         }

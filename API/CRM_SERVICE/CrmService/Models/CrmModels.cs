@@ -23,6 +23,12 @@ namespace CrmService.Models
         public string? Phone { get; set; }
         public string? Email { get; set; }
         public string? IdentityNo { get; set; }
+        public string? OldIdentityNo { get; set; }
+        public DateTime? DateOfBirth { get; set; }
+        public string? Gender { get; set; } // MALE | FEMALE | OTHER
+        public string? PermanentAddress { get; set; }
+        public DateTime? IdentityIssuedDate { get; set; }
+        public string? IdentityIssuedPlace { get; set; }
         public string CustomerType { get; set; } = "INDIVIDUAL"; // INDIVIDUAL | BUSINESS | DEALER_BUILDER
         public string? CompanyName { get; set; }
         public string? TaxCode { get; set; }
@@ -42,6 +48,12 @@ namespace CrmService.Models
         public string? Phone { get; set; }
         public string? Email { get; set; }
         public string? IdentityNo { get; set; }
+        public string? OldIdentityNo { get; set; }
+        public DateTime? DateOfBirth { get; set; }
+        public string? Gender { get; set; } // MALE | FEMALE | OTHER
+        public string? PermanentAddress { get; set; }
+        public DateTime? IdentityIssuedDate { get; set; }
+        public string? IdentityIssuedPlace { get; set; }
         public string CustomerType { get; set; } = "INDIVIDUAL";
         public string? CompanyName { get; set; }
         public string? TaxCode { get; set; }
