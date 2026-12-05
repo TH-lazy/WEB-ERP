@@ -3,7 +3,7 @@
 
 | Field | Value |
 | :--- | :--- |
-| **Document ID** | `ERP-HANDOFF-007` *(Rev 1.1 — Đã khắc phục 8/8 defect `QA-REVIEW-V7-001`)* |
+| **Document ID** | `ERP-HANDOFF-007` *(Rev 1.2 — Đã khắc phục 100% defect Vòng 1 & Vòng 2 + Live LocalDB SQL/API/UI E2E Verified)* |
 | **Blueprint Reference** | `ERP-SPEC-001` (`IMP-ARCH-001`, `IMP-UX-001`, `IMP-UX-002`) |
 | **Handoff From** | `DEV-01` (Enterprise Engineering) |
 | **Handoff To** | `QA-02` (Independent Assurance & Review Verdict) |
@@ -97,14 +97,42 @@ Triển khai đồng bộ 3 đề xuất cải tiến của `QA-02` theo đặc 
 
 ---
 
-## 8. Test Commands & Actual Results (Re-test Round 2 — Post `QA-REVIEW-V7-001` Fixes)
+## 8. Test Commands & Actual Results (Re-test Round 3 — Post `QA-REVIEW-V7-002` Fixes & Live E2E)
 
 - `dotnet build API/ERP_ELITE.sln -c Release --nologo` → **`COMPLETED (PASS)`** (`0 Warning(s), 0 Error(s)`).
-- `dotnet test API/TESTS/ERP.UnitTests/ERP.UnitTests.csproj -c Release --no-build --nologo` → **`COMPLETED (PASS)`** (`Failed: 0, Passed: 129, Skipped: 0, Total: 129`, gồm 10 test V7 trong `CostingAndPricingV7Tests` bao phủ `DEF-V7-002..005`).
+- `dotnet test API/TESTS/ERP.UnitTests/ERP.UnitTests.csproj -c Release --no-build --nologo` → **`COMPLETED (PASS)`** (`Failed: 0, Passed: 129, Skipped: 0, Total: 129`, gồm 10 test V7 trong `CostingAndPricingV7Tests` bao phủ `DEF-V7-002..005` & `OBS-V7-003`).
 - `dotnet test QA/tests/ERP.QA.PlatformTests/ERP.QA.PlatformTests.csproj -c Release --nologo` → **`COMPLETED (PASS)`** (`Failed: 0, Passed: 16, Skipped: 0, Total: 16` — `ACC15_SystemDiscovery` PASS).
-- `WEB`: `npm run lint` & `npm run build` → **`COMPLETED (PASS)`** (`0 errors, 0 warnings`, `✓ built in 8.31s`).
-- `scripts/stop-all-dev.ps1` + `scripts/verify-project.ps1` → **`COMPLETED (PASS 6/6)`** (`=== ALL VERIFICATION GATES PASSED ===`: Pure ASCII, `deploy.manifest.json`, Port `5100`, Zero Inline T-SQL, Debug build `0 Warning(s), 0 Error(s)` + `129/129` xUnit, WEB lint & build).
-- Live SQL (`15_V7_Costing_Pricing_Analytics.sql` trên SQL Server QA cô lập) & Live Runtime E2E (sau khi khởi động lại stack dịch vụ) → **`NOT_VERIFIED`** (chờ triển khai vào môi trường QA cô lập của `QA-02`).
+- `scripts/verify-project.ps1` → **`COMPLETED (PASS 6/6)`** (`=== ALL VERIFICATION GATES PASSED ===`: Pure ASCII, `deploy.manifest.json`, Port `5100`, Zero Inline T-SQL, Debug build `0W/0E` + `129/129` xUnit, WEB lint `0` & Vite build).
+- **Live SQL Execution & Rerunnability (Isolated LocalDB 17.0.1000.7 — không đụng `ADMIN`)** → **`COMPLETED (PASS)`**:
+  - Pass 1 `SQL/Table/15_V7_Costing_Pricing_Analytics.sql` (`sqlcmd -I -b`): **0 SQL errors, 0 missing-object warnings** across all 6 DBs (`Shop_InventoryDb`, `Shop_CatalogDb`, `Shop_OrderDb`, `Shop_AccountingDb`, `Shop_SettingsDb`, `Shop_IdentityDb`).
+  - Pass 2 `SQL/Table/15_V7_Costing_Pricing_Analytics.sql` (`sqlcmd -I -b`): **0 SQL errors** (100% Rerunnable / Idempotent).
+  - Functional SQL Tests trên LocalDB cô lập: **3/3 PASS** (`AC-C1` FIFO `COGS=32M` + `AvgCost=12M` + `Dashboard=12M`; `SPECIFIC_ID` đổi `SerialItemId` sang `SOLD` & chặn bán trùng `50002`; `acc.usp_Event_PostOrderReturned` Mixed Return cân bằng `Debit=Credit=30M` & giữ nguyên đảo `156/632=10M`).
+- **Live API E2E qua `ApiGateway :5100` (10 microservices thật trên LocalDB cô lập)** → **`COMPLETED (PASS 6/6)`**:
+  - `E2E-1`: Login `ADMIN`, `SALE_STAFF`, `ACCOUNTANT` via `:5100`; `ACCOUNTANT` → `/api/Suppliers/debts` (`200`), `SALE_STAFF` → `/api/Orders/reports/daily-closing` (`200`), `SALE_STAFF` → `/api/InventoryBalance/cost-layers` (`403` `BR-06`), `POST /api/pricing/resolve-price` ẩn giá vốn thô với `SALE_STAFF`.
+  - `E2E-2`: GRN-1 (`2×10M`) + GRN-2 (`2×12M`) → `InventoryOutboxRelayWorker` tự ghi GL `GRN_RECEIPT` (`156/331`) & đồng bộ `ProductService` Pricing Matrix (`Avg=11M, Latest=12M, NextFifo=10M`) → `SALE_STAFF` POS Auto-Issue (`3×11.5M`) trả `autoIssuedPos=true`, `autoIssuedCogs=32M`, tồn kho còn lại `AvgCost=12M`, `ValuationFifo=12M`, `dashboard-summary` `200`.
+  - `E2E-3`: Bán cái thứ 4 (`1×11.5M` vs Lô B `12M`) → `COGS=12M` (lỗ `-500k`), `dashboard-overview` trả số liệu trung thực.
+  - `E2E-4`: Bật `Pricing.BelowCostPolicy=BLOCK` qua `SettingsService :5106` → `SALE_STAFF` cố tình gửi `belowCostPolicy=ALLOW_WITH_WARNING` từ client bị chặn cứng `HTTP 400 ERR_BELOW_COST_BLOCKED` không lộ giá vốn `12,000,000`.
+  - `E2E-5`: `SALE_STAFF` tạo phiếu trả hàng hỗn hợp (`1 SELLABLE + 1 DAMAGED`) → `200 OK`, `inventoryRestockedLines=2`, `returnedCogsAmount=10,666,666.67`.
+  - `E2E-6`: `POST/GET /api/pricing/price-lists` tạo & đọc lại `VIP-E2E-2026` thành công.
+- **Live Browser UI Verification (Playwright Headless Chrome trên `http://127.0.0.1:5173`)** → **`COMPLETED (PASS 13/13 UI Assertions)`**:
+  - `UI-1..UI-5` (`AC-M2`): Login Admin, đủ 7 nhóm Domain ERP + Pinned, lọc tiếng Việt không dấu `"gia von"` → `"Lịch sử Giá vốn & Lô nhập"`, `Ctrl+K` + `Escape`, Collapsed Rail & Flyout Popover.
+  - `UI-6` (`AC-D1/AC-D2`): `/admin/dashboard` hiển thị 6 KPI cards & 9 Recharts SVG charts.
+  - `UI-7` (`DEF-V7-008`): `/admin/pricing/management` hiển thị SKU `E2E-GOLD-*` đã đồng bộ giá vốn + Tab `Bảng giá đa cấp` hiển thị `VIP-E2E-2026`.
+  - `UI-8`: `/admin/pricing/cost-layers`, `/admin/purchase/payables`, `/admin/reports/sales`, `/admin/orders/create` render sạch.
+  - `UI-9..UI-10` (`DEF-V7-008` & `AC-M1`): `SALE_STAFF` trên `/admin/orders/create` phát sinh **0 lỗi HTTP 403** từ Sidebar badges; mở thẳng `/admin/pricing/cost-layers` bị `AdminRoute` chặn.
+- **Môi trường Shared `ADMIN` & `ERP.QA.Api :5200`** → **`NOT_VERIFIED`** *(tuân thủ nghiêm ngặt quy tắc không ghi DB dùng chung `ADMIN`; toàn bộ kiểm thử live đã chạy trên LocalDB cô lập và dọn sạch sau khi hoàn tất)*.
+
+### Bảng đối chiếu khắc phục Defect Vòng 2 (`QA-REVIEW-V7-002`) & Phát hiện thêm trong Live E2E
+
+| Mã | Mức độ | Khắc phục thực tế của `DEV-01` |
+| :--- | :---: | :--- |
+| `DEF-V7-009` | Critical | `inv.usp_Issue` đổi `s.SerialId` → `s.SerialItemId` (dòng 709, 734) khớp `inv.SerialItems` và thêm `ROLLBACK TRAN` trước `THROW 50002`. |
+| `DEF-V7-010` | Critical | `inv.usp_Issue` đổi `UpdatedAtUtc = SYSUTCDATETIME()` → `UpdatedAt = GETDATE()` trên `inv.InventoryBalances`. |
+| `DEF-V7-011` | Critical | `inv.usp_Dashboard_InventorySummary` `LEFT JOIN inv.Organizations o ON o.OrganizationId = w.OrganizationId` và đổi `w.DefaultCostingMethod` → `o.DefaultCostingMethod`. |
+| `OBS-V7-001` | Low | `OrderAppService.ResolveTenantPricingPolicyAsync` chỉ cache 30s khi `SettingsService` trả `IsSuccessStatusCode`, loại bỏ cửa sổ fail-open 30s khi service timeout. |
+| `OBS-V7-003` | Low | `CreateOrder.jsx` gửi `serialNo` trong `pricingParametersJson`, `ord.usp_Order_GetForShip` trả thêm `PricingParametersJson`, và `PaymentAppService.TryAutoIssuePosOrderAsync` trích xuất `SerialNo` truyền sang `ShipOrderLineRequest` cho `SPECIFIC_ID`. |
+| *(E2E Fix 1)* | High | `OrderService/Program.cs` & `appsettings.json`: sửa port fallback `SettingsBaseUrl` từ `5109` → **`5106`** khớp `deploy.manifest.json` và khai báo đủ `ProductBaseUrl` (`5102`), `SettingsBaseUrl` (`5106`). |
+| *(E2E Fix 2)* | High | `inv.usp_ReceiptPO_CreateV2` tự đảm bảo dòng `inv.InventoryBalances` inline (xóa phụ thuộc `inv.usp_InventoryBalance_Ensure`) và bổ sung seed idempotent cho `inv.DocumentTypeLkp` / `DocumentStatusLkp` / `InventoryReasonCodes`. |
 
 ### Bảng đối chiếu khắc phục 8 Defect từ `QA-REVIEW-V7-001`
 
@@ -123,8 +151,9 @@ Triển khai đồng bộ 3 đề xuất cải tiến của `QA-02` theo đặc 
 
 ## 9. Known Limitations & Risks
 
-- Các dịch vụ backend cũ đã được dừng sạch bằng `scripts/stop-all-dev.ps1` để xác minh `verify-project.ps1` đạt `6/6 PASS`. Cần áp dụng `SQL/Table/15_V7_Costing_Pricing_Analytics.sql` trên DB QA/Dev đích rồi chạy `scripts/start-all-dev.ps1` để `QA-02` kiểm định Live SQL & Playwright E2E.
-- Recharts chunk (~350–500KB) đã được tách vào lazy chunk của `GeneralDashboard`, không ảnh hưởng Storefront B2C, tuy nhiên `vite build` có cảnh báo chunk size > 500KB ở một số trang admin.
+- **Phát hiện Pre-existing ngoài phạm vi V7 (trong `deploy.manifest.json` bản V6)**: Khi nạp từ đầu một DB mới tinh theo `deploy.manifest.json`, `SQL/Func/04_CRM.sql` và `SQL/Func/05_Inventory_Api_Queries.sql` chạy sau `SQL/Table/13_V6_MasterData_Business_Enrichment.sql`, ghi đè lại phiên bản cũ (ít tham số hơn) của `crm.usp_Customer_GetPaged` và `inv.usp_Warehouse_GetAll` gây HTTP 500 (SQL Error `8144`) trên 2 endpoint V6 cũ này trong môi trường DB mới tinh (không ảnh hưởng các endpoint V7 mới). Đề xuất `Project Owner` / `QA-02` đưa vào task riêng điều chỉnh thứ tự `deploy.manifest.json`.
+- Tab `Bảng giá đa cấp` trong `PricingManagementPage.jsx`: phần CRUD Header (`cat.PriceLists`) = **`IMPLEMENTED`**, phần CRUD chi tiết từng dòng SKU (`cat.PriceListItems`) = **`NOT_IMPLEMENTED`** (có thể mở rộng ở phase sau).
+- Recharts chunk (~503KB minified / `140.86 kB` gzip) đã được tách vào lazy chunk của `GeneralDashboard`, không ảnh hưởng Storefront B2C.
 
 ---
 

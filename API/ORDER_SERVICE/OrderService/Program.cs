@@ -50,7 +50,7 @@ builder.Services.AddHttpClient("ProductInternalApi", c =>
 }).AddHttpMessageHandler<InternalSystemAuthDelegatingHandler>()
   .AddHttpMessageHandler<ResilientHttpDelegatingHandler>();
 
-var settingsUrl = builder.Configuration["Services:SettingsBaseUrl"] ?? "http://localhost:5109";
+var settingsUrl = builder.Configuration["Services:SettingsBaseUrl"] ?? "http://localhost:5106";
 builder.Services.AddHttpClient("SettingsInternalApi", c =>
 {
     c.BaseAddress = new Uri(settingsUrl);
