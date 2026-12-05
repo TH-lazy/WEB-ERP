@@ -130,6 +130,7 @@ namespace OrderService.Services
             string policy = "ALLOW_WITH_WARNING";
             decimal lowMarginPct = 10m;
             string costingMethod = "FIFO";
+            bool fetchedSuccessfully = false;
 
             try
             {
@@ -161,17 +162,22 @@ namespace OrderService.Services
                                     && !string.IsNullOrWhiteSpace(val))
                                     costingMethod = val.Trim().ToUpperInvariant();
                             }
+                            fetchedSuccessfully = true;
                         }
                     }
                 }
             }
             catch (Exception ex)
             {
-                _logger?.LogWarning(ex, "Không đọc được cấu hình Pricing từ SettingsService cho Org {OrgId}, dùng mặc định an toàn.", organizationId);
+                _logger?.LogWarning(ex, "Không đọc được cấu hình Pricing từ SettingsService cho Org {OrgId}; không cache fallback (OBS-V7-001).", organizationId);
             }
 
             var resolved = new TenantPricingPolicy(policy, lowMarginPct, costingMethod);
-            PricingPolicyCache[cacheKey] = (DateTime.UtcNow.AddSeconds(30), resolved);
+            // OBS-V7-001: Chỉ cache 30s khi SettingsService trả thành công (tránh cửa sổ fail-open 30s khi SettingsService timeout/chập chờn)
+            if (fetchedSuccessfully)
+            {
+                PricingPolicyCache[cacheKey] = (DateTime.UtcNow.AddSeconds(30), resolved);
+            }
             return resolved;
         }
 

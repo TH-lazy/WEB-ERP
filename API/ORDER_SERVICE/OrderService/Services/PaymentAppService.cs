@@ -44,6 +44,31 @@ namespace OrderService.Services
             return (false, 0m);
         }
 
+        /// <summary>
+        /// OBS-V7-003: Trích xuất mã IMEI/Serial từ PricingParametersJson để POS Auto-Issue truyền sang SPECIFIC_ID.
+        /// </summary>
+        public static string? ExtractSerialNoFromPricingParameters(string? pricingParametersJson)
+        {
+            if (string.IsNullOrWhiteSpace(pricingParametersJson)) return null;
+            try
+            {
+                using var doc = JsonDocument.Parse(pricingParametersJson);
+                if (doc.RootElement.ValueKind != JsonValueKind.Object) return null;
+                if (doc.RootElement.TryGetProperty("serialNo", out var s1) && s1.ValueKind == JsonValueKind.String)
+                {
+                    var val = s1.GetString()?.Trim();
+                    return string.IsNullOrWhiteSpace(val) ? null : val;
+                }
+                if (doc.RootElement.TryGetProperty("SerialNo", out var s2) && s2.ValueKind == JsonValueKind.String)
+                {
+                    var val = s2.GetString()?.Trim();
+                    return string.IsNullOrWhiteSpace(val) ? null : val;
+                }
+            }
+            catch { /* Ignore malformed json */ }
+            return null;
+        }
+
         private static Exception MapSqlException(SqlException ex) => ex.Number switch
         {
             50001 => new NotFoundException(ex.Message),
@@ -152,10 +177,13 @@ namespace OrderService.Services
                     decimal rem = qty - shipped - cancelled;
                     if (rem > 0m)
                     {
+                        string? lineSerialNo = ExtractSerialNoFromPricingParameters(
+                            d != null && d.TryGetValue("PricingParametersJson", out var ppVal) ? ppVal?.ToString() : null);
                         unshippedLines.Add(new ShipOrderLineRequest
                         {
                             OrderLineId = (Guid)ln.OrderLineId,
-                            ShipQty = rem
+                            ShipQty = rem,
+                            SerialNo = lineSerialNo
                         });
                     }
                 }

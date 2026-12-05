@@ -641,6 +641,7 @@ function CreateOrder() {
             baseUnitCode: item.baseUnitCode || item.unitCode,
             conversionFactor: Number(item.conversionFactor || 1),
             unitPrice: item.price,
+            serialNo: item.serialOrCert?.trim() || null,
           }),
           qty: item.qty,
           originalUnitPrice: item.price,

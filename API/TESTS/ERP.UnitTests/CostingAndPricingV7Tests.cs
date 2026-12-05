@@ -301,6 +301,11 @@ namespace ERP.UnitTests
             Assert.Contains("inventory.stock.receipt", scopes);
             Assert.Contains("pricing.cost.view", scopes);
             Assert.Contains("settings.system.view", scopes);
+
+            // OBS-V7-003: Trích xuất SerialNo từ PricingParametersJson cho POS Auto-Issue SPECIFIC_ID
+            Assert.Equal("IMEI-IP16-0001", PaymentAppService.ExtractSerialNoFromPricingParameters("{\"pricingMode\":\"FIXED\",\"serialNo\":\"IMEI-IP16-0001\"}"));
+            Assert.Null(PaymentAppService.ExtractSerialNoFromPricingParameters("{\"pricingMode\":\"FIXED\",\"serialNo\":null}"));
+            Assert.Null(PaymentAppService.ExtractSerialNoFromPricingParameters(null));
         }
 
         private sealed class StubHttpClientFactory : IHttpClientFactory
