@@ -1,6 +1,8 @@
 using System.Reflection;
 using ERP.BuildingBlocks.Pricing;
+using Microsoft.AspNetCore.Authorization;
 using OrderService.Services;
+using ProductService.Controllers;
 using ProductService.Models;
 using Xunit;
 
@@ -150,6 +152,74 @@ namespace ERP.UnitTests
             Assert.Contains("BuyPrice", props);
             Assert.Contains("SellPrice", props);
             Assert.Contains("PriceSourceStatus", props);
+        }
+
+        [Fact]
+        public void V8_07_PaymentAppService_SplitPaymentAndOutboundOrderPaidGuard()
+        {
+            // DEF-V8-001: Split Payment chặng 1 (PARTIAL_PAID) không phát OrderPaid -> tránh hạch toán đúp 511/3331/111
+            Assert.False(PaymentAppService.ShouldEnqueueOrderPaidEvent("PARTIAL_PAID", "INBOUND"));
+            Assert.False(PaymentAppService.ShouldEnqueueOrderPaidEvent("UNPAID", "INBOUND"));
+
+            // Chặng cuối (PAID / OVERPAID) phát OrderPaid đúng 1 lần duy nhất
+            Assert.True(PaymentAppService.ShouldEnqueueOrderPaidEvent("PAID", "INBOUND"));
+            Assert.True(PaymentAppService.ShouldEnqueueOrderPaidEvent("OVERPAID", "INBOUND"));
+
+            // OUTBOUND payout (BUYBACK / TRADE_IN cửa hàng chi trả khách) tuyệt đối không phát OrderPaid thu doanh thu bán hàng
+            Assert.False(PaymentAppService.ShouldEnqueueOrderPaidEvent("PAID", "OUTBOUND"));
+            Assert.False(PaymentAppService.ShouldEnqueueOrderPaidEvent("OVERPAID", "OUTBOUND"));
+        }
+
+        [Fact]
+        public void V8_08_FormulaPricingEngine_NormalizesBothDecimalAndPercentTaxRate()
+        {
+            // DEF-V8-004: TaxRate dạng % (10) và thập phân V6 (0.10) đều cho kết quả VAT 10% giống hệt nhau
+            var resDecimal = FormulaPricingEngine.Calculate(new FormulaPricingEngine.CalculationInput
+            {
+                CalculationMode = "FIXED_UNIT_PRICE",
+                Weight = 1m,
+                UnitPrice = 10_000_000m,
+                TaxRate = 0.10m
+            });
+            var resPercent = FormulaPricingEngine.Calculate(new FormulaPricingEngine.CalculationInput
+            {
+                CalculationMode = "FIXED_UNIT_PRICE",
+                Weight = 1m,
+                UnitPrice = 10_000_000m,
+                TaxRate = 10m
+            });
+
+            Assert.Equal(1_000_000m, resDecimal.TaxAmount);
+            Assert.Equal(resDecimal.TaxAmount, resPercent.TaxAmount);
+            Assert.Equal(resDecimal.GrandTotal, resPercent.GrandTotal);
+            Assert.Equal(0.08m, FormulaPricingEngine.NormalizeTaxRateToDecimal(8m));
+
+            Assert.Throws<ArgumentOutOfRangeException>(() => FormulaPricingEngine.NormalizeTaxRateToDecimal(-1m));
+            Assert.Throws<ArgumentOutOfRangeException>(() => FormulaPricingEngine.NormalizeTaxRateToDecimal(0.35m));
+            Assert.Throws<ArgumentOutOfRangeException>(() => FormulaPricingEngine.NormalizeTaxRateToDecimal(35m));
+        }
+
+        [Fact]
+        public void V8_09_PricingController_AllScheduleAndFormulaMutationsRequirePricingManagePolicy()
+        {
+            // DEF-V8-003: Đồng nhất RBAC policy pricing.prices.manage trên mọi mutation quản lý giá & công thức
+            var methods = new[]
+            {
+                nameof(PricingController.UpsertSchedule),
+                nameof(PricingController.DeactivateSchedule),
+                nameof(PricingController.UpsertFormula),
+                nameof(PricingController.BulkPublishSchedules),
+                nameof(PricingController.BindFormulaCategories)
+            };
+
+            foreach (var name in methods)
+            {
+                var mi = typeof(PricingController).GetMethod(name);
+                Assert.NotNull(mi);
+                var attr = mi!.GetCustomAttribute<AuthorizeAttribute>();
+                Assert.NotNull(attr);
+                Assert.Equal("pricing.prices.manage", attr!.Policy);
+            }
         }
     }
 }

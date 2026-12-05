@@ -44,7 +44,7 @@ namespace ProductService.Controllers
         }
 
         [HttpPost("schedules")]
-        [Authorize(Policy = "product.products.update")]
+        [Authorize(Policy = "pricing.prices.manage")]
         public async Task<IActionResult> UpsertSchedule([FromBody] UpsertPriceScheduleRequest request)
         {
             var isOrgLevel = string.IsNullOrWhiteSpace(request.BranchCode) && string.IsNullOrWhiteSpace(_tenant.BranchCode);
@@ -56,7 +56,7 @@ namespace ProductService.Controllers
         }
 
         [HttpDelete("schedules/{priceScheduleId:guid}")]
-        [Authorize(Policy = "product.products.update")]
+        [Authorize(Policy = "pricing.prices.manage")]
         public async Task<IActionResult> DeactivateSchedule(Guid priceScheduleId)
         {
             var scope = CatalogScopeGuard.ResolveAndAuthorize(
@@ -82,7 +82,7 @@ namespace ProductService.Controllers
         }
 
         [HttpPost("formulas")]
-        [Authorize(Policy = "product.products.update")]
+        [Authorize(Policy = "pricing.prices.manage")]
         public async Task<IActionResult> UpsertFormula([FromBody] UpsertPricingFormulaRequest request)
         {
             var scope = CatalogScopeGuard.ResolveAndAuthorize(

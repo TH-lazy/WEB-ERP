@@ -46,6 +46,25 @@ public static class FormulaPricingEngine
         return weight;
     }
 
+    /// <summary>
+    /// DEF-V8-004: Chuẩn hóa thuế suất VAT về hệ số thập phân [0..0.30].
+    /// Hỗ trợ cả định dạng chuẩn DB/OrderService dạng % (VD: 10 -> 0.10, 8 -> 0.08) lẫn định dạng thập phân V6 (VD: 0.10 -> 0.10).
+    /// Từ chối giá trị âm, (0.30, 1] hoặc > 30%.
+    /// </summary>
+    public static decimal NormalizeTaxRateToDecimal(decimal rawTaxRate)
+    {
+        if (rawTaxRate < 0m)
+            throw new ArgumentOutOfRangeException(nameof(rawTaxRate), "Thuế suất VAT không được âm.");
+        if (rawTaxRate == 0m)
+            return 0m;
+        if (rawTaxRate <= 0.30m)
+            return rawTaxRate;
+        if (rawTaxRate > 1m && rawTaxRate <= 30m)
+            return rawTaxRate / 100m;
+
+        throw new ArgumentOutOfRangeException(nameof(rawTaxRate), "Thuế suất VAT phải nằm trong khoảng 0% đến 30% (0..0.30 hoặc 0..30).");
+    }
+
     public static string NormalizeCalculationMode(string? calculationMode, string? formulaType)
     {
         if (!string.IsNullOrWhiteSpace(calculationMode))
@@ -202,8 +221,7 @@ public static class FormulaPricingEngine
             throw new ArgumentOutOfRangeException(nameof(input), "Các khoản tiền công, tiền hột, tiền chế tác hoặc phí sơ chế không được âm.");
         if (input.DiscountAmount < 0)
             throw new ArgumentOutOfRangeException(nameof(input.DiscountAmount), "Chiết khấu không được âm.");
-        if (input.TaxRate < 0 || input.TaxRate > 0.30m)
-            throw new ArgumentOutOfRangeException(nameof(input.TaxRate), "Thuế suất VAT phải nằm trong khoảng 0% đến 30%.");
+        var normalizedTaxRate = NormalizeTaxRateToDecimal(input.TaxRate);
 
         var purityFactor = input.ApplyPurityFactor && input.GoldPurityPercent.HasValue
             ? input.GoldPurityPercent.Value / 100m
@@ -222,7 +240,7 @@ public static class FormulaPricingEngine
 
         var effectiveDiscount = Math.Min(Math.Round(input.DiscountAmount, 0, MidpointRounding.AwayFromZero), subTotal);
         var taxable = Math.Max(0m, subTotal - effectiveDiscount);
-        var taxAmount = Math.Round(taxable * input.TaxRate, 0, MidpointRounding.AwayFromZero);
+        var taxAmount = Math.Round(taxable * normalizedTaxRate, 0, MidpointRounding.AwayFromZero);
         var grandTotal = taxable + taxAmount;
         var baseQty = Math.Round(effectiveWeight * input.ConversionFactor, 6, MidpointRounding.AwayFromZero);
         var baseUnit = string.IsNullOrWhiteSpace(input.BaseUnitCode) ? input.UnitCode : input.BaseUnitCode.Trim().ToUpperInvariant();
@@ -249,7 +267,7 @@ public static class FormulaPricingEngine
         if (input.CraftFee > 0) parts.Add($"Chế tác +{input.CraftFee:N0}đ");
         if (input.PrepFee > 0) parts.Add($"Sơ chế/Cắt nhỏ +{input.PrepFee:N0}đ");
         if (effectiveDiscount > 0) parts.Add($"Giảm -{effectiveDiscount:N0}đ");
-        if (taxAmount > 0) parts.Add($"VAT ({input.TaxRate * 100:0.#}%) +{taxAmount:N0}đ");
+        if (taxAmount > 0) parts.Add($"VAT ({normalizedTaxRate * 100:0.#}%) +{taxAmount:N0}đ");
 
         return new CalculationResult
         {
@@ -273,7 +291,7 @@ public static class FormulaPricingEngine
             SubTotalBeforeDiscount = subTotal,
             DiscountAmount = effectiveDiscount,
             TaxableAmount = taxable,
-            TaxRate = input.TaxRate,
+            TaxRate = normalizedTaxRate,
             TaxAmount = taxAmount,
             GrandTotal = grandTotal,
             BreakdownText = $"{string.Join(" | ", parts)} => {grandTotal:N0}đ"

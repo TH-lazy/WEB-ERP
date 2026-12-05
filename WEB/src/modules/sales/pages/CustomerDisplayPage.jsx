@@ -267,7 +267,7 @@ export default function CustomerDisplayPage() {
             bankBin={displayState.vietQr.bankBin}
             bankAccountNo={displayState.vietQr.bankAccountNo}
             bankAccountName={displayState.vietQr.bankAccountName}
-            amount={displayState.netSettlementAmount}
+            amount={displayState.vietQr.amount ?? displayState.netSettlementAmount}
             addInfo={displayState.vietQr.addInfo || displayState.orderNo || 'THANH TOAN POS'}
             size={240}
           />

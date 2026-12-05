@@ -62,6 +62,36 @@ export function parseVisibleFields(visibleFieldsJson, calculationMode = 'FIXED_U
   }
 }
 
+export function normalizeTaxRatePercent(rawTaxRate) {
+  const num = Number(rawTaxRate);
+  if (!Number.isFinite(num) || num <= 0) return 0;
+  if (num <= 1) return Number(roundAwayFromZero(num * 100, 3));
+  return Math.min(30, num);
+}
+
+/**
+ * DEF-V8-002 & DEF-V8-004: Tạo payload dòng hàng gửi sang OrderService sao cho:
+ *   qty * unitPrice - lineDiscount == calc.taxableAmount (KHÔNG trừ chiết khấu dòng 2 lần!)
+ *   và taxRate luôn ở đơn vị % [0..30] khớp chuẩn OrderService.
+ */
+export function buildOrderLinePayloadAmounts(calc, fallbackUnitPrice = 0, rawTaxRate = 0, lineType = 'SALE') {
+  const qty = calc.effectiveWeight > 0 ? calc.effectiveWeight : 1;
+  const grossForUnit = calc.subTotalBeforeDiscount;
+  const unitPrice =
+    calc.effectiveWeight > 0
+      ? Math.round((grossForUnit / calc.effectiveWeight) * 100) / 100
+      : Number(fallbackUnitPrice) || 0;
+  const lineDiscount = calc.discountAmount || 0;
+  const taxRate = String(lineType || 'SALE').toUpperCase() === 'BUYBACK' ? 0 : normalizeTaxRatePercent(rawTaxRate);
+
+  return {
+    qty,
+    unitPrice,
+    lineDiscount,
+    taxRate,
+  };
+}
+
 export function calculateFormulaLine(line) {
   const mode = String(line.calculationMode || 'FIXED_UNIT_PRICE').toUpperCase();
   const lineType = String(line.lineType || 'SALE').toUpperCase();
@@ -77,7 +107,6 @@ export function calculateFormulaLine(line) {
   const prepFee = lineType === 'BUYBACK' ? 0 : Math.max(0, Number(line.prepFee) || 0);
   const deductionAmount = lineType === 'BUYBACK' ? Math.max(0, Number(line.deductionAmount) || 0) : 0;
   const lineDiscount = lineType === 'BUYBACK' ? 0 : Math.max(0, Number(line.lineDiscount) || 0);
-  const taxRate = lineType === 'BUYBACK' ? 0 : Math.max(0, Number(line.taxRate) || 0);
 
   let effectiveWeight = Math.max(0, Number(line.qty) || 0);
   let tlt = line.totalWeight != null && line.totalWeight !== '' ? Math.max(0, Number(line.totalWeight) || 0) : null;
@@ -128,7 +157,8 @@ export function calculateFormulaLine(line) {
   const subTotalBeforeDiscount = baseMaterialAmount + wastageAmount + totalFees;
   const effDiscount = Math.min(roundAwayFromZero(lineDiscount, 0), subTotalBeforeDiscount);
   const taxableAmount = Math.max(0, subTotalBeforeDiscount - effDiscount);
-  const taxRateDecimal = taxRate > 1 ? taxRate / 100 : taxRate;
+  const taxRatePercent = lineType === 'BUYBACK' ? 0 : normalizeTaxRatePercent(line.taxRate);
+  const taxRateDecimal = taxRatePercent / 100;
   const taxAmount = roundAwayFromZero(taxableAmount * taxRateDecimal, 0);
   const lineTotal = taxableAmount + taxAmount;
 

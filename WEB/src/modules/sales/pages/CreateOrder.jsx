@@ -628,6 +628,7 @@ function CreateOrder() {
               bankBin: posSettings.bankBin,
               bankAccountNo: posSettings.bankAccountNo,
               bankAccountName: posSettings.bankAccountName,
+              amount: vietQrAmount,
               addInfo: `POS ${orgCode}`,
             }
           : null,

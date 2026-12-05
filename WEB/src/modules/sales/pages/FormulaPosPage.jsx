@@ -25,7 +25,12 @@ import { catalogService } from '../../../services/catalogService';
 import { inventoryService } from '../../../services/inventoryService';
 import { orderService } from '../../../services/orderService';
 import { settingsService } from '../../../services/settingsService';
-import { calculateFormulaLine, parseVisibleFields } from '../../../utils/formulaCalcEngine';
+import {
+  buildOrderLinePayloadAmounts,
+  calculateFormulaLine,
+  normalizeTaxRatePercent,
+  parseVisibleFields,
+} from '../../../utils/formulaCalcEngine';
 import { parseScaleEan13 } from '../../../utils/scaleBarcodeParser';
 import { playScanErrorBuzz, playScanSuccessBeep, speakPaymentConfirmed } from '../../../utils/posAudioFeedback';
 import CustomerQuickPicker from '../../../components/pos/CustomerQuickPicker';
@@ -82,7 +87,7 @@ function buildInitialRow(hit, scheduleMap, lineType = 'SALE', forcedQty = null) 
     prepFee: lineType === 'BUYBACK' ? 0 : Number(hit.formulaDefaultPrepFee || 0),
     deductionAmount: 0,
     lineDiscount: 0,
-    taxRate: lineType === 'BUYBACK' ? 0 : Number(hit.formulaDefaultTaxRate ?? hit.defaultVatRate ?? 10),
+    taxRate: lineType === 'BUYBACK' ? 0 : normalizeTaxRatePercent(hit.formulaDefaultTaxRate ?? hit.defaultVatRate ?? 10),
   };
 }
 
@@ -304,6 +309,7 @@ export default function FormulaPosPage() {
               bankBin: posSettings.bankBin,
               bankAccountNo: posSettings.bankAccountNo,
               bankAccountName: posSettings.bankAccountName,
+              amount: qrAmount,
               addInfo: `POS ${orgCode}`,
             }
           : null,
@@ -476,39 +482,43 @@ export default function FormulaPosPage() {
           .filter(Boolean)
           .join(' | '),
         createdBy: adminUser?.username || 'cashier-pos',
-        lines: computedRows.map((r) => ({
-          warehouseRef: selectedWarehouse || warehouses[0]?.warehouseCode || 'HCM-MAIN',
-          lineType: r.lineType,
-          productRef: r.productRef,
-          variantRef: r.variantRef,
-          skuCode: r.skuCode,
-          matchedCodeSnapshot: r.matchedCode || r.skuCode,
-          productNameSnapshot: r.productName,
-          unitCodeSnapshot: r.unitCode,
-          baseUnitCodeSnapshot: r.baseUnitCode || r.unitCode,
-          conversionFactorSnapshot: 1,
-          baseQtySnapshot: r.calc.effectiveWeight,
-          pricingModeSnapshot: r.calculationMode,
-          pricingParametersJson: JSON.stringify({
-            calculationMode: r.calculationMode,
-            formulaCode: r.formulaCode,
-            scheduleItemCode: r.scheduleItemCode,
-            scheduleUnitCode: r.scheduleUnitCode,
-            totalWeight: r.calc.totalWeight,
-            stoneWeight: r.calc.stoneWeight,
-            goldWeight: r.calc.goldWeight,
-            goldPurityPercent: r.goldPurityPercent,
-            laborFee: r.laborFee,
-            stoneFee: r.stoneFee,
-            craftFee: r.craftFee,
-            prepFee: r.prepFee,
-          }),
-          qty: r.calc.effectiveWeight > 0 ? r.calc.effectiveWeight : 1,
-          originalUnitPrice: r.unitPrice,
-          unitPrice: r.calc.effectiveWeight > 0 ? Math.round((r.calc.taxableAmount / r.calc.effectiveWeight) * 100) / 100 : r.unitPrice,
-          lineDiscount: r.calc.discountAmount,
-          taxRate: r.lineType === 'BUYBACK' ? 0 : r.taxRate,
-        })),
+        lines: computedRows.map((r) => {
+          // DEF-V8-002 & DEF-V8-004: Dùng subTotalBeforeDiscount/qty làm unitPrice (tránh Double-Discount) & chuẩn hóa VAT % [0..30]
+          const lineAmounts = buildOrderLinePayloadAmounts(r.calc, r.unitPrice, r.taxRate, r.lineType);
+          return {
+            warehouseRef: selectedWarehouse || warehouses[0]?.warehouseCode || 'HCM-MAIN',
+            lineType: r.lineType,
+            productRef: r.productRef,
+            variantRef: r.variantRef,
+            skuCode: r.skuCode,
+            matchedCodeSnapshot: r.matchedCode || r.skuCode,
+            productNameSnapshot: r.productName,
+            unitCodeSnapshot: r.unitCode,
+            baseUnitCodeSnapshot: r.baseUnitCode || r.unitCode,
+            conversionFactorSnapshot: 1,
+            baseQtySnapshot: r.calc.effectiveWeight,
+            pricingModeSnapshot: r.calculationMode,
+            pricingParametersJson: JSON.stringify({
+              calculationMode: r.calculationMode,
+              formulaCode: r.formulaCode,
+              scheduleItemCode: r.scheduleItemCode,
+              scheduleUnitCode: r.scheduleUnitCode,
+              totalWeight: r.calc.totalWeight,
+              stoneWeight: r.calc.stoneWeight,
+              goldWeight: r.calc.goldWeight,
+              goldPurityPercent: r.goldPurityPercent,
+              laborFee: r.laborFee,
+              stoneFee: r.stoneFee,
+              craftFee: r.craftFee,
+              prepFee: r.prepFee,
+            }),
+            qty: lineAmounts.qty,
+            originalUnitPrice: r.unitPrice,
+            unitPrice: lineAmounts.unitPrice,
+            lineDiscount: lineAmounts.lineDiscount,
+            taxRate: lineAmounts.taxRate,
+          };
+        }),
       });
 
       const created = orderRes?.data;

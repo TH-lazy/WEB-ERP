@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Calculator, CheckCircle2, Layers, Plus, Save, SlidersHorizontal } from 'lucide-react';
 import { useTenantAuth } from '../../../context/TenantAuthContext';
 import { catalogService } from '../../../services/catalogService';
-import { calculateFormulaLine, parseVisibleFields } from '../../../utils/formulaCalcEngine';
+import { calculateFormulaLine, normalizeTaxRatePercent, parseVisibleFields } from '../../../utils/formulaCalcEngine';
 
 const CALC_MODES = [
   { value: 'GOLD_TLV_PLUS_LABOR', label: 'Vàng TLT - TLH = TLV + Tiền công/Đá/Chế tác', formulaType: 'JEWELRY_GOLD_CRAFT' },
@@ -129,7 +129,7 @@ export default function FormulaManagementPage() {
       defaultCraftFee: Number(f.defaultCraftFee) || 0,
       defaultPrepFee: Number(f.defaultPrepFee) || 0,
       defaultWastagePct: Number(f.defaultWastagePct) || 0,
-      defaultTaxRate: Number(f.defaultTaxRate) || 0,
+      defaultTaxRate: normalizeTaxRatePercent(f.defaultTaxRate),
       visibleFields: parseVisibleFields(f.visibleFieldsJson, f.calculationMode),
       isActive: f.isActive !== false,
     });
@@ -145,7 +145,7 @@ export default function FormulaManagementPage() {
       stoneFee: Number(f.defaultStoneFee) || 0,
       craftFee: Number(f.defaultCraftFee) || 0,
       prepFee: Number(f.defaultPrepFee) || 0,
-      taxRate: Number(f.defaultTaxRate) || 0,
+      taxRate: normalizeTaxRatePercent(f.defaultTaxRate),
     }));
   };
 

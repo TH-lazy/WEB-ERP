@@ -1,8 +1,8 @@
 # ERP ELITE V8.0 — QA Handoff Package: Grid-First POS, Daily Price Board (Carry-Forward), Formula Governance, CCCD QR & Benchmark B1–B4
 
 > **Document ID**: `ERP-HND-002`
-> **Version**: `1.0.0`
-> **Status**: `READY_FOR_QA` (Chờ QA-02 nghiệm thu độc lập)
+> **Version**: `1.1.0` (Round 2 Fix Pass — Closed `DEF-V8-001`..`DEF-V8-005` from `QA-REVIEW-V8-001`)
+> **Status**: `READY_FOR_QA` (Chờ QA-02 nghiệm thu Vòng 2)
 > **Author**: `DEV-01` (Principal Enterprise Software Engineer)
 > **Reviewer**: `QA-02` (Independent Assurance) & `Project Owner`
 > **Source Specification**: `ERP-SPEC-002 v1.1.0` (`IMP-UX-003` + `IMP-ARCH-002` + `IMP-UX-004` + Benchmark `B1–B4`)
@@ -15,6 +15,17 @@
 | Version | Date | Author | Summary |
 | :--- | :--- | :--- | :--- |
 | 1.0.0 | 2026-12-05 | DEV-01 | Hoàn thiện triển khai trọn gói ERP ELITE V8.0 theo `ERP-SPEC-002 v1.1.0` và bàn giao kiểm thử độc lập cho `QA-02`. |
+| 1.1.0 | 2026-12-05 | DEV-01 | Khắc phục dứt điểm 5/5 lỗi từ `QA-REVIEW-V8-001` (`DEF-V8-001`, `DEF-V8-002`, `DEF-V8-003`, `DEF-V8-004`, `DEF-V8-005`), bổ sung Unit Tests (`138/138`) + JS parity tests + kiểm chứng LocalDB 2x. |
+
+### Ma trận khắc phục lỗi từ `QA-REVIEW-V8-001` (Round 2 Closure)
+
+| Defect ID | Mức độ | Nguyên nhân & Cách khắc phục | Bằng chứng xác minh |
+| :--- | :--- | :--- | :--- |
+| `DEF-V8-001` | CRITICAL | `PaymentAppService.ShouldEnqueueOrderPaidEvent` chỉ phát `OrderPaid` đúng 1 lần khi `INBOUND` đạt `PAID`/`OVERPAID` (không phát ở chặng 1 `PARTIAL_PAID` và tuyệt đối không phát cho `OUTBOUND` payout). Đồng thời bổ sung khóa chống trùng cấp `(OrganizationId, SourceType='ORDER_PAID', ReferenceNo=@OrderNo)` trong `acc.usp_Event_PostOrderPaid` (`16_V8` Part 6). | Unit Test `V8_07` PASS + LocalDB smoke test gọi `acc.usp_Event_PostOrderPaid` 2 lần với 2 `MessageId` khác nhau cho cùng 1 `OrderNo`: `AlreadyProcessed = 0` rồi `1`, `JournalEntryCountForSplitOrder = 1`. |
+| `DEF-V8-002` | CRITICAL | Bổ sung `buildOrderLinePayloadAmounts(...)` trong `formulaCalcEngine.js` dùng `subTotalBeforeDiscount / effectiveWeight` làm `unitPrice` khi gửi `lineDiscount` lên `OrderService` -> triệt tiêu hoàn toàn Double-Discount (`qty * unitPrice - lineDiscount == taxableAmount`, sai số `<= 1đ`). | Node parity test PASS (`10M - 1M = 9M`, Gold TLV `12M` sai số `<= 1đ`). |
+| `DEF-V8-003` | HIGH | Đồng nhất `[Authorize(Policy = "pricing.prices.manage")]` trên `UpsertSchedule`, `DeactivateSchedule`, `UpsertFormula` trong `PricingController.cs` khớp với `bulk-publish`, `bind-categories` và menu quản trị; đảm bảo seed quyền `pricing.prices.manage` cho `ADMIN`/`ORG_ADMIN`/`STORE_MANAGER` trong `16_V8`. | Reflection Unit Test `V8_09` PASS trên cả 5 mutation endpoints. |
+| `DEF-V8-004` | HIGH | Chuẩn hóa 1 đơn vị VAT `%` (`0..30`) trong `cat.PricingFormulas.DefaultTaxRate`: thêm backfill idempotent `DefaultTaxRate * 100 WHERE DefaultTaxRate > 0 AND DefaultTaxRate <= 1` trong `16_V8` + chuẩn hóa tại `cat.usp_PricingFormula_Upsert`; `FormulaPricingEngine.NormalizeTaxRateToDecimal` hỗ trợ tương thích ngược cả `0..0.30` lẫn `>1..30`; UI `FormulaManagementPage` & `FormulaPosPage` chuẩn hóa qua `normalizeTaxRatePercent(...)`. | LocalDB smoke test `LegacyDecimalTaxFormulaCount = 0` (`5.000 / 8.000 / 10.000`) + Unit Test `V8_08` PASS + Node parity test PASS. |
+| `DEF-V8-005` | MEDIUM | Truyền tường minh `amount: qrAmount` / `amount: vietQrAmount` (chỉ phần đợt 2 khi Split Payment) vào payload `vietQr` của `BroadcastChannel` từ `FormulaPosPage.jsx` & `CreateOrder.jsx`; `CustomerDisplayPage.jsx` dùng `displayState.vietQr.amount ?? displayState.netSettlementAmount`. | Code audit & ESLint/Vite build PASS. |
 
 ---
 
@@ -134,14 +145,12 @@ Triển khai trọn gói **Phương án 1 + Phương án 2** theo bản thiết 
 
 | Hạng mục kiểm chứng | Lệnh thực thi | Kết quả thực tế | Trạng thái |
 | :--- | :--- | :--- | :--- |
-| Isolated LocalDB 2x SQL Rerunnable + 5 Functional Smoke Tests | `sqllocaldb create ERP_V8_VERIFY` + `sqlcmd -I -b` (Pass 1 & Pass 2 `16_V8` + `smoke.sql`) | Pass 1 = 0 lỗi; Pass 2 = 0 lỗi; `OpenSessionsGold18K = 1`; `CaughtDupErrNo = 50003`; `V8SettingsCount = 7`; `pricing.prices.override` tồn tại | `COMPLETED` |
+| Isolated LocalDB 2x SQL Rerunnable + Smoke Tests (R1 & R2) | `sqllocaldb create ERP_V8_R2_VERIFY` + `sqlcmd -I -b` (Pass 1 & Pass 2 `16_V8` trên 6 DB + `smoke_r2.sql`) | Pass 1 = 0 lỗi; Pass 2 = 0 lỗi; `LegacyDecimalTaxFormulaCount = 0`; `JournalEntryCountForSplitOrder = 1` (2 `MessageId` khác nhau); `OpenSessionsGold18K = 1`; `CaughtDupErrNo = 50003` | `COMPLETED` |
 | .NET 8 Release Build | `dotnet build API/ERP_ELITE.sln -c Release --nologo` | `Build succeeded. 0 Warning(s), 0 Error(s)` (12/12 projects) | `COMPLETED` |
-| Backend Unit Tests | `dotnet test API/TESTS/ERP.UnitTests/ERP.UnitTests.csproj -c Release --no-build --nologo` | `Passed! Failed: 0, Passed: 135, Skipped: 0, Total: 135` (bao gồm 6 test V8 mới) | `COMPLETED` |
+| Backend Unit Tests | `dotnet test API/TESTS/ERP.UnitTests/ERP.UnitTests.csproj -c Release --no-build --nologo` | `Passed! Failed: 0, Passed: 138, Skipped: 0, Total: 138` (bao gồm 9 test V8 mới `V8_01..V8_09`) | `COMPLETED` |
 | QA Platform Self-Tests (ACC15 Discovery) | `dotnet test QA/tests/ERP.QA.PlatformTests/ERP.QA.PlatformTests.csproj -c Release --nologo` | `Passed! Failed: 0, Passed: 16, Skipped: 0, Total: 16` | `COMPLETED` |
-| Client JS Utilities Parity Tests | `node --input-type=module` (kiểm thử `cccdQrParser.js`, `scaleBarcodeParser.js`, `formulaCalcEngine.js`) | `ALL_JS_V8_UTIL_TESTS_PASSED (12/12 assertions)` — khớp 100% số tiền `13,442,000` với C# `V8_01` | `COMPLETED` |
-| Frontend Lint & Production Build | `Set-Location WEB; npm run lint; npm run build` | ESLint: 0 errors, 0 warnings; Vite 8 build thành công trong `8.92s` | `COMPLETED` |
-| Static Hygiene Audit | PowerShell scan 38 tệp mới/sửa | `0 machine-path hits`, `0 inline T-SQL hits` | `COMPLETED` |
-| Mandatory Project Verification Gate | `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/verify-project.ps1` | `=== ALL VERIFICATION GATES PASSED ===` (`6/6 PASS`: ASCII PS1, Manifest, Port 5100, Zero Inline T-SQL, 0W/0E + 135/135 xUnit, ESLint + Vite build `8.79s`) | `COMPLETED` |
+| Client JS Utilities Parity Tests (R1 & R2) | `node --input-type=module` (`cccdQrParser.js`, `scaleBarcodeParser.js`, `formulaCalcEngine.js`) | `ALL_JS_V8_UTIL_TESTS_PASSED` + `POST_LINT_JS_PARITY_PASSED` (xác minh 0 Double-Discount & chuẩn hóa VAT 10%) | `COMPLETED` |
+| Mandatory Project Verification Gate | `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/verify-project.ps1` | `=== ALL VERIFICATION GATES PASSED ===` (`6/6 PASS`: ASCII PS1, Manifest, Port 5100, Zero Inline T-SQL, 0W/0E + 138/138 xUnit, ESLint 0 lỗi + Vite build) | `COMPLETED` |
 | Physical Webcam CCCD Scan / Live Bank VietQR Settlement | Yêu cầu thiết bị phần cứng webcam/máy quét thật & tài khoản ngân hàng live | Chưa thực hiện trên phần cứng vật lý (đã verify parser + UI modal) | `NOT_VERIFIED` |
 
 ---

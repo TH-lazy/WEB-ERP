@@ -50,6 +50,20 @@ namespace OrderService.Services
              string.Equals(orderPaymentStatus, "OVERPAID", StringComparison.OrdinalIgnoreCase));
 
         /// <summary>
+        /// DEF-V8-001 (Split Payment GL Idempotency & Outbound Payout Guard):
+        /// - OUTBOUND payout (cửa hàng chi tiền trả khách khi thu mua/thu đổi) TUYỆT ĐỐI KHÔNG phát sự kiện thu doanh thu OrderPaid.
+        /// - INBOUND Split Payment chỉ phát sự kiện OrderPaid ĐÚNG 1 LẦN DUY NHẤT khi đơn đạt PAID hoặc OVERPAID (bỏ qua PARTIAL_PAID chặng 1).
+        /// </summary>
+        public static bool ShouldEnqueueOrderPaidEvent(string? orderPaymentStatus, string? paymentDirection)
+        {
+            if (string.Equals(paymentDirection, "OUTBOUND", StringComparison.OrdinalIgnoreCase))
+                return false;
+
+            return string.Equals(orderPaymentStatus, "PAID", StringComparison.OrdinalIgnoreCase) ||
+                   string.Equals(orderPaymentStatus, "OVERPAID", StringComparison.OrdinalIgnoreCase);
+        }
+
+        /// <summary>
         /// DEF-V7-004: Chỉ gộp COGS vào OrderPaid khi chính giao dịch thanh toán này vừa thực hiện Auto-Issue POS
         /// (emitAccountingShippedEvent = false). Với đơn PARTIAL_SHIPPED hoặc đơn đã xuất kho trước đó,
         /// sự kiện OrderShipped đã ghi nhận COGS riêng -> TUYỆT ĐỐI đặt IncludeCogs = false để tránh ghi đúp TK 632/156!
@@ -134,6 +148,10 @@ namespace OrderService.Services
                 }
 
                 string orderPayStatus = (string)result.OrderPaymentStatus;
+                string resolvedDirection = ((IDictionary<string, object>)result).TryGetValue("PaymentDirection", out var pdVal) && pdVal != null
+                    ? pdVal.ToString() ?? "INBOUND"
+                    : (string.IsNullOrWhiteSpace(request.PaymentDirection) ? "INBOUND" : request.PaymentDirection.Trim().ToUpperInvariant());
+
                 // V7.0 + V8.0: Chỉ kích hoạt Auto-Issue POS khi đơn đã thanh toán đủ (PAID/OVERPAID — tương thích Split Payment) & kênh thuộc POS/FORMULA/POS_FORMULA
                 var (autoIssuedPos, autoIssuedCogs, autoIssueWarning) =
                     (string.Equals(orderPayStatus, "PAID", StringComparison.OrdinalIgnoreCase) ||
@@ -141,27 +159,34 @@ namespace OrderService.Services
                         ? await TryAutoIssuePosOrderAsync(request.OrderId, request.CreatedBy)
                         : (false, 0m, (string?)null);
 
-                await EnqueueRealOrderPaidEventAsync(
-                    request.OrderId,
-                    (decimal)result.PaidAmount,
-                    request.ExpectedAmount,
-                    request.PaymentMethod,
-                    request.CreatedBy,
-                    autoIssuedPos,
-                    autoIssuedCogs);
+                // DEF-V8-001: Chỉ phát sự kiện kế toán OrderPaid đúng 1 lần khi INBOUND đạt PAID/OVERPAID (không hạch toán đúp Split Payment và không đẩy OUTBOUND payout vào doanh thu 511)
+                bool orderPaidEventEnqueued = false;
+                if (ShouldEnqueueOrderPaidEvent(orderPayStatus, resolvedDirection))
+                {
+                    await EnqueueRealOrderPaidEventAsync(
+                        request.OrderId,
+                        (decimal)result.PaidAmount,
+                        request.ExpectedAmount,
+                        request.PaymentMethod,
+                        request.CreatedBy,
+                        autoIssuedPos,
+                        autoIssuedCogs);
+                    orderPaidEventEnqueued = true;
+                }
 
                 return (new
                 {
                     paymentId = (Guid)result.PaymentId,
                     paymentStatus = (string)result.PaymentStatus,
-                    paymentDirection = ((IDictionary<string, object>)result).TryGetValue("PaymentDirection", out var pd) ? pd?.ToString() : request.PaymentDirection,
+                    paymentDirection = resolvedDirection,
                     orderPaymentStatus = orderPayStatus,
                     orderStatus = autoIssuedPos ? "SHIPPED" : (string)result.OrderStatus,
                     paidAmount = (decimal)result.PaidAmount,
                     changeAmount = (decimal?)result.ChangeAmount,
                     autoIssuedPos,
                     autoIssuedCogs,
-                    autoIssueWarning
+                    autoIssueWarning,
+                    orderPaidEventEnqueued
                 }, string.IsNullOrEmpty(autoIssueWarning)
                     ? "Ghi nhận thanh toán thành công."
                     : $"Ghi nhận thanh toán thành công (Cảnh báo xuất kho POS: {autoIssueWarning}).");
