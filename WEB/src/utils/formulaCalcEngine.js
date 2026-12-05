@@ -65,7 +65,8 @@ export function parseVisibleFields(visibleFieldsJson, calculationMode = 'FIXED_U
 export function normalizeTaxRatePercent(rawTaxRate) {
   const num = Number(rawTaxRate);
   if (!Number.isFinite(num) || num <= 0) return 0;
-  if (num <= 1) return Number(roundAwayFromZero(num * 100, 3));
+  // OBS-V8-001: Align legacy decimal VAT detection threshold to <= 0.30 so 1% VAT remains 1%
+  if (num <= 0.3) return Number(roundAwayFromZero(num * 100, 3));
   return Math.min(30, num);
 }
 

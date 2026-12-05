@@ -238,6 +238,16 @@ namespace ProductService.Controllers
             return Ok(ApiResponse<object>.Ok(new { productId, isActive = false }, "Đã ngừng kinh doanh sản phẩm."));
         }
 
+        [HttpPatch("{productId:guid}/lifecycle")]
+        [Authorize(Policy = "product.products.update")]
+        public async Task<IActionResult> UpdateLifecycle(Guid productId, [FromBody] UpdateProductLifecycleRequest request)
+        {
+            var scope = CatalogScopeGuard.ResolveAndAuthorize(
+                _tenant, _current, null, null, requireOrganization: true, isOrgLevelMutation: true);
+            var updated = await _service.UpdateLifecycleStatusAsync(productId, scope.OrganizationId, request, _current.Username ?? "admin");
+            return Ok(ApiResponse<object>.Ok(updated, "Cập nhật trạng thái vòng đời sản phẩm thành công."));
+        }
+
         [HttpPost("{productId:guid}/variants")]
         [Authorize(Policy = "product.products.create")]
         public async Task<IActionResult> CreateVariant(Guid productId, [FromBody] CreateVariantRequest request)

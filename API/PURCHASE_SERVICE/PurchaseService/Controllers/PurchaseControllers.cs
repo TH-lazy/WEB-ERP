@@ -57,8 +57,8 @@ namespace PurchaseService.Controllers
         [Authorize(Policy = "purchase.suppliers.manage")]
         public async Task<IActionResult> Create([FromBody] CreateSupplierRequest request)
         {
-            var supplierId = await _service.CreateSupplierAsync(request, _tenant.OrganizationId);
-            return Ok(ApiResponse<object>.Ok(new { supplierId }, "Tạo nhà cung cấp thành công."));
+            var (supplierId, supplierCode) = await _service.CreateSupplierAsync(request, _tenant.OrganizationId);
+            return Ok(ApiResponse<object>.Ok(new { supplierId, supplierCode }, $"Tạo nhà cung cấp ({supplierCode}) thành công."));
         }
 
         [HttpPut("{supplierId:guid}")]

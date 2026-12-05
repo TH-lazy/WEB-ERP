@@ -51,8 +51,8 @@ namespace ProductService.Controllers
             var scope = CatalogScopeGuard.ResolveAndAuthorize(
                 _tenant, _current, null, request.BranchCode, requireOrganization: true, isOrgLevelMutation: isOrgLevel);
             request.BranchCode = string.IsNullOrWhiteSpace(request.BranchCode) ? scope.BranchCode : request.BranchCode.Trim().ToUpperInvariant();
-            var id = await _service.UpsertPriceScheduleAsync(scope.OrganizationId, request, _current.Username ?? "admin");
-            return Ok(ApiResponse<object>.Ok(new { priceScheduleId = id }, "Lưu quy định giá theo thời điểm thành công."));
+            var (priceScheduleId, itemCode) = await _service.UpsertPriceScheduleAsync(scope.OrganizationId, request, _current.Username ?? "admin");
+            return Ok(ApiResponse<object>.Ok(new { priceScheduleId, itemCode }, $"Lưu quy định giá ({itemCode}) thành công."));
         }
 
         [HttpDelete("schedules/{priceScheduleId:guid}")]
@@ -87,8 +87,8 @@ namespace ProductService.Controllers
         {
             var scope = CatalogScopeGuard.ResolveAndAuthorize(
                 _tenant, _current, null, null, requireOrganization: true, isOrgLevelMutation: true);
-            var id = await _service.UpsertPricingFormulaAsync(scope.OrganizationId, request);
-            return Ok(ApiResponse<object>.Ok(new { formulaId = id }, "Lưu mẫu công thức tính giá thành công."));
+            var (formulaId, formulaCode) = await _service.UpsertPricingFormulaAsync(scope.OrganizationId, request);
+            return Ok(ApiResponse<object>.Ok(new { formulaId, formulaCode }, $"Lưu mẫu công thức tính giá ({formulaCode}) thành công."));
         }
 
         // =====================================================================

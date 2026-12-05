@@ -49,7 +49,8 @@
     "SQL/Func/08_Settings.sql",
     "SQL/Table/14_V6_MultiStore_Catalog_Codes_And_Pricing.sql",
     "SQL/Table/15_V7_Costing_Pricing_Analytics.sql",
-    "SQL/Table/16_V8_PosGrid_PriceBoard_Formulas_Cccd.sql"
+    "SQL/Table/16_V8_PosGrid_PriceBoard_Formulas_Cccd.sql",
+    "SQL/Table/17_V9_UatGovernance_Terminology_Lifecycle_AutoCode.sql"
   ],
   "services": [
     {

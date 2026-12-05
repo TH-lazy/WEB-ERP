@@ -173,7 +173,7 @@ function WarehouseMgmt() {
   const handleSave = async (e) => {
     e.preventDefault();
     setFeedback(null);
-    if (!form.warehouseId) {
+    if (!form.warehouseId && form.warehouseCode.trim()) {
       const codeErr = validateMasterCode(form.warehouseCode, 'Mã kho hàng');
       if (codeErr) {
         setFormTab('basic');
@@ -187,7 +187,7 @@ function WarehouseMgmt() {
 
     setSaving(true);
     try {
-      await inventoryService.upsertWarehouse({
+      const saved = await inventoryService.upsertWarehouse({
         warehouseId: form.warehouseId || null,
         organizationId: activeOrg.organizationId,
         warehouseCode: form.warehouseCode.trim().toUpperCase(),
@@ -200,11 +200,12 @@ function WarehouseMgmt() {
         allowNegativeStock: Boolean(form.allowNegativeStock),
         isActive: Boolean(form.isActive),
       });
+      const genCode = saved?.warehouseCode || saved?.WarehouseCode || form.warehouseCode.toUpperCase();
       setFeedback({
         type: 'success',
         text: form.warehouseId
-          ? `Đã cập nhật kho hàng ${form.warehouseCode.toUpperCase()}.`
-          : `Đã khai báo kho hàng ${form.warehouseCode.toUpperCase()} kèm vị trí lưu trữ chính.`,
+          ? `Đã cập nhật kho hàng ${genCode}.`
+          : `Đã khai báo kho hàng ${genCode} kèm vị trí lưu trữ chính.`,
       });
       setShowForm(false);
       setForm(EMPTY_WH_FORM);
@@ -273,13 +274,12 @@ function WarehouseMgmt() {
           {formTab === 'basic' ? (
             <div className="input-group-grid">
               <div className="input-field">
-                <label>Mã kho *</label>
+                <label>Mã kho (để trống = Tự sinh KHO-001)</label>
                 <input
-                  required
                   disabled={Boolean(form.warehouseId)}
                   value={form.warehouseCode}
                   onChange={(e) => setForm({ ...form, warehouseCode: e.target.value.toUpperCase() })}
-                  placeholder={indCfg.warehouse.codePlaceholder}
+                  placeholder="Để trống để tự sinh (VD: KHO-001)"
                 />
               </div>
               <div className="input-field">

@@ -1,0 +1,177 @@
+/* Isolated high-contrast styles for /price-board (DEF-UAT-001: neutralizes base.css h1..h6 color collision) */
+.public-board-root {
+  min-height: 100vh;
+  padding: 1.75rem 2.25rem;
+  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+  box-sizing: border-box;
+}
+
+.public-board-root.is-embedded {
+  min-height: 100%;
+  padding: 1.25rem;
+}
+
+/* Force full typography color inheritance inside dark/themed display surfaces */
+.public-board-root h1,
+.public-board-root h2,
+.public-board-root h3,
+.public-board-root h4,
+.public-board-root p,
+.public-board-root th,
+.public-board-root td {
+  color: inherit;
+}
+
+.public-board-root.theme-gold {
+  background: linear-gradient(135deg, #1a0f00 0%, #3b1f04 48%, #1c1104 100%);
+  color: #fef3c7;
+  --pb-panel-bg: rgba(255, 251, 235, 0.07);
+  --pb-border: rgba(245, 158, 11, 0.38);
+  --pb-accent: #fbbf24;
+  --pb-sell: #fde68a;
+  --pb-buy: #86efac;
+  --pb-muted: #e5cfa3;
+}
+
+.public-board-root.theme-fresh {
+  background: linear-gradient(135deg, #052e16 0%, #064e3b 50%, #022c22 100%);
+  color: #ecfdf5;
+  --pb-panel-bg: rgba(236, 253, 245, 0.08);
+  --pb-border: rgba(52, 211, 153, 0.38);
+  --pb-accent: #34d399;
+  --pb-sell: #a7f3d0;
+  --pb-buy: #93c5fd;
+  --pb-muted: #b5e4d2;
+}
+
+.public-board-root.theme-retail {
+  background: linear-gradient(135deg, #0b1220 0%, #172554 55%, #0f172a 100%);
+  color: #f8fafc;
+  --pb-panel-bg: rgba(248, 250, 252, 0.07);
+  --pb-border: rgba(96, 165, 250, 0.35);
+  --pb-accent: #60a5fa;
+  --pb-sell: #93c5fd;
+  --pb-buy: #86efac;
+  --pb-muted: #cbd5e1;
+}
+
+.public-board-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 1rem;
+  border-bottom: 2px solid var(--pb-border);
+  padding-bottom: 1rem;
+}
+
+.public-board-org {
+  font-size: 0.9rem;
+  letter-spacing: 1.8px;
+  text-transform: uppercase;
+  color: var(--pb-accent);
+  font-weight: 800;
+}
+
+.public-board-title {
+  margin: 0.25rem 0 0;
+  font-size: 2.2rem;
+  font-weight: 900;
+  letter-spacing: 0.4px;
+  color: #ffffff;
+}
+
+.public-board-root.is-embedded .public-board-title {
+  font-size: 1.65rem;
+}
+
+.public-board-muted {
+  color: var(--pb-muted);
+}
+
+.public-board-clock {
+  font-size: 1.75rem;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--pb-accent);
+}
+
+.public-board-panel {
+  background: var(--pb-panel-bg);
+  border: 1px solid var(--pb-border);
+  border-radius: 16px;
+  overflow: hidden;
+}
+
+.public-board-group-header {
+  padding: 0.72rem 1.25rem;
+  background: rgba(0, 0, 0, 0.32);
+  border-bottom: 1px solid var(--pb-border);
+  font-weight: 800;
+  font-size: 1.05rem;
+  letter-spacing: 0.8px;
+  color: var(--pb-accent);
+}
+
+.public-board-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.public-board-table th {
+  padding: 0.85rem 1.25rem;
+  font-size: 0.9rem;
+  color: var(--pb-muted);
+  border-bottom: 1px solid var(--pb-border);
+}
+
+.public-board-table td {
+  padding: 1rem 1.25rem;
+  border-bottom: 1px solid var(--pb-border);
+}
+
+.public-board-showcase-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 1.1rem;
+  flex: 1;
+}
+
+.public-board-showcase-card {
+  background: var(--pb-panel-bg);
+  border: 1px solid var(--pb-border);
+  border-radius: 16px;
+  padding: 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+
+.public-board-showcase-thumb {
+  width: 100%;
+  aspect-ratio: 16 / 10;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.08);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+
+.public-board-showcase-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.public-board-showcase-price {
+  font-size: 1.35rem;
+  font-weight: 900;
+  color: var(--pb-sell);
+  font-variant-numeric: tabular-nums;
+}

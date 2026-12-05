@@ -95,5 +95,65 @@ namespace SettingsService.Repositories
             var total = await multi.ReadFirstAsync<int>();
             return new PagedResult<SettingAuditLogDto> { Items = items, Page = page, PageSize = pageSize, TotalCount = total };
         }
+
+        public async Task<List<TerminologyItemDto>> GetEffectiveTerminologyAsync(Guid? organizationId, string? industryCode)
+        {
+            using var conn = _db.CreateConnection();
+            return (await conn.QueryAsync<TerminologyItemDto>(
+                "[set].usp_Terminology_GetEffective",
+                new
+                {
+                    OrganizationId = organizationId,
+                    IndustryCode = string.IsNullOrWhiteSpace(industryCode) ? null : industryCode.Trim().ToUpperInvariant()
+                },
+                commandType: CommandType.StoredProcedure)).ToList();
+        }
+
+        public async Task<List<TerminologyItemDto>> GetManageTerminologyAsync(Guid organizationId, string? industryCode, string? moduleCode)
+        {
+            using var conn = _db.CreateConnection();
+            return (await conn.QueryAsync<TerminologyItemDto>(
+                "[set].usp_Terminology_GetManageList",
+                new
+                {
+                    OrganizationId = organizationId,
+                    IndustryCode = string.IsNullOrWhiteSpace(industryCode) ? null : industryCode.Trim().ToUpperInvariant(),
+                    ModuleCode = string.IsNullOrWhiteSpace(moduleCode) ? null : moduleCode.Trim().ToUpperInvariant()
+                },
+                commandType: CommandType.StoredProcedure)).ToList();
+        }
+
+        public async Task<int> UpsertTerminologyBatchAsync(Guid organizationId, string? actor, IEnumerable<TerminologyKeyValueInput> items)
+        {
+            var tvp = new DataTable();
+            tvp.Columns.Add("TermKey", typeof(string));
+            tvp.Columns.Add("DisplayText", typeof(string));
+            foreach (var item in items.Where(x => !string.IsNullOrWhiteSpace(x.TermKey)))
+                tvp.Rows.Add(item.TermKey.Trim(), (object?)item.DisplayText ?? DBNull.Value);
+
+            var p = new DynamicParameters();
+            p.Add("@OrganizationId", organizationId, DbType.Guid);
+            p.Add("@Actor", string.IsNullOrWhiteSpace(actor) ? "admin" : actor.Trim(), DbType.String);
+            p.Add("@Items", tvp.AsTableValuedParameter("[set].tt_TerminologyValueItem"));
+
+            using var conn = _db.CreateConnection();
+            return await conn.ExecuteScalarAsync<int>(
+                "[set].usp_Terminology_UpsertBatch",
+                p,
+                commandType: CommandType.StoredProcedure);
+        }
+
+        public async Task<int> ResetTenantTerminologyAsync(Guid organizationId, string? moduleCode)
+        {
+            using var conn = _db.CreateConnection();
+            return await conn.ExecuteScalarAsync<int>(
+                "[set].usp_Terminology_ResetTenant",
+                new
+                {
+                    OrganizationId = organizationId,
+                    ModuleCode = string.IsNullOrWhiteSpace(moduleCode) ? null : moduleCode.Trim().ToUpperInvariant()
+                },
+                commandType: CommandType.StoredProcedure);
+        }
     }
 }

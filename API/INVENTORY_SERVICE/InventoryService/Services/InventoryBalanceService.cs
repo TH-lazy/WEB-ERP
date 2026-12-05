@@ -184,7 +184,7 @@ namespace InventoryService.Services
 
         public async Task<dynamic> UpsertWarehouseAsync(UpsertWarehouseRequest req)
         {
-            req.WarehouseCode = MasterDataValidator.ValidateCode(req.WarehouseCode, "Mã kho hàng");
+            req.WarehouseCode = MasterDataValidator.ValidateOptionalCode(req.WarehouseCode, "Mã kho hàng");
             if (string.IsNullOrWhiteSpace(req.WarehouseName))
                 throw new BusinessException("Tên kho hàng không được để trống.");
             try { return await _repository.UpsertWarehouseAsync(req); }

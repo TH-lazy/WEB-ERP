@@ -20,8 +20,8 @@ export default function HoldOrderTabs({
         flexWrap: 'wrap',
         padding: '0.45rem 0.65rem',
         borderRadius: 10,
-        background: 'var(--surface-2, #f8fafc)',
-        border: '1px solid var(--border, #e2e8f0)',
+        background: 'var(--bg-muted)',
+        border: '1px solid var(--border-subtle)',
       }}
     >
       <button
@@ -48,8 +48,8 @@ export default function HoldOrderTabs({
               alignItems: 'center',
               gap: 4,
               borderRadius: 8,
-              border: '1px solid rgba(37, 99, 235, 0.3)',
-              background: 'var(--surface, #fff)',
+              border: '1px solid var(--primary-border)',
+              background: 'var(--bg-surface)',
               padding: '0.2rem 0.45rem',
               fontSize: '0.77rem',
             }}

@@ -107,6 +107,8 @@ function mapApiDetailToProduct(detail, activeOrg, seedMatch) {
     manufacturerPartNo: p.manufacturerPartNo || p.ManufacturerPartNo || seedMatch?.manufacturerPartNo || '',
     brandName: p.brandName || p.BrandName || seedMatch?.brandName || '',
     baseUnitCode: p.baseUnitCode || p.BaseUnitCode || seedMatch?.baseUnitCode || 'PCS',
+    lifecycleStatus: p.lifecycleStatus || p.LifecycleStatus || 'ACTIVE',
+    storefrontVisibility: p.storefrontVisibility || p.StorefrontVisibility || 'PUBLISHED',
     minPrice,
     originalPrice: origPrice > minPrice ? origPrice : seedMatch?.originalPrice || 0,
     rating: seedMatch?.rating ?? 4.8,
@@ -778,24 +780,34 @@ function ProductDetailPage() {
           )}
 
           {/* Quantity & Actions */}
-          <div style={{ display: 'flex', gap: '0.7rem', alignItems: 'center', flexWrap: 'wrap' }}>
-            <div className="sf-qty-stepper">
-              <button type="button" onClick={() => setQty((q) => Math.max(1, q - 1))} aria-label="Giảm số lượng">
-                <Minus size={15} />
+          {(String(product.storefrontVisibility || '').toUpperCase() === 'COMING_SOON' ||
+            String(product.lifecycleStatus || '').toUpperCase() === 'INCOMING_HOLD') ? (
+            <div className="alert-banner warning" style={{ marginTop: 4 }}>
+              <Sparkles size={16} />
+              <span>
+                <strong>Sắp ra mắt — Chưa mở bán.</strong> Sản phẩm đang chờ nhập kho hoàn tất trước khi mở đặt hàng.
+              </span>
+            </div>
+          ) : (
+            <div style={{ display: 'flex', gap: '0.7rem', alignItems: 'center', flexWrap: 'wrap' }}>
+              <div className="sf-qty-stepper">
+                <button type="button" onClick={() => setQty((q) => Math.max(1, q - 1))} aria-label="Giảm số lượng">
+                  <Minus size={15} />
+                </button>
+                <span>{qty}</span>
+                <button type="button" onClick={() => setQty((q) => Math.min(selectedVariant.stock || 99, q + 1))} aria-label="Tăng số lượng">
+                  <Plus size={15} />
+                </button>
+              </div>
+
+              <button type="button" className="btn-outline" style={{ flex: 1 }} onClick={() => handleAdd(false)}>
+                <ShoppingCart size={17} /> {industryCfg.ctaAddLabel}
               </button>
-              <span>{qty}</span>
-              <button type="button" onClick={() => setQty((q) => Math.min(selectedVariant.stock || 99, q + 1))} aria-label="Tăng số lượng">
-                <Plus size={15} />
+              <button type="button" className="btn-primary" style={{ flex: 1.2 }} onClick={() => handleAdd(true)}>
+                {industryCfg.ctaBuyLabel}
               </button>
             </div>
-
-            <button type="button" className="btn-outline" style={{ flex: 1 }} onClick={() => handleAdd(false)}>
-              <ShoppingCart size={17} /> {industryCfg.ctaAddLabel}
-            </button>
-            <button type="button" className="btn-primary" style={{ flex: 1.2 }} onClick={() => handleAdd(true)}>
-              {industryCfg.ctaBuyLabel}
-            </button>
-          </div>
+          )}
 
           {addedMsg && (
             <div className="alert-banner success">

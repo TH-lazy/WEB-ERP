@@ -37,8 +37,8 @@ export default function VietQrPaymentBox({
         style={{
           padding: compact ? '0.6rem' : '0.8rem',
           borderRadius: 10,
-          border: '1px dashed var(--border, #cbd5e1)',
-          background: 'var(--surface-2, #f8fafc)',
+          border: '1px dashed var(--border-subtle)',
+          background: 'var(--bg-muted)',
           fontSize: '0.8rem',
           display: 'flex',
           alignItems: 'flex-start',

@@ -13,6 +13,9 @@ namespace ProductService.Models
         public bool? IsActive { get; set; } = true;
         public bool? IsSellable { get; set; }
         public string? InventoryTrackingType { get; set; }
+        public string? LifecycleStatus { get; set; }
+        public string? StorefrontVisibility { get; set; }
+        public bool ForStorefront { get; set; }
         public string SortBy { get; set; } = "code_asc"; // code_asc | name_asc | price_asc | price_desc | newest
         public int Page { get; set; } = 1;
         public int PageSize { get; set; } = 50;
@@ -42,6 +45,10 @@ namespace ProductService.Models
         public bool IsPurchasable { get; set; } = true;
         public bool HasVariant { get; set; }
         public decimal? DefaultPrice { get; set; }
+        public string? LifecycleStatus { get; set; }
+        public string? StorefrontVisibility { get; set; }
+        public DateTime? ReleaseAtUtc { get; set; }
+        public string? StatusReason { get; set; }
     }
 
     public class UpdateProductRequest
@@ -63,6 +70,18 @@ namespace ProductService.Models
         public bool IsActive { get; set; } = true;
         public bool IsSellable { get; set; } = true;
         public bool IsPurchasable { get; set; } = true;
+        public string? LifecycleStatus { get; set; }
+        public string? StorefrontVisibility { get; set; }
+        public DateTime? ReleaseAtUtc { get; set; }
+        public string? StatusReason { get; set; }
+    }
+
+    public class UpdateProductLifecycleRequest
+    {
+        public string LifecycleStatus { get; set; } = "ACTIVE";
+        public string? StorefrontVisibility { get; set; }
+        public DateTime? ReleaseAtUtc { get; set; }
+        public string? StatusReason { get; set; }
     }
 
     public class CreateVariantRequest
@@ -138,6 +157,10 @@ namespace ProductService.Models
         public string? IndustryCode { get; set; }
         public string? InventoryTrackingType { get; set; }
         public bool HasVariant { get; set; }
+        public string LifecycleStatus { get; set; } = "ACTIVE";
+        public string StorefrontVisibility { get; set; } = "PUBLISHED";
+        public DateTime? ReleaseAtUtc { get; set; }
+        public string? StatusReason { get; set; }
         public bool ProductIsSellable { get; set; }
         public string BaseUnitCode { get; set; } = "PCS";
         public string? BaseUnitName { get; set; }
@@ -236,6 +259,10 @@ namespace ProductService.Models
         public string ProductName { get; set; } = string.Empty;
         public string? IndustryCode { get; set; }
         public string? InventoryTrackingType { get; set; }
+        public string LifecycleStatus { get; set; } = "ACTIVE";
+        public string StorefrontVisibility { get; set; } = "PUBLISHED";
+        public DateTime? ReleaseAtUtc { get; set; }
+        public string? StatusReason { get; set; }
         public Guid? VariantId { get; set; }
         public string? VariantCode { get; set; }
         public string? VariantName { get; set; }

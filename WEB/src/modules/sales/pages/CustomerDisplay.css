@@ -1,0 +1,90 @@
+/* Isolated high-contrast styles for /customer-display (DEF-UAT-001: neutralizes base.css h1..h6 override) */
+.customer-display-root {
+  min-height: 100vh;
+  background: linear-gradient(135deg, #0b1220 0%, #0f172a 55%, #1e293b 100%);
+  color: #f8fafc;
+  padding: 1.5rem 2rem;
+  display: grid;
+  grid-template-columns: minmax(0, 1.6fr) minmax(320px, 1fr);
+  gap: 1.5rem;
+  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  box-sizing: border-box;
+}
+
+.customer-display-root h1,
+.customer-display-root h2,
+.customer-display-root h3,
+.customer-display-root p,
+.customer-display-root th,
+.customer-display-root td {
+  color: inherit;
+}
+
+.customer-display-completed {
+  min-height: 100vh;
+  background: linear-gradient(135deg, #064e3b 0%, #065f46 100%);
+  color: #ecfdf5;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 2rem;
+  text-align: center;
+  gap: 1rem;
+  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+}
+
+.customer-display-completed h1,
+.customer-display-completed p {
+  color: #ecfdf5;
+}
+
+.customer-display-panel {
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  border-radius: 16px;
+  padding: 1.25rem;
+  display: flex;
+  flex-direction: column;
+}
+
+.customer-display-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 1rem;
+}
+
+.customer-display-table thead tr {
+  border-bottom: 1px solid rgba(148, 163, 184, 0.35);
+  color: #cbd5e1;
+}
+
+.customer-display-table th,
+.customer-display-table td {
+  padding: 0.72rem 0.5rem;
+}
+
+.customer-display-table tbody tr {
+  border-bottom: 1px dashed rgba(148, 163, 184, 0.25);
+}
+
+.customer-display-qr-shell {
+  background: #ffffff;
+  color: #0f172a;
+  border-radius: 16px;
+  padding: 1rem;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
+}
+
+.customer-display-qr-shell h1,
+.customer-display-qr-shell h2,
+.customer-display-qr-shell h3,
+.customer-display-qr-shell p {
+  color: #0f172a;
+}
+
+@media (max-width: 960px) {
+  .customer-display-root {
+    grid-template-columns: 1fr;
+  }
+}

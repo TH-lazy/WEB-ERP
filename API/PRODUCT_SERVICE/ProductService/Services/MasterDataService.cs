@@ -78,18 +78,18 @@ namespace ProductService.Services
             }, CacheTtl)) ?? new();
         }
 
-        public async Task<Guid> CreateCategoryAsync(CreateCategoryRequest request, Guid? organizationId = null)
+        public async Task<(Guid CategoryId, string CategoryCode)> CreateCategoryAsync(CreateCategoryRequest request, Guid? organizationId = null)
         {
-            request.CategoryCode = MasterDataValidator.ValidateCode(request.CategoryCode, "Mã danh mục ngành");
+            request.CategoryCode = MasterDataValidator.ValidateOptionalCode(request.CategoryCode, "Mã danh mục ngành");
             if (string.IsNullOrWhiteSpace(request.CategoryName))
                 throw new BusinessException("Tên danh mục ngành không được để trống.");
             MasterDataValidator.ValidateVatRate(request.DefaultVatRate);
 
             try
             {
-                var id = await _repo.CreateCategoryAsync(Guid.NewGuid(), request, organizationId);
+                var created = await _repo.CreateCategoryAsync(Guid.NewGuid(), request, organizationId);
                 await InvalidateCategoryCacheAsync(organizationId, request.IndustryCode);
-                return id;
+                return created;
             }
             catch (SqlException ex)
             {
@@ -139,12 +139,13 @@ namespace ProductService.Services
             string? branchCode = null)
             => _repo.GetPriceSchedulesAsync(organizationId, industryCode, atUtc, includeHistory, branchCode);
 
-        public async Task<Guid> UpsertPriceScheduleAsync(Guid organizationId, UpsertPriceScheduleRequest request, string? createdBy)
+        public async Task<(Guid PriceScheduleId, string ItemCode)> UpsertPriceScheduleAsync(Guid organizationId, UpsertPriceScheduleRequest request, string? createdBy)
         {
             if (organizationId == Guid.Empty)
                 throw new BusinessException("Thiếu OrganizationId cửa hàng hiện tại.");
-            if (string.IsNullOrWhiteSpace(request.ItemCode) || string.IsNullOrWhiteSpace(request.ItemName))
-                throw new BusinessException("Mã mặt hàng (ItemCode) và Tên mặt hàng (ItemName) không được để trống.");
+            request.ItemCode = MasterDataValidator.ValidateOptionalCode(request.ItemCode, "Mã mặt hàng bảng giá");
+            if (string.IsNullOrWhiteSpace(request.ItemName))
+                throw new BusinessException("Tên mặt hàng (ItemName) không được để trống.");
             if (request.SellPrice < 0 || request.BuyPrice < 0)
                 throw new BusinessException("Đơn giá không được âm.");
 
@@ -297,12 +298,13 @@ namespace ProductService.Services
         public Task<List<PricingFormulaDto>> GetPricingFormulasAsync(Guid? organizationId, string? industryCode, bool includeInactive)
             => _repo.GetPricingFormulasAsync(organizationId, industryCode, includeInactive);
 
-        public async Task<Guid> UpsertPricingFormulaAsync(Guid organizationId, UpsertPricingFormulaRequest request)
+        public async Task<(Guid FormulaId, string FormulaCode)> UpsertPricingFormulaAsync(Guid organizationId, UpsertPricingFormulaRequest request)
         {
             if (organizationId == Guid.Empty)
                 throw new BusinessException("Thiếu OrganizationId cửa hàng hiện tại.");
-            if (string.IsNullOrWhiteSpace(request.FormulaCode) || string.IsNullOrWhiteSpace(request.FormulaName))
-                throw new BusinessException("Mã công thức và Tên công thức không được để trống.");
+            request.FormulaCode = MasterDataValidator.ValidateOptionalCode(request.FormulaCode, "Mã công thức");
+            if (string.IsNullOrWhiteSpace(request.FormulaName))
+                throw new BusinessException("Tên công thức không được để trống.");
 
             try
             {

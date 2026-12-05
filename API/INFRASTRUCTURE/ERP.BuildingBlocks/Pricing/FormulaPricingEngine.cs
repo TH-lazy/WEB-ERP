@@ -59,7 +59,7 @@ public static class FormulaPricingEngine
             return 0m;
         if (rawTaxRate <= 0.30m)
             return rawTaxRate;
-        if (rawTaxRate > 1m && rawTaxRate <= 30m)
+        if (rawTaxRate >= 1m && rawTaxRate <= 30m)
             return rawTaxRate / 100m;
 
         throw new ArgumentOutOfRangeException(nameof(rawTaxRate), "Thuế suất VAT phải nằm trong khoảng 0% đến 30% (0..0.30 hoặc 0..30).");

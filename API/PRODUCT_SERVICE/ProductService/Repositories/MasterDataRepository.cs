@@ -28,17 +28,17 @@ namespace ProductService.Repositories
                 commandType: CommandType.StoredProcedure)).ToList();
         }
 
-        public async Task<Guid> CreateCategoryAsync(Guid categoryId, CreateCategoryRequest request, Guid? organizationId = null)
+        public async Task<(Guid CategoryId, string CategoryCode)> CreateCategoryAsync(Guid categoryId, CreateCategoryRequest request, Guid? organizationId = null)
         {
             using var conn = _db.CreateConnection();
-            return await conn.QueryFirstAsync<Guid>(
+            var row = await conn.QueryFirstAsync<dynamic>(
                 "cat.usp_Category_Create",
                 new
                 {
                     CategoryId = categoryId,
                     OrganizationId = organizationId,
                     IndustryCode = string.IsNullOrWhiteSpace(request.IndustryCode) ? null : request.IndustryCode.Trim(),
-                    request.CategoryCode,
+                    CategoryCode = string.IsNullOrWhiteSpace(request.CategoryCode) ? null : request.CategoryCode.Trim(),
                     request.CategoryName,
                     request.ParentCategoryId,
                     request.DisplayOrder,
@@ -51,6 +51,7 @@ namespace ProductService.Repositories
                     DefaultPriceScheduleItemCode = string.IsNullOrWhiteSpace(request.DefaultPriceScheduleItemCode) ? null : request.DefaultPriceScheduleItemCode.Trim().ToUpperInvariant()
                 },
                 commandType: CommandType.StoredProcedure);
+            return ((Guid)row.CategoryId, (string)(row.CategoryCode ?? request.CategoryCode ?? string.Empty));
         }
 
         public async Task UpdateCategoryAsync(Guid categoryId, UpdateCategoryRequest request, Guid? organizationId = null)
@@ -114,10 +115,10 @@ namespace ProductService.Repositories
                 commandType: CommandType.StoredProcedure)).ToList();
         }
 
-        public async Task<Guid> UpsertPriceScheduleAsync(Guid scheduleId, Guid organizationId, UpsertPriceScheduleRequest request, string? createdBy)
+        public async Task<(Guid PriceScheduleId, string ItemCode)> UpsertPriceScheduleAsync(Guid scheduleId, Guid organizationId, UpsertPriceScheduleRequest request, string? createdBy)
         {
             using var conn = _db.CreateConnection();
-            return await conn.QueryFirstAsync<Guid>(
+            var row = await conn.QueryFirstAsync<dynamic>(
                 "cat.usp_PriceSchedule_Upsert",
                 new
                 {
@@ -125,7 +126,7 @@ namespace ProductService.Repositories
                     OrganizationId = organizationId,
                     BranchCode = string.IsNullOrWhiteSpace(request.BranchCode) ? null : request.BranchCode.Trim().ToUpperInvariant(),
                     request.IndustryCode,
-                    request.ItemCode,
+                    ItemCode = string.IsNullOrWhiteSpace(request.ItemCode) ? null : request.ItemCode.Trim(),
                     request.ItemName,
                     request.UnitCode,
                     request.BuyPrice,
@@ -141,6 +142,7 @@ namespace ProductService.Repositories
                     request.BoardGroupName
                 },
                 commandType: CommandType.StoredProcedure);
+            return ((Guid)row.PriceScheduleId, (string)(row.ItemCode ?? request.ItemCode ?? string.Empty));
         }
 
         public async Task<(List<DailyPriceBoardItemDto> Items, PriceBoardOrgInfoDto? Org)> GetEffectivePriceBoardAsync(
@@ -241,17 +243,17 @@ namespace ProductService.Repositories
                 commandType: CommandType.StoredProcedure)).ToList();
         }
 
-        public async Task<Guid> UpsertPricingFormulaAsync(Guid formulaId, Guid organizationId, UpsertPricingFormulaRequest request)
+        public async Task<(Guid FormulaId, string FormulaCode)> UpsertPricingFormulaAsync(Guid formulaId, Guid organizationId, UpsertPricingFormulaRequest request)
         {
             using var conn = _db.CreateConnection();
-            return await conn.QueryFirstAsync<Guid>(
+            var row = await conn.QueryFirstAsync<dynamic>(
                 "cat.usp_PricingFormula_Upsert",
                 new
                 {
                     FormulaId = formulaId,
                     OrganizationId = organizationId,
                     request.IndustryCode,
-                    request.FormulaCode,
+                    FormulaCode = string.IsNullOrWhiteSpace(request.FormulaCode) ? null : request.FormulaCode.Trim(),
                     request.FormulaName,
                     request.FormulaType,
                     request.ExpressionText,
@@ -272,6 +274,7 @@ namespace ProductService.Repositories
                     request.AllowManualPriceEdit
                 },
                 commandType: CommandType.StoredProcedure);
+            return ((Guid)row.FormulaId, (string)(row.FormulaCode ?? request.FormulaCode ?? string.Empty));
         }
 
         public async Task<int> BindFormulaCategoriesAsync(Guid organizationId, Guid formulaId, BindFormulaCategoriesRequest request)

@@ -38,6 +38,7 @@ import CccdQrScannerModal from '../../../components/pos/CccdQrScannerModal';
 import HoldOrderTabs from '../../../components/pos/HoldOrderTabs';
 import VietQrPaymentBox from '../../../components/pos/VietQrPaymentBox';
 import ReceiptPrintModal from '../../../components/pos/ReceiptPrintModal';
+import CustomerCombobox from '../../../components/pos/CustomerCombobox';
 import { POS_DISPLAY_CHANNEL_NAME } from './CustomerDisplayPage';
 import './POS.css';
 
@@ -78,9 +79,8 @@ function CreateOrder() {
 
   // Chế độ khách hàng: GUEST (khách lẻ) | NAMED (khách hàng đích danh từ CRM / bảo hành)
   const [customerMode, setCustomerMode] = useState('GUEST');
-  const [crmCustomers, setCrmCustomers] = useState([]);
+  const [, setCrmCustomers] = useState([]);
   const [customerGroups, setCustomerGroups] = useState([]);
-  const [customerSearch, setCustomerSearch] = useState('');
   const [selectedCustomer, setSelectedCustomer] = useState(null);
   const [showQuickCreateCust, setShowQuickCreateCust] = useState(false);
   const [creatingCust, setCreatingCust] = useState(false);
@@ -302,20 +302,6 @@ function CreateOrder() {
     });
   }, [products, selectedIndustry, search]);
 
-  const filteredCrmCustomers = useMemo(() => {
-    const kw = customerSearch.trim().toLowerCase();
-    if (!kw) return crmCustomers.slice(0, 6);
-    return crmCustomers
-      .filter(
-        (c) =>
-          (c.fullName || '').toLowerCase().includes(kw) ||
-          (c.phone || '').toLowerCase().includes(kw) ||
-          (c.customerCode || '').toLowerCase().includes(kw) ||
-          (c.identityNo || '').toLowerCase().includes(kw)
-      )
-      .slice(0, 6);
-  }, [crmCustomers, customerSearch]);
-
   const addProductToCart = (p, forcedQty = 1) => {
     const productId = p.productId || p.ProductId;
     const sku = p.skuCode || p.SkuCode || p.sku || p.SKU || p.productCode || p.ProductCode;
@@ -516,7 +502,6 @@ function CreateOrder() {
     setCustomerEmail(c.email || '');
     setCustomerIdentityNo(c.identityNo || '');
     setCustomerAddress(c.addressLine || '');
-    setCustomerSearch('');
     setShowQuickCreateCust(false);
   };
 
@@ -1197,66 +1182,28 @@ function CreateOrder() {
 
           {(customerMode === 'NAMED' || requiresStrictBuyerInfo) && (
             <div style={{ display: 'grid', gap: '0.45rem' }}>
-              <div style={{ display: 'flex', gap: '0.35rem' }}>
-                <div className="with-icon" style={{ flex: 1 }}>
-                  <Search size={14} />
-                  <input
-                    type="text"
-                    className="table-input"
-                    value={customerSearch}
-                    onChange={(e) => setCustomerSearch(e.target.value)}
-                    placeholder="Tìm KH cũ theo tên, SĐT, CCCD..."
-                  />
-                </div>
-                <button
-                  type="button"
-                  className="btn-outline btn-sm"
-                  title="Quét QR CCCD gắn chip cục bộ"
-                  onClick={() => setShowCccdModal(true)}
-                >
-                  <QrCode size={14} />
-                </button>
-                <button
-                  type="button"
-                  className="btn-outline btn-sm"
-                  title="Tạo nhanh khách hàng vào CRM"
-                  onClick={() => setShowQuickCreateCust((v) => !v)}
-                >
-                  <UserPlus size={14} />
-                </button>
-              </div>
-
-              {customerSearch.trim() && (
-                <div className="surface-muted" style={{ padding: '0.35rem', display: 'grid', gap: '0.25rem', maxHeight: 140, overflowY: 'auto' }}>
-                  {filteredCrmCustomers.length === 0 ? (
-                    <small className="text-muted" style={{ padding: '0.25rem' }}>Không tìm thấy KH — bấm nút + để lưu mới vào CRM.</small>
-                  ) : (
-                    filteredCrmCustomers.map((c) => (
-                      <button
-                        key={c.customerId}
-                        type="button"
-                        className="btn-outline btn-sm"
-                        style={{ justifyContent: 'space-between', textAlign: 'left', fontSize: '0.78rem' }}
-                        onClick={() => selectCrmCustomer(c)}
-                      >
-                        <span><strong>{c.fullName}</strong> ({c.phone || c.customerCode})</span>
-                        <span className="badge badge-primary">{c.groupName}</span>
-                      </button>
-                    ))
-                  )}
-                </div>
-              )}
-
-              {selectedCustomer && (
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.76rem' }}>
-                  <span className="badge badge-success">
-                    CRM: {selectedCustomer.customerCode} · {selectedCustomer.groupName} ({selectedCustomer.pointBalance} điểm)
-                  </span>
-                  <button type="button" className="btn-text" style={{ fontSize: '0.74rem', padding: 0 }} onClick={() => setSelectedCustomer(null)}>
-                    Đổi KH
-                  </button>
-                </div>
-              )}
+              <CustomerCombobox
+                selectedCustomer={selectedCustomer}
+                onSelectCustomer={(c) => {
+                  if (!c) {
+                    setSelectedCustomer(null);
+                    return;
+                  }
+                  selectCrmCustomer({
+                    customerId: c.customerId || c.CustomerId,
+                    customerCode: c.customerCode || c.CustomerCode || '',
+                    fullName: c.fullName || c.FullName || '',
+                    phone: c.phone || c.Phone || '',
+                    email: c.email || c.Email || '',
+                    identityNo: c.identityNo || c.IdentityNo || '',
+                    addressLine: c.addressLine || c.AddressLine || c.permanentAddress || c.PermanentAddress || '',
+                    groupName: c.groupName || c.GroupName || 'Khách hàng',
+                    pointBalance: Number(c.pointBalance ?? c.PointBalance ?? 0),
+                  });
+                }}
+                onNotification={(msg) => setResultMsg({ type: 'success', text: msg })}
+                compact
+              />
             </div>
           )}
 
@@ -1514,7 +1461,7 @@ function CreateOrder() {
           </div>
 
           {paymentMethod === 'SPLIT' && grandTotal > 0 && (
-            <div style={{ display: 'grid', gap: '0.4rem', padding: '0.5rem', borderRadius: 8, background: 'var(--surface-2, #f8fafc)' }}>
+            <div style={{ display: 'grid', gap: '0.4rem', padding: '0.5rem', borderRadius: 8, background: 'var(--bg-muted)', border: '1px solid var(--border-subtle)' }}>
               <input
                 type="number"
                 min="0"
@@ -1622,7 +1569,7 @@ function CreateOrder() {
         isOpen={Boolean(receiptData)}
         onClose={() => setReceiptData(null)}
         receiptData={receiptData}
-        defaultTemplate={activeOrg?.primaryIndustryCode === 'IND-JEWELRY' ? 'A5_GOLD_GUARANTEE' : 'K80_RETAIL'}
+        industryCode={activeOrg?.primaryIndustryCode}
       />
     </div>
   );

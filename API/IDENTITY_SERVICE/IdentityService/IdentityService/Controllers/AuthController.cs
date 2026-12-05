@@ -92,14 +92,32 @@ namespace IdentityService.Controllers
 
         [HttpGet("me")]
         [Authorize]
-        public IActionResult Me()
+        public async Task<IActionResult> Me()
         {
             var sub = User.FindFirstValue(ClaimTypes.NameIdentifier) ?? User.FindFirstValue("sub");
             var username = User.Identity?.Name ?? User.FindFirstValue("unique_name");
-            var roles = User.FindAll(ClaimTypes.Role).Select(c => c.Value).ToList();
-            var perms = User.FindAll("perm").Select(c => c.Value).ToList();
+            var roles = User.FindAll(ClaimTypes.Role).Select(c => c.Value).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            var jwtPerms = User.FindAll("perm").Select(c => c.Value).ToList();
 
-            return Ok(ApiResponse<object>.Ok(new { userId = sub, username, sessionId = _current.SessionId, roles, permissions = perms }, "Lấy thông tin người dùng thành công."));
+            var effectivePerms = new HashSet<string>(jwtPerms, StringComparer.OrdinalIgnoreCase);
+            if (Guid.TryParse(sub, out var userId))
+            {
+                var dbPerms = await _authService.GetUserPermissionsAsync(userId);
+                foreach (var p in dbPerms)
+                {
+                    if (!string.IsNullOrWhiteSpace(p))
+                        effectivePerms.Add(p);
+                }
+            }
+
+            return Ok(ApiResponse<object>.Ok(new
+            {
+                userId = sub,
+                username,
+                sessionId = _current.SessionId,
+                roles,
+                permissions = effectivePerms.OrderBy(p => p).ToList()
+            }, "Lấy thông tin người dùng thành công."));
         }
 
         // Vá P0-1: Bắt buộc xác thực và chỉ cho phép xem quyền của chính mình hoặc Admin có identity.users.manage

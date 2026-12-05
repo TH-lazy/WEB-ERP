@@ -62,6 +62,14 @@ export const catalogService = {
     return res?.data ?? null;
   },
 
+  async updateProductLifecycle(productId, payload) {
+    const res = await apiRequest(`/api/products/${encodeURIComponent(productId)}/lifecycle`, {
+      method: 'PATCH',
+      body: payload,
+    });
+    return res?.data ?? null;
+  },
+
   async createVariant(productId, payload) {
     const res = await apiRequest(`/api/products/${encodeURIComponent(productId)}/variants`, { method: 'POST', body: payload });
     return res?.data ?? null;

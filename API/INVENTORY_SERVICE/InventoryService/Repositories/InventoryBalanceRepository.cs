@@ -254,7 +254,7 @@ namespace InventoryService.Repositories
                 {
                     req.WarehouseId,
                     req.OrganizationId,
-                    req.WarehouseCode,
+                    WarehouseCode = string.IsNullOrWhiteSpace(req.WarehouseCode) ? null : req.WarehouseCode.Trim(),
                     req.WarehouseName,
                     req.WarehouseType,
                     req.AddressLine,
