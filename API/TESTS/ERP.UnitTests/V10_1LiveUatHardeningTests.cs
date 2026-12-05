@@ -69,5 +69,17 @@ namespace ERP.UnitTests
             Assert.Contains("\"confirmedAtUtc\":null", jsonNull);
             Assert.Contains("\"2026-12-05T15:35:54Z\"", jsonVal);
         }
+
+        [Fact]
+        public void V10_1_04_InternalServiceKeyGuard_FailsClosedInProductionWithoutConfiguredKey()
+        {
+            var prodKey = InternalServiceKeyGuard.ResolveExpectedKey(config: null, environmentName: "Production");
+            Assert.Equal(string.Empty, prodKey);
+            Assert.False(InternalServiceKeyGuard.IsValid("ERP_ELITE_INTERNAL_S2S_DEV_KEY_CHANGE_IN_PROD", prodKey));
+
+            var devKey = InternalServiceKeyGuard.ResolveExpectedKey(config: null, environmentName: "Development");
+            Assert.False(string.IsNullOrWhiteSpace(devKey));
+            Assert.True(InternalServiceKeyGuard.IsValid(devKey, devKey));
+        }
     }
 }

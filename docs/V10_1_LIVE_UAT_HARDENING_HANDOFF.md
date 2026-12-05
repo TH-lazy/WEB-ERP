@@ -3,13 +3,13 @@
 | Trường thông tin | Giá trị |
 | --- | --- |
 | **Document ID** | `ERP-HND-011` |
-| **Document Title** | QA Handoff — ERP ELITE V10.1 (`ERP-SPEC-005`: Wave 1 `IMP-QA-001` H1–H7 & Wave 2 `IMP-UX-004` U1–U5) |
-| **Version** | `1.0.0` |
-| **Status** | `Review` (Sẵn sàng kiểm chứng độc lập bởi `QA-02`) |
+| **Document Title** | QA Handoff — ERP ELITE V10.1 (`ERP-SPEC-005` + QA Round 1 Defect Fixes `QA-REVIEW-V10_1-001`) |
+| **Version** | `1.1.0` |
+| **Status** | `Review` (Vòng 2 — Sẵn sàng tái kiểm độc lập bởi `QA-02`) |
 | **Author** | `DEV-01` |
 | **Reviewer** | `QA-02` / `Project Owner` |
 | **Branch** | `fix/v10-1-live-uat-hardening-and-ux-polish` |
-| **Baseline Reference** | `ERP-SPEC-005` (`IMP-QA-001`, `IMP-UX-004`), `QA-LIVE-E2E-V10-001` |
+| **Baseline Reference** | `ERP-SPEC-005` (`IMP-QA-001`, `IMP-UX-004`), `QA-LIVE-E2E-V10-001`, `QA-REVIEW-V10_1-001` |
 
 ---
 
@@ -67,6 +67,16 @@ Triển khai trọn gói đặc tả kỹ thuật đã được duyệt **`ERP-S
 - **`U3`**: Đánh dấu `requiresDailyPriceBoard: true` trong `adminNavigation.js`, tự động gom 3 mục giá nâng cao vào nhóm thu gọn `"Cấu hình Giá nâng cao"` tại `Sidebar.jsx` với các ngành giá cố định (`!getIndustryCapabilities(code).hasDailyPriceBoard`); điều chỉnh placeholder ô tìm kiếm POS trong `CreateOrder.jsx` theo `hasScaleBarcode`; cố định layout header 1 dòng trên màn hình `>= 1024px` trong `PublicPriceBoard.css`.
 - **`U4`**: Áp dụng bộ đệm module-level TTL 30 giây + chống gọi trùng đang chạy (`badgeInFlightMap`) cho `dashboard-summary` và `pricing/matrix?marginStatus=LOSS` trong `Sidebar.jsx`; gỡ `selectedOrderId` khỏi dependency array của `loadData` trong `InvoicePage.jsx`.
 - **`U5`**: Khóa mọi tài khoản/mật khẩu demo chỉ hiển thị khi `import.meta.env.DEV` và bổ sung `autoComplete` chuẩn (`username`, `current-password`, `new-password`, `tel`, `email`) cho `LoginPage.jsx` và `CustomerLoginPage.jsx`.
+
+### Round 2 Defect Fixes (`QA-REVIEW-V10_1-001`)
+- **`DEF-V10_1-001` (`MEDIUM` — Cross-Tenant / Cross-Warehouse IDOR Read trong `inv.usp_StorageLocation_Upsert`)**:
+  - Tra cứu `@ExistingWhId = WarehouseId` với `WITH (UPDLOCK, HOLDLOCK)` trước khi nhánh `UPDATE`/`INSERT`; nếu `@ExistingWhId IS NOT NULL AND @ExistingWhId <> @WarehouseId` → `ROLLBACK TRAN; THROW 50001, N'Vị trí lưu kho không tồn tại hoặc không thuộc kho hàng hiện tại.', 1;`.
+  - Siết chặt `SELECT` trả về cuối SP bằng điều kiện `AND sl.WarehouseId = @WarehouseId AND w.OrganizationId = @OrganizationId`.
+- **`DEF-V10_1-002` (`MEDIUM` — Âm `QtyAvailable` khi tách/gộp hàng đang giữ chỗ trong `inv.usp_InventoryBalance_AssignLocation`)**:
+  - Bổ sung chốt chặn ở đầu nhánh `ELSE` (`SPLIT_MOVED` / `MERGED`): `IF @ActualMove > ISNULL(@SrcQtyAvail, 0)` → `ROLLBACK TRAN; THROW 50002, N'Số lượng tách chuyển vượt quá tồn kho khả dụng (QtyAvailable) chưa giữ chỗ tại vị trí nguồn.', 1;`.
+  - Giữ nguyên hành vi hợp lệ cho `REASSIGNED` (dời toàn bộ dòng tồn kho kèm `QtyReserved` sang vị trí đích trống) và `SPLIT_MOVED` khi `@MoveQty <= QtyAvailable`.
+- **`OBS-V10_1-002` (`LOW` — Production Fail-Closed S2S Key)**:
+  - Cập nhật `ERP.BuildingBlocks/Security/InternalServiceKeyGuard.cs`: trả về chuỗi rỗng (tự động từ chối `401` mọi request) khi `ASPNETCORE_ENVIRONMENT`/`DOTNET_ENVIRONMENT` là `Production` mà chưa cấu hình `InternalServices:SharedKey` hoặc `ERP_INTERNAL_SERVICE_KEY`. Bổ sung unit test `V10_1_04_InternalServiceKeyGuard_FailsClosedInProductionWithoutConfiguredKey`.
 
 ---
 
@@ -153,11 +163,11 @@ Không có thay đổi phá vỡ tương thích ngược (breaking changes) đ�
 | --- | --- | --- | --- |
 | Static Governance Gate | `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/verify-project.ps1 -Quick` | `5/5 PASS` (`Pure ASCII`, `deploy.manifest.json`, `Gateway port 5100`, `Zero Inline T-SQL`, `Industry Anti-Leakage & CSS Token Guard: 0 violations`) | `COMPLETED` |
 | .NET Release Build | `dotnet build API/ERP_ELITE.sln -c Release` | `Build succeeded. 0 Warning(s), 0 Error(s)` | `COMPLETED` |
-| .NET Unit Tests (gồm `V10_1LiveUatHardeningTests`) | `dotnet test API/TESTS/ERP.UnitTests/ERP.UnitTests.csproj -c Release --no-build` | `Passed! - Failed: 0, Passed: 238, Skipped: 0, Total: 238` | `COMPLETED` |
+| .NET Unit Tests (gồm `V10_1LiveUatHardeningTests` `01..04`) | `dotnet test API/TESTS/ERP.UnitTests/ERP.UnitTests.csproj -c Release --no-build` | `Passed! - Failed: 0, Passed: 239, Skipped: 0, Total: 239` (+1 test Production fail-closed `OBS-V10_1-002`) | `COMPLETED` |
 | QA Platform Tests | `dotnet test QA/tests/ERP.QA.PlatformTests/ERP.QA.PlatformTests.csproj -c Release` | `Passed! - Failed: 0, Passed: 16, Skipped: 0, Total: 16` | `COMPLETED` |
 | Frontend Lint & Production Build | `Push-Location WEB; npm run lint; npm run build; Pop-Location` | `eslint .`: `0 errors, 0 warnings`; `vite build`: `2469 modules transformed`, `built in 7.37s` | `COMPLETED` |
 | UTC → VN Timezone Parity Check | `node --input-type=module -e "import { formatDateTimeVN } from './WEB/src/utils/dateFormat.js'; ..."` | `VN_NO_Z: 22:30:33 05/12/2026`, `VN_Z: 22:30:33 05/12/2026` → `JS_UTC_VN_PARITY_OK` | `COMPLETED` |
-| SQL Rerunnability (2x `-f 65001`) & Smoke Tests | Chạy toàn bộ SQL manifest 2 lần trên LocalDB cô lập (`ERP_V10_1_VERIFY`) + kiểm thử 5 SP kho & SP upsert CRM, sau đó xóa sạch instance tạm | `PASS2_OK` & `ALL_V10_1_SQL_SMOKE_TESTS_PASSED` | `COMPLETED` |
+| SQL Rerunnability (2x `-f 65001`) & 8 Kịch bản hồi quy Round 2 | Chạy `19_V10_1` 2 lần trên LocalDB cô lập (`ERP_V10_1_R2_VERIFY`) + kiểm thử âm/dương cho `DEF-V10_1-001` (chặn IDOR `THROW 50001`), `DEF-V10_1-002` (chặn `SPLIT`/`MERGE` vượt `QtyAvailable` bằng `THROW 50002`, cho phép `SPLIT <= QtyAvailable` & `REASSIGNED` nguyên dòng), và `crm.usp_Customer_UpsertFromStorefront` idempotency, rồi xóa sạch instance tạm | `19_V10_1_PASS1_OK`, `19_V10_1_PASS2_OK`, `ALL_V10_1_R2_SQL_REGRESSION_TESTS_PASSED` | `COMPLETED` |
 | Live Browser UAT trên môi trường chạy thật | Chưa thực hiện bởi `DEV-01` (cần deploy SQL lên DB môi trường UAT + restart các service `.NET` & `WEB`) | Bàn giao `QA-02` kiểm chứng độc lập | `NOT_VERIFIED` |
 
 ---

@@ -15,6 +15,13 @@ namespace ERP.BuildingBlocks.Security
 
         public static string ResolveExpectedKey(IConfiguration? config)
         {
+            var envName = Environment.GetEnvironmentVariable("ASPNETCORE_ENVIRONMENT")
+                          ?? Environment.GetEnvironmentVariable("DOTNET_ENVIRONMENT");
+            return ResolveExpectedKey(config, envName);
+        }
+
+        public static string ResolveExpectedKey(IConfiguration? config, string? environmentName)
+        {
             var fromConfig = config?["InternalServices:SharedKey"];
             if (!string.IsNullOrWhiteSpace(fromConfig))
                 return fromConfig.Trim();
@@ -22,6 +29,10 @@ namespace ERP.BuildingBlocks.Security
             var fromEnv = Environment.GetEnvironmentVariable("ERP_INTERNAL_SERVICE_KEY");
             if (!string.IsNullOrWhiteSpace(fromEnv))
                 return fromEnv.Trim();
+
+            // OBS-V10_1-002: Fail-closed hoàn toàn trên Production nếu chưa cấu hình khóa S2S thật
+            if (string.Equals(environmentName?.Trim(), "Production", StringComparison.OrdinalIgnoreCase))
+                return string.Empty;
 
             return DevFallbackKey;
         }
