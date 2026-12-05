@@ -55,6 +55,10 @@ function GoodsReceipt() {
             qty: 10,
             unit: first.baseUnitCode || first.BaseUnitCode || 'PCS',
             cost: Math.round(price * 0.7),
+            landedCost: 0,
+            lotNumber: '',
+            expiryDate: '',
+            serialNo: '',
           },
         ];
       });
@@ -82,8 +86,8 @@ function GoodsReceipt() {
       .slice(0, 8);
   }, [catalogProducts, productSearch]);
 
-  const updateLine = (id, field, value) => {
-    setItems((prev) => prev.map((item) => (item.id === id ? { ...item, [field]: Number(value) || 0 } : item)));
+  const updateLine = (id, field, value, isText = false) => {
+    setItems((prev) => prev.map((item) => (item.id === id ? { ...item, [field]: isText ? value : (Number(value) || 0) } : item)));
   };
 
   const addProductLine = (p) => {
@@ -107,6 +111,10 @@ function GoodsReceipt() {
           qty: 10,
           unit: p.baseUnitCode || p.BaseUnitCode || 'PCS',
           cost: Math.round(price * 0.7),
+          landedCost: 0,
+          lotNumber: '',
+          expiryDate: '',
+          serialNo: '',
         },
       ];
     });
@@ -117,7 +125,7 @@ function GoodsReceipt() {
     setItems((prev) => prev.filter((item) => item.id !== id));
   };
 
-  const grandTotal = items.reduce((sum, item) => sum + item.qty * item.cost, 0);
+  const grandTotal = items.reduce((sum, item) => sum + item.qty * (Number(item.cost || 0) + Number(item.landedCost || 0)), 0);
 
   const handleSubmitReceipt = async () => {
     if (items.length === 0) {
@@ -145,6 +153,10 @@ function GoodsReceipt() {
           productRef: item.productRef,
           lineQty: Number(item.qty),
           unitCost: Number(item.cost),
+          landedCostPerUnit: Number(item.landedCost || 0),
+          lotNumber: item.lotNumber?.trim() || null,
+          expiryDate: item.expiryDate || null,
+          serialNo: item.serialNo?.trim() || null,
         })),
       });
       setFeedback({
@@ -283,19 +295,21 @@ function GoodsReceipt() {
         <table className="data-table">
           <thead>
             <tr>
-              <th width="48">#</th>
+              <th width="42">#</th>
               <th>Sản phẩm / Mã SKU</th>
-              <th width="130" className="num-cell">Số lượng</th>
-              <th width="90">ĐVT</th>
-              <th width="180" className="num-cell">Giá vốn đơn vị (₫)</th>
-              <th width="180" className="num-cell">Thành tiền (₫)</th>
-              <th width="64"></th>
+              <th width="95" className="num-cell">Số lượng</th>
+              <th width="70">ĐVT</th>
+              <th width="145" className="num-cell">Đơn giá nhập (₫)</th>
+              <th width="125" className="num-cell">Phí phân bổ/ĐV</th>
+              <th width="160">Lô / HSD / Serial</th>
+              <th width="150" className="num-cell">Thành tiền vốn (₫)</th>
+              <th width="50"></th>
             </tr>
           </thead>
           <tbody>
             {items.length === 0 ? (
               <tr>
-                <td colSpan={7} style={{ textAlign: 'center', padding: '1.5rem' }} className="text-muted">
+                <td colSpan={9} style={{ textAlign: 'center', padding: '1.5rem' }} className="text-muted">
                   Chưa có dòng hàng nào. Hãy chọn sản phẩm ở khung phía trên để thêm vào phiếu nhập kho.
                 </td>
               </tr>
@@ -328,7 +342,46 @@ function GoodsReceipt() {
                       onChange={(e) => updateLine(item.id, 'cost', e.target.value)}
                     />
                   </td>
-                  <td className="num-cell tabular"><strong className="text-primary">{formatVnd(item.qty * item.cost)}</strong></td>
+                  <td>
+                    <input
+                      type="number"
+                      min="0"
+                      className="table-input tabular text-right"
+                      value={item.landedCost ?? 0}
+                      onChange={(e) => updateLine(item.id, 'landedCost', e.target.value)}
+                      title="Chi phí vận chuyển/thuế phân bổ trên 1 đơn vị"
+                    />
+                  </td>
+                  <td>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                      <input
+                        type="text"
+                        className="table-input"
+                        placeholder="Mã Lô / Serial..."
+                        value={item.lotNumber || item.serialNo || ''}
+                        onChange={(e) => {
+                          const v = e.target.value;
+                          if (v.toUpperCase().startsWith('IMEI') || v.toUpperCase().startsWith('SN')) {
+                            updateLine(item.id, 'serialNo', v, true);
+                          } else {
+                            updateLine(item.id, 'lotNumber', v, true);
+                          }
+                        }}
+                      />
+                      <input
+                        type="date"
+                        className="table-input"
+                        value={item.expiryDate || ''}
+                        onChange={(e) => updateLine(item.id, 'expiryDate', e.target.value, true)}
+                        title="Hạn sử dụng (FEFO)"
+                      />
+                    </div>
+                  </td>
+                  <td className="num-cell tabular">
+                    <strong className="text-primary">
+                      {formatVnd(item.qty * (Number(item.cost || 0) + Number(item.landedCost || 0)))}
+                    </strong>
+                  </td>
                   <td>
                     <button type="button" className="btn-icon-sm text-error" onClick={() => removeLine(item.id)}>
                       <Trash2 size={14} />

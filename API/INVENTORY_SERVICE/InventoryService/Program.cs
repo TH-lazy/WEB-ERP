@@ -6,6 +6,7 @@ using ERP.BuildingBlocks.Tenancy;
 using InventoryService.Data;
 using InventoryService.Repositories;
 using InventoryService.Services;
+using InventoryService.Workers;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -41,10 +42,27 @@ builder.Services.AddHttpClient("PurchaseApi", c =>
 }).AddHttpMessageHandler<CorrelationIdDelegatingHandler>()
   .AddHttpMessageHandler<ResilientHttpDelegatingHandler>();
 
+var accountingUrl = builder.Configuration["Services:AccountingBaseUrl"] ?? "http://localhost:5108";
+builder.Services.AddHttpClient("AccountingApi", c =>
+{
+    c.BaseAddress = new Uri(accountingUrl);
+    c.Timeout = TimeSpan.FromSeconds(10);
+}).AddHttpMessageHandler<CorrelationIdDelegatingHandler>()
+  .AddHttpMessageHandler<ResilientHttpDelegatingHandler>();
+
+var productUrl = builder.Configuration["Services:ProductBaseUrl"] ?? "http://localhost:5102";
+builder.Services.AddHttpClient("ProductApi", c =>
+{
+    c.BaseAddress = new Uri(productUrl);
+    c.Timeout = TimeSpan.FromSeconds(10);
+}).AddHttpMessageHandler<CorrelationIdDelegatingHandler>()
+  .AddHttpMessageHandler<ResilientHttpDelegatingHandler>();
+
 // Dependency Injection (4-layer architecture)
 builder.Services.AddSingleton<InventoryDbContext>();
 builder.Services.AddScoped<InventoryBalanceRepository>();
 builder.Services.AddScoped<InventoryBalanceService>();
+builder.Services.AddHostedService<InventoryOutboxRelayWorker>();
 
 var app = builder.Build();
 

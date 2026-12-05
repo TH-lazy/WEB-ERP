@@ -143,6 +143,36 @@ export const inventoryService = {
     return res?.data ?? { warehouses: [], topSkus: [] };
   },
 
+  async getDashboardSummary(paramsObj = {}) {
+    const params = new URLSearchParams();
+    Object.entries(paramsObj).forEach(([k, v]) => {
+      if (v !== undefined && v !== null && v !== '') params.set(k, String(v));
+    });
+    const q = params.toString() ? `?${params.toString()}` : '';
+    const res = await apiRequest(`/api/InventoryBalance/reports/dashboard-summary${q}`);
+    return res?.data ?? { kpi: null, byWarehouse: [], lowStockItems: [] };
+  },
+
+  async getCostLayers(paramsObj = {}) {
+    const params = new URLSearchParams();
+    Object.entries(paramsObj).forEach(([k, v]) => {
+      if (v !== undefined && v !== null && v !== '') params.set(k, String(v));
+    });
+    const q = params.toString() ? `?${params.toString()}` : '';
+    const res = await apiRequest(`/api/InventoryBalance/cost-layers${q}`);
+    return res?.data ?? { items: [], page: 1, pageSize: 20, totalCount: 0, totalPages: 0 };
+  },
+
+  async getCostSummary(paramsObj = {}) {
+    const params = new URLSearchParams();
+    Object.entries(paramsObj).forEach(([k, v]) => {
+      if (v !== undefined && v !== null && v !== '') params.set(k, String(v));
+    });
+    const q = params.toString() ? `?${params.toString()}` : '';
+    const res = await apiRequest(`/api/InventoryBalance/cost-summary${q}`);
+    return res?.data ?? [];
+  },
+
   async getStorageLocations(warehouseId = '', includeInactive = false) {
     const p = new URLSearchParams();
     if (warehouseId) p.set('warehouseId', warehouseId);

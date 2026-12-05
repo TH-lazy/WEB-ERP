@@ -409,4 +409,59 @@ namespace ProductService.Models
         public string UnitCode { get; set; } = string.Empty;
         public string UnitName { get; set; } = string.Empty;
     }
+
+    public class VariantCostSnapshotItem
+    {
+        public Guid ProductVariantId { get; set; }
+        public string? WarehouseRef { get; set; } = "ALL";
+        public decimal AvgCost { get; set; }
+        public decimal LatestReceiptCost { get; set; }
+        public decimal NextFifoCost { get; set; }
+    }
+
+    public class SyncCostSnapshotsRequest
+    {
+        public Guid OrganizationId { get; set; }
+        public List<VariantCostSnapshotItem> Items { get; set; } = new();
+    }
+
+    public class BulkPriceUpdateItem
+    {
+        public Guid ProductVariantId { get; set; }
+        public decimal NewSellingPrice { get; set; }
+        public decimal? MinSellingPrice { get; set; }
+        public decimal? TargetMarginPercent { get; set; }
+        public string? AutoPriceMode { get; set; }
+        public decimal? CostSnapshot { get; set; }
+    }
+
+    public class BulkPriceUpdateRequest
+    {
+        public string? BranchCode { get; set; }
+        public string? ChangeReason { get; set; }
+        public List<BulkPriceUpdateItem> Items { get; set; } = new();
+    }
+
+    public class UpsertPriceListRequest
+    {
+        public Guid? PriceListId { get; set; }
+        public string PriceListCode { get; set; } = string.Empty;
+        public string PriceListName { get; set; } = string.Empty;
+        public string ChannelScope { get; set; } = "ALL";
+        public string? CustomerGroupCode { get; set; }
+        public string? BranchCode { get; set; }
+        public int Priority { get; set; } = 100;
+        public DateTime? EffectiveFromUtc { get; set; }
+        public DateTime? EffectiveToUtc { get; set; }
+        public bool IsActive { get; set; } = true;
+    }
+
+    public class ResolvePriceRequest
+    {
+        public Guid VariantId { get; set; }
+        public string? BranchCode { get; set; }
+        public string Channel { get; set; } = "POS";
+        public string? CustomerGroupCode { get; set; }
+        public DateTime? AtUtc { get; set; }
+    }
 }

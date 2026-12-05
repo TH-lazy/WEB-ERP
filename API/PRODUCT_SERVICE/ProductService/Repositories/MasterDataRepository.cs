@@ -241,5 +241,144 @@ namespace ProductService.Repositories
                 },
                 commandType: CommandType.StoredProcedure);
         }
+
+        public async Task UpsertVariantCostSnapshotAsync(Guid organizationId, VariantCostSnapshotItem item)
+        {
+            using var conn = _db.CreateConnection();
+            await conn.ExecuteAsync(
+                "cat.usp_VariantCostSnapshot_Upsert",
+                new
+                {
+                    OrganizationId = organizationId,
+                    item.ProductVariantId,
+                    WarehouseRef = string.IsNullOrWhiteSpace(item.WarehouseRef) ? "ALL" : item.WarehouseRef.Trim(),
+                    item.AvgCost,
+                    item.LatestReceiptCost,
+                    item.NextFifoCost
+                },
+                commandType: CommandType.StoredProcedure);
+        }
+
+        public async Task<object> GetPricingMatrixPagedAsync(
+            Guid organizationId,
+            string? branchCode,
+            string? search,
+            Guid? categoryId,
+            string marginStatus,
+            decimal lowMarginThreshold,
+            int page,
+            int pageSize)
+        {
+            using var conn = _db.CreateConnection();
+            using var multi = await conn.QueryMultipleAsync(
+                "cat.usp_PricingMatrix_GetPaged",
+                new
+                {
+                    OrganizationId = organizationId,
+                    BranchCode = string.IsNullOrWhiteSpace(branchCode) ? null : branchCode.Trim().ToUpperInvariant(),
+                    Search = string.IsNullOrWhiteSpace(search) ? null : search.Trim(),
+                    CategoryId = categoryId,
+                    MarginStatus = string.IsNullOrWhiteSpace(marginStatus) ? "ALL" : marginStatus.Trim().ToUpperInvariant(),
+                    LowMarginThreshold = lowMarginThreshold,
+                    Page = page,
+                    PageSize = pageSize
+                },
+                commandType: CommandType.StoredProcedure);
+
+            var items = (await multi.ReadAsync<dynamic>()).ToList();
+            var summary = await multi.ReadFirstOrDefaultAsync<dynamic>();
+            int totalCount = summary != null ? (int)(summary.FilteredCount ?? items.Count) : items.Count;
+            return new
+            {
+                items,
+                page = page < 1 ? 1 : page,
+                pageSize = pageSize is < 1 or > 200 ? 20 : pageSize,
+                totalCount,
+                summary
+            };
+        }
+
+        public async Task<int> BulkUpdatePricingAsync(Guid organizationId, BulkPriceUpdateRequest request, string changedBy)
+        {
+            var dt = new DataTable();
+            dt.Columns.Add("ProductVariantId", typeof(Guid));
+            dt.Columns.Add("NewSellingPrice", typeof(decimal));
+            dt.Columns.Add("MinSellingPrice", typeof(decimal));
+            dt.Columns.Add("TargetMarginPercent", typeof(decimal));
+            dt.Columns.Add("AutoPriceMode", typeof(string));
+            dt.Columns.Add("CostSnapshot", typeof(decimal));
+
+            foreach (var it in request.Items)
+            {
+                dt.Rows.Add(
+                    it.ProductVariantId,
+                    it.NewSellingPrice,
+                    it.MinSellingPrice.HasValue ? it.MinSellingPrice.Value : DBNull.Value,
+                    it.TargetMarginPercent.HasValue ? it.TargetMarginPercent.Value : DBNull.Value,
+                    string.IsNullOrWhiteSpace(it.AutoPriceMode) ? DBNull.Value : it.AutoPriceMode.Trim().ToUpperInvariant(),
+                    it.CostSnapshot.HasValue ? it.CostSnapshot.Value : DBNull.Value);
+            }
+
+            var p = new DynamicParameters();
+            p.Add("@OrganizationId", organizationId, DbType.Guid);
+            p.Add("@BranchCode", string.IsNullOrWhiteSpace(request.BranchCode) ? null : request.BranchCode.Trim().ToUpperInvariant(), DbType.String);
+            p.Add("@ChangeReason", string.IsNullOrWhiteSpace(request.ChangeReason) ? "Cập nhật giá hàng loạt" : request.ChangeReason.Trim(), DbType.String);
+            p.Add("@ChangedBy", changedBy, DbType.String);
+            p.Add("@Items", dt.AsTableValuedParameter("cat.tt_BulkPriceUpdate"));
+
+            using var conn = _db.CreateConnection();
+            return await conn.QueryFirstOrDefaultAsync<int>(
+                "cat.usp_Pricing_BulkUpdate",
+                p,
+                commandType: CommandType.StoredProcedure);
+        }
+
+        public async Task<List<dynamic>> GetPriceListsAsync(Guid organizationId, bool includeInactive = false)
+        {
+            using var conn = _db.CreateConnection();
+            return (await conn.QueryAsync<dynamic>(
+                "cat.usp_PriceList_GetAll",
+                new { OrganizationId = organizationId, IncludeInactive = includeInactive },
+                commandType: CommandType.StoredProcedure)).ToList();
+        }
+
+        public async Task<Guid> UpsertPriceListAsync(Guid organizationId, UpsertPriceListRequest request)
+        {
+            using var conn = _db.CreateConnection();
+            return await conn.QueryFirstAsync<Guid>(
+                "cat.usp_PriceList_Upsert",
+                new
+                {
+                    OrganizationId = organizationId,
+                    request.PriceListId,
+                    request.PriceListCode,
+                    request.PriceListName,
+                    request.ChannelScope,
+                    request.CustomerGroupCode,
+                    request.BranchCode,
+                    request.Priority,
+                    request.EffectiveFromUtc,
+                    request.EffectiveToUtc,
+                    request.IsActive
+                },
+                commandType: CommandType.StoredProcedure);
+        }
+
+        public async Task<dynamic?> ResolveEffectivePriceAsync(Guid organizationId, ResolvePriceRequest request)
+        {
+            using var conn = _db.CreateConnection();
+            return await conn.QueryFirstOrDefaultAsync<dynamic>(
+                "cat.usp_PriceList_ResolveEffectivePrice",
+                new
+                {
+                    OrganizationId = organizationId,
+                    request.VariantId,
+                    request.BranchCode,
+                    request.Channel,
+                    request.CustomerGroupCode,
+                    request.AtUtc
+                },
+                commandType: CommandType.StoredProcedure);
+        }
     }
 }

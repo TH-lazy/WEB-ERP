@@ -75,6 +75,17 @@ namespace AccountingService.Controllers
             return Ok(ApiResponse<object>.Ok(pnl ?? new { }));
         }
 
+        [HttpGet("reports/dashboard-pnl-trend")]
+        [Authorize(Policy = "accounting.reports.view")]
+        public async Task<IActionResult> GetDashboardPnlTrend(
+            [FromQuery] Guid? organizationId = null,
+            [FromQuery] int days = 90)
+        {
+            var orgId = _tenant.OrganizationId ?? organizationId;
+            var trend = await _service.GetDashboardPnlTrendAsync(orgId, days);
+            return Ok(ApiResponse<object>.Ok(trend));
+        }
+
         [HttpPost("events/order-paid")]
         [Authorize(Policy = "internal.system")]
         public async Task<IActionResult> OnOrderPaid([FromBody] AccountingOrderPaidEvent evt)
@@ -85,6 +96,26 @@ namespace AccountingService.Controllers
             return Ok(ApiResponse<object>.Ok(res ?? new { }, "Đã hạch toán bút toán OrderPaid (Idempotent)."));
         }
 
+        [HttpPost("events/order-shipped")]
+        [Authorize(Policy = "internal.system")]
+        public async Task<IActionResult> OnOrderShipped([FromBody] AccountingOrderShippedEvent evt)
+        {
+            if (evt.OrganizationId == Guid.Empty && _tenant.OrganizationId.HasValue)
+                evt.OrganizationId = _tenant.OrganizationId.Value;
+            var res = await _service.HandleOrderShippedEventAsync(evt);
+            return Ok(ApiResponse<object>.Ok(res ?? new { }, "Đã hạch toán giá vốn xuất kho OrderShipped (Idempotent)."));
+        }
+
+        [HttpPost("events/grn-received")]
+        [Authorize(Policy = "internal.system")]
+        public async Task<IActionResult> OnGrnReceived([FromBody] AccountingGrnReceivedEvent evt)
+        {
+            if (evt.OrganizationId == Guid.Empty && _tenant.OrganizationId.HasValue)
+                evt.OrganizationId = _tenant.OrganizationId.Value;
+            var res = await _service.HandleGrnReceivedEventAsync(evt);
+            return Ok(ApiResponse<object>.Ok(res ?? new { }, "Đã hạch toán nhập kho GrnReceived Nợ 156 / Có 331 (Idempotent)."));
+        }
+
         [HttpPost("events/order-returned")]
         [Authorize(Policy = "internal.system")]
         public async Task<IActionResult> OnOrderReturned([FromBody] AccountingOrderReturnedEvent evt)
@@ -92,7 +123,7 @@ namespace AccountingService.Controllers
             if (evt.OrganizationId == Guid.Empty && _tenant.OrganizationId.HasValue)
                 evt.OrganizationId = _tenant.OrganizationId.Value;
             var res = await _service.HandleOrderReturnedEventAsync(evt);
-            return Ok(ApiResponse<object>.Ok(res ?? new { }, "Đã hạch toán giảm trừ doanh thu OrderReturned (Idempotent)."));
+            return Ok(ApiResponse<object>.Ok(res ?? new { }, "Đã hạch toán giảm trừ doanh thu & đảo giá vốn OrderReturned (Idempotent)."));
         }
     }
 }

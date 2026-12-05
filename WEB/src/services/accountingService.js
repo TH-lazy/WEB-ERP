@@ -16,4 +16,5 @@ export const accountingService = {
     apiRequest('/api/accounting/journals', { method: 'POST', body: JSON.stringify(payload) }),
   getTrialBalance: (params = {}) => apiRequest(`/api/accounting/reports/trial-balance${qs(params)}`),
   getIncomeStatement: (params = {}) => apiRequest(`/api/accounting/reports/income-statement${qs(params)}`),
+  getDashboardPnlTrend: (params = {}) => apiRequest(`/api/accounting/reports/dashboard-pnl-trend${qs(params)}`),
 };

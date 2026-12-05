@@ -76,7 +76,7 @@ namespace InventoryService.Repositories
                 commandType: CommandType.StoredProcedure);
         }
 
-        public async Task IssueAsync(IssueRequest request)
+        public async Task<IssueCostResponse> IssueAsync(IssueRequest request)
         {
             var parameters = new DynamicParameters();
             parameters.Add("@MessageId", request.MessageId, DbType.Guid);
@@ -85,12 +85,22 @@ namespace InventoryService.Repositories
             parameters.Add("@RefLine", request.RefLine, DbType.Int32);
             parameters.Add("@VariantRef", request.VariantRef, DbType.Guid);
             parameters.Add("@Qty", request.Qty, DbType.Decimal);
+            parameters.Add("@CostingMethodOverride", string.IsNullOrWhiteSpace(request.CostingMethodOverride) ? null : request.CostingMethodOverride.Trim().ToUpperInvariant(), DbType.String);
+            parameters.Add("@SerialNo", string.IsNullOrWhiteSpace(request.SerialNo) ? null : request.SerialNo.Trim(), DbType.String);
+            parameters.Add("@ConsumeReservation", request.ConsumeReservation, DbType.Boolean);
 
             using IDbConnection connection = _context.CreateConnection();
-            await connection.ExecuteAsync(
+            using var multi = await connection.QueryMultipleAsync(
                 "inv.usp_Issue",
                 parameters,
                 commandType: CommandType.StoredProcedure);
+
+            var summary = await multi.ReadFirstOrDefaultAsync<IssueCostResponse>() ?? new IssueCostResponse { IssuedQty = request.Qty };
+            if (!multi.IsConsumed)
+            {
+                summary.Allocations = (await multi.ReadAsync<CostAllocationItem>()).ToList();
+            }
+            return summary;
         }
 
         public async Task<ReceiptPoResponse> CreateReceiptPoAsync(ReceiptPoRequest request)
@@ -100,10 +110,22 @@ namespace InventoryService.Repositories
             linesTable.Columns.Add("ProductRef", typeof(Guid));
             linesTable.Columns.Add("LineQty", typeof(decimal));
             linesTable.Columns.Add("UnitCost", typeof(decimal));
+            linesTable.Columns.Add("LandedCostPerUnit", typeof(decimal));
+            linesTable.Columns.Add("LotNumber", typeof(string));
+            linesTable.Columns.Add("ExpiryDate", typeof(DateTime));
+            linesTable.Columns.Add("SerialNo", typeof(string));
 
             foreach (var line in request.Lines)
             {
-                linesTable.Rows.Add(line.VariantRef, line.ProductRef, line.LineQty, line.UnitCost);
+                linesTable.Rows.Add(
+                    line.VariantRef,
+                    line.ProductRef,
+                    line.LineQty,
+                    line.UnitCost,
+                    Math.Max(0m, line.LandedCostPerUnit),
+                    string.IsNullOrWhiteSpace(line.LotNumber) ? DBNull.Value : line.LotNumber.Trim(),
+                    line.ExpiryDate.HasValue ? line.ExpiryDate.Value.Date : DBNull.Value,
+                    string.IsNullOrWhiteSpace(line.SerialNo) ? DBNull.Value : line.SerialNo.Trim());
             }
 
             var parameters = new DynamicParameters();
@@ -111,7 +133,7 @@ namespace InventoryService.Repositories
             parameters.Add("@LocationId", request.LocationId == Guid.Empty ? (Guid?)null : request.LocationId, DbType.Guid);
             parameters.Add("@OrganizationId", request.OrganizationId, DbType.Guid);
             parameters.Add("@BusinessDocNo", request.BusinessDocNo, DbType.String);
-            parameters.Add("@Lines", linesTable.AsTableValuedParameter("inv.tt_ReceiptLine"));
+            parameters.Add("@Lines", linesTable.AsTableValuedParameter("inv.tt_ReceiptLineV2"));
             parameters.Add("@Remarks", request.Remarks, DbType.String);
             parameters.Add("@CreatedBy", string.IsNullOrWhiteSpace(request.CreatedBy) ? "system" : request.CreatedBy, DbType.String);
             parameters.Add("@DocumentNoOut", dbType: DbType.String, size: 50, direction: ParameterDirection.Output);
@@ -120,7 +142,7 @@ namespace InventoryService.Repositories
 
             using IDbConnection connection = _context.CreateConnection();
             await connection.ExecuteAsync(
-                "inv.usp_ReceiptPO_Create",
+                "inv.usp_ReceiptPO_CreateV2",
                 parameters,
                 commandType: CommandType.StoredProcedure);
 
@@ -219,7 +241,7 @@ namespace InventoryService.Repositories
             using IDbConnection connection = _context.CreateConnection();
             return await connection.QueryFirstOrDefaultAsync<dynamic>(
                 "inv.usp_Return_Restock",
-                new { req.RefNo, req.WarehouseRef, req.VariantRef, req.Qty, req.RestockType, req.Reason },
+                new { req.RefNo, req.WarehouseRef, req.VariantRef, req.Qty, req.RestockType, req.Reason, req.OriginalUnitCost },
                 commandType: CommandType.StoredProcedure);
         }
 
@@ -499,6 +521,86 @@ namespace InventoryService.Repositories
                     req.UnitCost,
                     Reason = string.IsNullOrWhiteSpace(req.Reason) ? "Thu mua / Thu đổi tại quầy POS" : req.Reason.Trim()
                 },
+                commandType: CommandType.StoredProcedure);
+        }
+
+        public async Task<ERP.BuildingBlocks.Common.PagedResult<dynamic>> GetCostLayersPagedAsync(
+            Guid? organizationId, string? warehouseRef, Guid? variantRef, string? search, bool onlyOpen, int page, int pageSize)
+        {
+            using IDbConnection connection = _context.CreateConnection();
+            using var multi = await connection.QueryMultipleAsync(
+                "inv.usp_CostLayer_GetPaged",
+                new
+                {
+                    OrganizationId = organizationId,
+                    WarehouseRef = string.IsNullOrWhiteSpace(warehouseRef) ? null : warehouseRef.Trim(),
+                    VariantRef = variantRef,
+                    Search = string.IsNullOrWhiteSpace(search) ? null : search.Trim(),
+                    OnlyOpen = onlyOpen,
+                    Page = page,
+                    PageSize = pageSize
+                },
+                commandType: CommandType.StoredProcedure);
+
+            var items = (await multi.ReadAsync<dynamic>()).ToList();
+            var total = await multi.ReadFirstOrDefaultAsync<int>();
+            return new ERP.BuildingBlocks.Common.PagedResult<dynamic>
+            {
+                Items = items,
+                Page = page < 1 ? 1 : page,
+                PageSize = pageSize is < 1 or > 200 ? 20 : pageSize,
+                TotalCount = total
+            };
+        }
+
+        public async Task<IEnumerable<dynamic>> GetCostSummaryAsync(Guid? organizationId, string? warehouseRef, Guid? variantRef)
+        {
+            using IDbConnection connection = _context.CreateConnection();
+            return await connection.QueryAsync<dynamic>(
+                "inv.usp_InventoryCost_GetSummary",
+                new
+                {
+                    OrganizationId = organizationId,
+                    WarehouseRef = string.IsNullOrWhiteSpace(warehouseRef) ? null : warehouseRef.Trim(),
+                    VariantRef = variantRef
+                },
+                commandType: CommandType.StoredProcedure);
+        }
+
+        public async Task<object> GetDashboardInventorySummaryAsync(Guid? organizationId, string? warehouseRef, decimal lowThreshold = 10)
+        {
+            using IDbConnection connection = _context.CreateConnection();
+            using var multi = await connection.QueryMultipleAsync(
+                "inv.usp_Dashboard_InventorySummary",
+                new
+                {
+                    OrganizationId = organizationId,
+                    WarehouseRef = string.IsNullOrWhiteSpace(warehouseRef) ? null : warehouseRef.Trim(),
+                    LowThreshold = lowThreshold
+                },
+                commandType: CommandType.StoredProcedure);
+
+            var kpi = await multi.ReadFirstOrDefaultAsync<dynamic>();
+            var byWarehouse = (await multi.ReadAsync<dynamic>()).ToList();
+            var lowStockItems = (await multi.ReadAsync<dynamic>()).ToList();
+            return new { kpi, byWarehouse, lowStockItems };
+        }
+
+        public async Task<List<dynamic>> GetPendingOutboxAsync(int batchSize = 50)
+        {
+            using IDbConnection connection = _context.CreateConnection();
+            return (await connection.QueryAsync<dynamic>(
+                "inv.usp_Outbox_GetPendingBatch",
+                new { BatchSize = batchSize },
+                commandType: CommandType.StoredProcedure)).ToList();
+        }
+
+        public async Task MarkOutboxProcessedAsync(long outboxMessageId, bool isSuccess, string? error = null)
+        {
+            using IDbConnection connection = _context.CreateConnection();
+            await connection.ExecuteAsync(
+                "inv.usp_Outbox_MarkProcessed",
+                new { OutboxMessageId = outboxMessageId, IsSuccess = isSuccess, Error = error },
                 commandType: CommandType.StoredProcedure);
         }
     }

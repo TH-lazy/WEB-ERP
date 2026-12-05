@@ -92,6 +92,16 @@ export const orderService = {
     return res?.data ?? { summary: null, byChannel: [] };
   },
 
+  async getDashboardOverview(paramsObj = {}) {
+    const params = new URLSearchParams();
+    Object.entries(paramsObj).forEach(([k, v]) => {
+      if (v !== undefined && v !== null && v !== '') params.set(k, String(v));
+    });
+    const q = params.toString() ? `?${params.toString()}` : '';
+    const res = await apiRequest(`/api/orders/reports/dashboard-overview${q}`);
+    return res?.data ?? { kpi: null, trend: [], byChannel: [], topProfitSkus: [], lossOrLowMarginSkus: [] };
+  },
+
   async getDailyClosing(date = '') {
     const q = date ? `?date=${encodeURIComponent(date)}` : '';
     const res = await apiRequest(`/api/orders/reports/daily-closing${q}`);

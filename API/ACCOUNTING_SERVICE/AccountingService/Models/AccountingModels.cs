@@ -29,6 +29,26 @@ namespace AccountingService.Models
         public decimal TaxAmount { get; set; }
         public decimal CogsAmount { get; set; }
         public string PaymentMethod { get; set; } = "BANK_TRANSFER";
+        public bool IncludeCogs { get; set; } = true;
+    }
+
+    public class AccountingOrderShippedEvent
+    {
+        public Guid MessageId { get; set; } = Guid.NewGuid();
+        public Guid OrganizationId { get; set; }
+        public string OrderNo { get; set; } = string.Empty;
+        public string ShipmentNo { get; set; } = string.Empty;
+        public decimal CogsAmount { get; set; }
+    }
+
+    public class AccountingGrnReceivedEvent
+    {
+        public Guid MessageId { get; set; } = Guid.NewGuid();
+        public Guid OrganizationId { get; set; }
+        public string GrnNo { get; set; } = string.Empty;
+        public string? PoNo { get; set; }
+        public decimal TotalInventoryValue { get; set; }
+        public string? Notes { get; set; }
     }
 
     public class AccountingOrderReturnedEvent
@@ -37,5 +57,10 @@ namespace AccountingService.Models
         public Guid OrganizationId { get; set; }
         public string ReturnNo { get; set; } = string.Empty;
         public decimal RefundAmount { get; set; }
+        public decimal? NetReturnRevenue { get; set; }
+        public decimal ReturnTaxAmount { get; set; }
+        public decimal ReturnedCogsAmount { get; set; }
+        public string RestockType { get; set; } = "SELLABLE";
+        public string RefundMethod { get; set; } = "BANK_TRANSFER";
     }
 }

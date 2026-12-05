@@ -339,14 +339,28 @@ export function TenantAuthProvider({ children }) {
       if (!permissionCode) return true;
       const perms = adminUser.permissions || [];
       if (perms.length > 0) return perms.includes(permissionCode);
-      if ((adminUser.roles || []).some((r) => r === 'ADMIN' || r === 'ORG_ADMIN')) return true;
+      if ((adminUser.roles || []).some((r) => r === 'ADMIN' || r === 'ORG_ADMIN' || r === 'SYS_ADMIN')) return true;
+      const groups = adminUser.groups || [];
       if (
         permissionCode.startsWith('order.') ||
-        permissionCode.startsWith('crm.') ||
-        permissionCode === 'report.analytics.view' ||
-        permissionCode === 'settings.system.view'
+        permissionCode.startsWith('crm.')
       ) {
-        return (adminUser.groups || []).includes('SALES') || (adminUser.groups || []).includes('REPORT');
+        return groups.includes('SALES');
+      }
+      if (permissionCode.startsWith('purchase.')) {
+        return groups.includes('PURCHASE');
+      }
+      if (permissionCode.startsWith('report.') || permissionCode.startsWith('accounting.')) {
+        return groups.includes('REPORT');
+      }
+      if (
+        permissionCode.startsWith('product.') ||
+        permissionCode.startsWith('pricing.') ||
+        permissionCode.startsWith('inventory.') ||
+        permissionCode.startsWith('platform.') ||
+        permissionCode.startsWith('settings.')
+      ) {
+        return groups.includes('MANAGE');
       }
       return false;
     },

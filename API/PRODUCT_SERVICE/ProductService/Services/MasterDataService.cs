@@ -239,6 +239,74 @@ namespace ProductService.Services
             }
         }
 
+        public async Task<int> SyncCostSnapshotsAsync(SyncCostSnapshotsRequest request)
+        {
+            if (request.OrganizationId == Guid.Empty || request.Items == null || request.Items.Count == 0)
+                return 0;
+
+            int synced = 0;
+            foreach (var item in request.Items)
+            {
+                if (item.ProductVariantId == Guid.Empty) continue;
+                await _repo.UpsertVariantCostSnapshotAsync(request.OrganizationId, item);
+                synced++;
+            }
+            return synced;
+        }
+
+        public Task<object> GetPricingMatrixPagedAsync(
+            Guid organizationId,
+            string? branchCode,
+            string? search,
+            Guid? categoryId,
+            string marginStatus = "ALL",
+            decimal lowMarginThreshold = 10m,
+            int page = 1,
+            int pageSize = 20) =>
+            _repo.GetPricingMatrixPagedAsync(organizationId, branchCode, search, categoryId, marginStatus, lowMarginThreshold, page, pageSize);
+
+        public async Task<int> BulkUpdatePricingAsync(Guid organizationId, BulkPriceUpdateRequest request, string changedBy)
+        {
+            if (request.Items == null || request.Items.Count == 0)
+                throw new BusinessException("Danh sách sản phẩm cập nhật giá không được trống.");
+            foreach (var it in request.Items)
+            {
+                if (it.ProductVariantId == Guid.Empty) throw new BusinessException("ProductVariantId không hợp lệ.");
+                if (it.NewSellingPrice < 0) throw new BusinessException("Giá bán mới không được âm.");
+                if (it.MinSellingPrice.HasValue && it.MinSellingPrice.Value < 0) throw new BusinessException("Giá sàn không được âm.");
+                if (it.TargetMarginPercent.HasValue && (it.TargetMarginPercent.Value < 0 || it.TargetMarginPercent.Value >= 100))
+                    throw new BusinessException("Biên lợi nhuận mục tiêu phải nằm trong [0, 100).");
+            }
+            try
+            {
+                return await _repo.BulkUpdatePricingAsync(organizationId, request, changedBy);
+            }
+            catch (SqlException ex)
+            {
+                throw MapSqlException(ex);
+            }
+        }
+
+        public Task<List<dynamic>> GetPriceListsAsync(Guid organizationId, bool includeInactive = false) =>
+            _repo.GetPriceListsAsync(organizationId, includeInactive);
+
+        public async Task<Guid> UpsertPriceListAsync(Guid organizationId, UpsertPriceListRequest request)
+        {
+            if (string.IsNullOrWhiteSpace(request.PriceListCode) || string.IsNullOrWhiteSpace(request.PriceListName))
+                throw new BusinessException("Mã bảng giá và Tên bảng giá là bắt buộc.");
+            try
+            {
+                return await _repo.UpsertPriceListAsync(organizationId, request);
+            }
+            catch (SqlException ex)
+            {
+                throw MapSqlException(ex);
+            }
+        }
+
+        public Task<dynamic?> ResolveEffectivePriceAsync(Guid organizationId, ResolvePriceRequest request) =>
+            _repo.ResolveEffectivePriceAsync(organizationId, request);
+
         private async Task InvalidateCategoryCacheAsync(Guid? organizationId, string? industryCode)
         {
             var ind = string.IsNullOrWhiteSpace(industryCode) ? "" : industryCode.Trim().ToUpperInvariant();

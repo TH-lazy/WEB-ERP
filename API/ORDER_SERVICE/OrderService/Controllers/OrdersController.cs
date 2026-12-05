@@ -109,7 +109,11 @@ namespace OrderService.Controllers
                     return BadRequest(ApiResponse<object>.Fail("Chiết khấu đơn hàng không hợp lệ.", ErrorCodes.ValidationError));
             }
 
-            var (data, message) = await _service.CreateAsync(request);
+            var hasBelowCostOverride = _current.HasPermission("pricing.below_cost.override")
+                || _current.Roles.Any(r => string.Equals(r, "ADMIN", StringComparison.OrdinalIgnoreCase) || string.Equals(r, "ORG_ADMIN", StringComparison.OrdinalIgnoreCase));
+            var canViewCost = _current.HasPermission("pricing.cost.view") || hasBelowCostOverride;
+
+            var (data, message) = await _service.CreateAsync(request, hasBelowCostOverride, canViewCost);
             return Ok(ApiResponse<object>.Ok(data, message));
         }
 
@@ -141,7 +145,7 @@ namespace OrderService.Controllers
         /// Trả hàng theo từng dòng (Partial Line Return) + Object-Level Tenant Check
         /// </summary>
         [HttpPost("{orderId:guid}/returns")]
-        [Authorize(Policy = "order.orders.approve")]
+        [Authorize(Policy = "order.returns.manage")]
         public async Task<IActionResult> CreateReturn(Guid orderId, [FromBody] CreateReturnRequest request)
         {
             if (!await EnsureOrderWithinCurrentTenantAsync(orderId)) return Forbid();
@@ -182,8 +186,20 @@ namespace OrderService.Controllers
             return Ok(ApiResponse<object>.Ok(data, "Lấy báo cáo doanh thu & lãi gộp thành công."));
         }
 
-        [HttpGet("reports/daily-closing")]
+        [HttpGet("reports/dashboard-overview")]
         [Authorize(Policy = "report.analytics.view")]
+        public async Task<IActionResult> GetDashboardOverview(
+            [FromQuery] DateTime? fromDate = null,
+            [FromQuery] DateTime? toDate = null,
+            [FromQuery] string? warehouseRef = null,
+            [FromQuery] string? channel = null)
+        {
+            var data = await _service.GetDashboardOverviewAsync(_tenant.OrganizationId, fromDate, toDate, warehouseRef, channel);
+            return Ok(ApiResponse<object>.Ok(data, "Lấy tổng hợp điều hành doanh thu & biên lợi nhuận thành công."));
+        }
+
+        [HttpGet("reports/daily-closing")]
+        [Authorize(Policy = "report.closing.view")]
         public async Task<IActionResult> GetDailyClosing([FromQuery] DateTime? date = null)
         {
             var data = await _service.GetDailyClosingReportAsync(_tenant.OrganizationId, date);

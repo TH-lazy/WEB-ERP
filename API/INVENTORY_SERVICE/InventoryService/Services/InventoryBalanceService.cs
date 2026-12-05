@@ -100,13 +100,13 @@ namespace InventoryService.Services
             }
         }
 
-        public async Task IssueAsync(IssueRequest request)
+        public async Task<IssueCostResponse> IssueAsync(IssueRequest request)
         {
             ValidateCommon(request.MessageId, request.RefNo, request.WarehouseRef, request.RefLine, request.VariantRef, request.Qty);
 
             try
             {
-                await _repository.IssueAsync(request);
+                return await _repository.IssueAsync(request);
             }
             catch (SqlException ex) when (ex.Number == 50001)
             {
@@ -249,6 +249,15 @@ namespace InventoryService.Services
 
         public Task<decimal> GetAvgCostAsync(string warehouseRef, Guid variantRef) =>
             _repository.GetAvgCostAsync(warehouseRef, variantRef);
+
+        public Task<PagedResult<dynamic>> GetCostLayersPagedAsync(Guid? organizationId, string? warehouseRef, Guid? variantRef, string? search, bool onlyOpen = true, int page = 1, int pageSize = 20) =>
+            _repository.GetCostLayersPagedAsync(organizationId, warehouseRef, variantRef, search, onlyOpen, page, pageSize);
+
+        public Task<IEnumerable<dynamic>> GetCostSummaryAsync(Guid? organizationId, string? warehouseRef = null, Guid? variantRef = null) =>
+            _repository.GetCostSummaryAsync(organizationId, warehouseRef, variantRef);
+
+        public Task<object> GetDashboardInventorySummaryAsync(Guid? organizationId, string? warehouseRef = null, decimal lowThreshold = 10) =>
+            _repository.GetDashboardInventorySummaryAsync(organizationId, warehouseRef, lowThreshold);
 
         public Task<dynamic> UpsertCatalogSnapshotAsync(CatalogSnapshotSyncRequest req) =>
             _repository.UpsertCatalogSnapshotAsync(req);

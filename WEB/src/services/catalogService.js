@@ -257,6 +257,37 @@ export const catalogService = {
     return res?.data ?? null;
   },
 
+  async getPricingMatrix(paramsObj = {}) {
+    const params = new URLSearchParams();
+    Object.entries(paramsObj).forEach(([k, v]) => {
+      if (v !== undefined && v !== null && v !== '') params.set(k, String(v));
+    });
+    const q = params.toString() ? `?${params.toString()}` : '';
+    const res = await apiRequest(`/api/pricing/matrix${q}`);
+    return res?.data ?? { items: [], page: 1, pageSize: 20, totalCount: 0, summary: null };
+  },
+
+  async bulkUpdatePricing(payload) {
+    const res = await apiRequest('/api/pricing/bulk-update', { method: 'POST', body: payload });
+    return res?.data ?? null;
+  },
+
+  async getPriceLists(includeInactive = false) {
+    const q = includeInactive ? '?includeInactive=true' : '';
+    const res = await apiRequest(`/api/pricing/price-lists${q}`);
+    return res?.data ?? [];
+  },
+
+  async upsertPriceList(payload) {
+    const res = await apiRequest('/api/pricing/price-lists', { method: 'POST', body: payload });
+    return res?.data ?? null;
+  },
+
+  async resolvePrice(payload) {
+    const res = await apiRequest('/api/pricing/resolve-price', { method: 'POST', body: payload });
+    return res?.data ?? null;
+  },
+
   async getCategoryTree(includeInactive = false) {
     const q = includeInactive ? '?includeInactive=true' : '';
     const res = await apiRequest(`/api/categories/tree${q}`);

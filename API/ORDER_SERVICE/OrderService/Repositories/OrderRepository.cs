@@ -388,5 +388,103 @@ namespace OrderService.Repositories
                 new { OrderLineId = orderLineId, UnitCostSnapshot = unitCostSnapshot },
                 commandType: CommandType.StoredProcedure);
         }
+
+        public async Task SetShipmentLineCostAsync(
+            Guid shipmentLineId,
+            Guid orderLineId,
+            decimal unitCostSnapshot,
+            decimal totalCostSnapshot,
+            string costingMethodUsed,
+            string? costAllocationsJson)
+        {
+            using var conn = _db.CreateConnection();
+            await conn.ExecuteAsync(
+                "ord.usp_Order_SetShipmentLineCost",
+                new
+                {
+                    ShipmentLineId = shipmentLineId,
+                    OrderLineId = orderLineId,
+                    UnitCostSnapshot = unitCostSnapshot,
+                    TotalCostSnapshot = totalCostSnapshot,
+                    CostingMethodUsed = costingMethodUsed,
+                    CostAllocationsJson = costAllocationsJson
+                },
+                commandType: CommandType.StoredProcedure);
+        }
+
+        public async Task SetLineCostMetaAsync(
+            Guid orderLineId,
+            string costStatus,
+            string? costingMethodSnapshot = null,
+            string? belowCostApprovedBy = null,
+            string? belowCostReason = null)
+        {
+            using var conn = _db.CreateConnection();
+            await conn.ExecuteAsync(
+                "ord.usp_Order_SetLineCostMeta",
+                new
+                {
+                    OrderLineId = orderLineId,
+                    CostStatus = costStatus,
+                    CostingMethodSnapshot = costingMethodSnapshot,
+                    BelowCostApprovedBy = belowCostApprovedBy,
+                    BelowCostReason = belowCostReason
+                },
+                commandType: CommandType.StoredProcedure);
+        }
+
+        public async Task<dynamic?> GetByOrderNoAsync(string orderNo)
+        {
+            using var conn = _db.CreateConnection();
+            return await conn.QueryFirstOrDefaultAsync<dynamic>(
+                "ord.usp_Order_GetByOrderNo",
+                new { OrderNo = orderNo },
+                commandType: CommandType.StoredProcedure);
+        }
+
+        public async Task<object> GetDashboardSalesOverviewAsync(
+            Guid? organizationId,
+            DateTime? fromUtc,
+            DateTime? toUtc,
+            string? warehouseRef,
+            string? channel)
+        {
+            using var conn = _db.CreateConnection();
+            using var multi = await conn.QueryMultipleAsync(
+                "ord.usp_Dashboard_SalesOverview",
+                new
+                {
+                    OrganizationId = organizationId,
+                    FromUtc = fromUtc,
+                    ToUtc = toUtc,
+                    WarehouseRef = string.IsNullOrWhiteSpace(warehouseRef) ? null : warehouseRef.Trim(),
+                    Channel = string.IsNullOrWhiteSpace(channel) ? null : channel.Trim().ToUpperInvariant()
+                },
+                commandType: CommandType.StoredProcedure);
+
+            var kpi = await multi.ReadFirstOrDefaultAsync<dynamic>();
+            var trend = (await multi.ReadAsync<dynamic>()).ToList();
+            var byChannel = (await multi.ReadAsync<dynamic>()).ToList();
+            var skuPerformance = (await multi.ReadAsync<dynamic>()).ToList();
+
+            var topProfitSkus = skuPerformance.Take(10).ToList();
+            var lossOrLowMarginSkus = skuPerformance
+                .Where(x =>
+                {
+                    var d = x as IDictionary<string, object>;
+                    var gp = d != null && d.TryGetValue("GrossProfit", out var gVal) && gVal != null ? Convert.ToDecimal(gVal) : 0m;
+                    var pct = d != null && d.TryGetValue("GrossMarginPct", out var pVal) && pVal != null ? Convert.ToDecimal(pVal) : 0m;
+                    return gp < 0m || pct < 10m;
+                })
+                .OrderBy(x =>
+                {
+                    var d = x as IDictionary<string, object>;
+                    return d != null && d.TryGetValue("GrossProfit", out var gVal) && gVal != null ? Convert.ToDecimal(gVal) : 0m;
+                })
+                .Take(10)
+                .ToList();
+
+            return new { kpi, trend, byChannel, topProfitSkus, lossOrLowMarginSkus };
+        }
     }
 }

@@ -61,6 +61,12 @@ namespace AccountingService.Services
         public Task<dynamic?> HandleOrderPaidEventAsync(AccountingOrderPaidEvent evt) =>
             _repo.HandleOrderPaidEventAsync(evt);
 
+        public Task<dynamic?> HandleOrderShippedEventAsync(AccountingOrderShippedEvent evt) =>
+            _repo.HandleOrderShippedEventAsync(evt);
+
+        public Task<dynamic?> HandleGrnReceivedEventAsync(AccountingGrnReceivedEvent evt) =>
+            _repo.HandleGrnReceivedEventAsync(evt);
+
         public Task<dynamic?> HandleOrderReturnedEventAsync(AccountingOrderReturnedEvent evt) =>
             _repo.HandleOrderReturnedEventAsync(evt);
 
@@ -69,5 +75,8 @@ namespace AccountingService.Services
 
         public Task<dynamic?> GetIncomeStatementAsync(Guid? organizationId, int days) =>
             _repo.GetIncomeStatementAsync(organizationId, days);
+
+        public Task<IReadOnlyList<dynamic>> GetDashboardPnlTrendAsync(Guid? organizationId, int days) =>
+            _repo.GetDashboardPnlTrendAsync(organizationId, days);
     }
 }

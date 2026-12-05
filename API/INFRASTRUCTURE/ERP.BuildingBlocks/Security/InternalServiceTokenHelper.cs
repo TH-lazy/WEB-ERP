@@ -22,10 +22,17 @@ public static class InternalServiceTokenHelper
             "order-expiration-worker" => new[] { "internal.system", "inventory.stock.issue", "order.orders.update" },
             "outbox-relay-worker"     => new[] { "internal.system", "crm.loyalty.view", "crm.debt.view", "accounting.ledger.post", "platform.notifications.view" },
             "inventory-po-sync"       => new[] { "internal.system", "purchase.orders.approve" },
+            "order-saga"              => new[]
+            {
+                "internal.system",
+                "inventory.stock.view", "inventory.stock.issue", "inventory.stock.receipt",
+                "pricing.cost.view", "pricing.prices.view", "settings.system.view"
+            },
             _ => new[]
             {
                 "internal.system",
                 "inventory.stock.view", "inventory.stock.issue", "inventory.stock.receipt",
+                "pricing.cost.view", "pricing.prices.view", "settings.system.view",
                 "purchase.orders.view", "purchase.orders.approve",
                 "order.orders.view", "order.orders.update",
                 "crm.loyalty.view", "crm.debt.view",

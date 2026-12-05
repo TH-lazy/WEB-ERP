@@ -16,7 +16,13 @@ import {
 import { useTenantAuth } from '../context/TenantAuthContext';
 import { useAppearance } from '../context/AppearanceContext';
 import { platformService } from '../services/platformService';
-import { ADMIN_MENU_GROUPS } from './Sidebar';
+import {
+  ADMIN_DOMAIN_GROUPS,
+  ADMIN_PINNED_ITEMS,
+  canAccessNavItem,
+  findBreadcrumbByPath,
+  normalizeVi,
+} from '../config/adminNavigation';
 import './Header.css';
 
 function Header({ onOpenMobileMenu }) {
@@ -27,6 +33,7 @@ function Header({ onOpenMobileMenu }) {
 
   const [quickJumpOpen, setQuickJumpOpen] = useState(false);
   const [query, setQuery] = useState('');
+  const [activeJumpIdx, setActiveJumpIdx] = useState(0);
   const [notifOpen, setNotifOpen] = useState(false);
   const [notifications, setNotifications] = useState([]);
   const [unreadCount, setUnreadCount] = useState(0);
@@ -90,38 +97,38 @@ function Header({ onOpenMobileMenu }) {
   }, []);
 
   const accessibleItems = useMemo(() => {
+    const seen = new Set();
     const out = [];
-    ADMIN_MENU_GROUPS.forEach((group) => {
-      if (!hasAdminGroup(group.id)) return;
+    ADMIN_PINNED_ITEMS.forEach((item) => {
+      if (!canAccessNavItem(item, hasAdminGroup, hasPermission) || seen.has(item.path)) return;
+      seen.add(item.path);
+      out.push({
+        ...item,
+        displayLabel: item.dynamicLabel ? item.dynamicLabel(activeOrg) : item.label,
+        groupTitle: 'Ghim nhanh',
+      });
+    });
+    ADMIN_DOMAIN_GROUPS.forEach((group) => {
       group.items.forEach((item) => {
-        if (item.permission && !hasPermission(item.permission)) return;
+        if (!canAccessNavItem(item, hasAdminGroup, hasPermission) || seen.has(item.path)) return;
+        seen.add(item.path);
         out.push({
           ...item,
+          displayLabel: item.dynamicLabel ? item.dynamicLabel(activeOrg) : item.label,
           groupTitle: group.shortTitle,
         });
       });
     });
     return out;
-  }, [hasAdminGroup, hasPermission]);
+  }, [activeOrg, hasAdminGroup, hasPermission]);
 
-  const pathname = location.pathname;
-  let currentBreadcrumb = { group: 'Quản trị ERP', page: 'Bảng điều khiển' };
-  for (const group of ADMIN_MENU_GROUPS) {
-    const found = group.items.find((it) => pathname === it.path);
-    if (found) {
-      currentBreadcrumb = { group: group.shortTitle, page: found.label };
-      break;
-    }
-  }
+  const currentBreadcrumb = findBreadcrumbByPath(location.pathname, activeOrg);
 
   const filteredJumpItems = useMemo(() => {
-    const q = query.trim().toLowerCase();
+    const q = normalizeVi(query);
     if (!q) return accessibleItems;
-    return accessibleItems.filter(
-      (it) =>
-        it.label.toLowerCase().includes(q) ||
-        it.groupTitle.toLowerCase().includes(q) ||
-        it.path.toLowerCase().includes(q)
+    return accessibleItems.filter((it) =>
+      normalizeVi(`${it.displayLabel} ${it.keywords || ''} ${it.groupTitle} ${it.path}`).includes(q)
     );
   }, [accessibleItems, query]);
 
@@ -314,8 +321,24 @@ function Header({ onOpenMobileMenu }) {
                 type="text"
                 autoFocus
                 value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder="Gõ tên phân hệ (VD: POS, tồn kho, nhập kho, phân quyền, thiết lập)..."
+                onChange={(e) => {
+                  setQuery(e.target.value);
+                  setActiveJumpIdx(0);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'ArrowDown') {
+                    e.preventDefault();
+                    setActiveJumpIdx((idx) => Math.min(filteredJumpItems.length - 1, idx + 1));
+                  } else if (e.key === 'ArrowUp') {
+                    e.preventDefault();
+                    setActiveJumpIdx((idx) => Math.max(0, idx - 1));
+                  } else if (e.key === 'Enter' && filteredJumpItems[activeJumpIdx]) {
+                    e.preventDefault();
+                    setQuickJumpOpen(false);
+                    navigate(filteredJumpItems[activeJumpIdx].path);
+                  }
+                }}
+                placeholder="Gõ tên phân hệ không dấu (VD: gia von, bien loi nhuan, ap, pos)..."
                 style={{
                   flex: 1,
                   border: 'none',
@@ -335,12 +358,14 @@ function Header({ onOpenMobileMenu }) {
                   Không tìm thấy màn hình khớp với từ khóa của bạn.
                 </div>
               ) : (
-                filteredJumpItems.map((it) => {
+                filteredJumpItems.map((it, idx) => {
                   const Icon = it.icon;
+                  const isFocused = idx === activeJumpIdx;
                   return (
                     <button
                       key={it.path}
                       type="button"
+                      onMouseEnter={() => setActiveJumpIdx(idx)}
                       onClick={() => {
                         setQuickJumpOpen(false);
                         navigate(it.path);
@@ -354,12 +379,13 @@ function Header({ onOpenMobileMenu }) {
                         padding: '0.6rem 0.75rem',
                         borderRadius: 'var(--radius-sm)',
                         textAlign: 'left',
+                        background: isFocused ? 'var(--primary-soft)' : 'transparent',
                       }}
                       className="erp-jump-row"
                     >
                       <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.6rem' }}>
                         <Icon size={16} className="text-primary" />
-                        <strong style={{ fontSize: '0.86rem' }}>{it.label}</strong>
+                        <strong style={{ fontSize: '0.86rem' }}>{it.displayLabel}</strong>
                       </span>
                       <span className="badge badge-neutral">{it.groupTitle}</span>
                     </button>

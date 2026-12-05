@@ -21,7 +21,7 @@ namespace PurchaseService.Controllers
         }
 
         [HttpGet("categories")]
-        [Authorize(Policy = "purchase.orders.view")]
+        [Authorize(Policy = "purchase.suppliers.view")]
         public async Task<IActionResult> GetCategories([FromQuery] bool includeInactive = false)
         {
             var data = await _service.GetSupplierCategoriesAsync(includeInactive);
@@ -45,7 +45,7 @@ namespace PurchaseService.Controllers
         }
 
         [HttpGet]
-        [Authorize(Policy = "purchase.orders.view")]
+        [Authorize(Policy = "purchase.suppliers.view")]
         public async Task<IActionResult> GetAll([FromQuery] string? search = null, [FromQuery] Guid? categoryId = null, [FromQuery] Guid? organizationId = null, [FromQuery] string? cooperationStatus = null)
         {
             // Vá P1-4: Ưu tiên tuyệt đối _tenant.OrganizationId từ JWT, chống giả mạo query ?organizationId=
@@ -70,7 +70,7 @@ namespace PurchaseService.Controllers
         }
 
         [HttpGet("debts")]
-        [Authorize(Policy = "purchase.orders.view")]
+        [Authorize(Policy = "purchase.ap.view")]
         public async Task<IActionResult> GetDebts([FromQuery] string? status = null, [FromQuery] int page = 1, [FromQuery] int pageSize = 20)
         {
             var paged = await _service.GetSupplierDebtsPagedAsync(_tenant.OrganizationId, status, page, pageSize);
@@ -78,7 +78,7 @@ namespace PurchaseService.Controllers
         }
 
         [HttpPost("debts/{supplierDebtId:guid}/pay")]
-        [Authorize(Policy = "purchase.orders.approve")]
+        [Authorize(Policy = "purchase.ap.pay")]
         public async Task<IActionResult> PayDebt(Guid supplierDebtId, [FromBody] PaySupplierDebtRequest request)
         {
             var res = await _service.PaySupplierDebtAsync(supplierDebtId, request);
