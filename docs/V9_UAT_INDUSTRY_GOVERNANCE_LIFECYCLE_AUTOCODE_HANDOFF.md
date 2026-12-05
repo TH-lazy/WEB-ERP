@@ -4,8 +4,8 @@
 | --- | --- |
 | **Document ID** | `ERP-HND-009` |
 | **Document Title** | QA Handoff — ERP ELITE V9.0 (`ERP-SPEC-003 v1.1.0` Full 3 Waves + `OBS-V8-001` + QA Round 1 Defect Fixes) |
-| **Version** | `1.1.0` |
-| **Status** | `Review` (Vòng 2 — Sẵn sàng tái kiểm độc lập bởi `QA-02`) |
+| **Version** | `1.2.0` |
+| **Status** | `Review` (Bổ sung UAT Hotfix `DEF-CHECKOUT-001` — Sẵn sàng `QA-02` kiểm chứng) |
 | **Author** | `DEV-01` |
 | **Reviewer** | `QA-02` / `Project Owner` |
 | **Branch** | `feat/v9-uat-industry-governance-lifecycle-autocode` |
@@ -200,3 +200,23 @@ Triển khai trọn vẹn 3 Waves được Project Owner phê duyệt theo đặ
 | QA Platform Tests | `dotnet test QA/tests/ERP.QA.PlatformTests -c Release --nologo --verbosity minimal` | `Passed: 16, Failed: 0, Skipped: 0, Total: 16` | **COMPLETED** |
 | Frontend ESLint + Production Build | `Push-Location WEB; npm run lint; npm run build; Pop-Location` | `eslint .`: `0 errors, 0 warnings`; `vite build`: `✓ built in 9.59s` | **COMPLETED** |
 | Isolated LocalDB SQL 2x + 10 Smoke Tests | Kế thừa từ Vòng 1 (không sửa đổi file SQL trong Vòng 2) | `ALL_V9_SQL_SMOKE_TESTS_PASSED` | **COMPLETED (Unchanged from Round 1)** |
+
+---
+
+## 14. Phụ lục UAT Hotfix — `DEF-CHECKOUT-001` (`v1.2.0`)
+
+- **Vấn đề (HTTP 403 trên `/checkout`)**: `WEB/src/modules/shop/pages/CheckoutPage.jsx` trước đây gọi trực tiếp `orderService.recordPayment` (`POST /api/payments`, vốn bảo vệ bởi `[Authorize(Policy = "order.orders.update")]` dành riêng cho Staff) bằng JWT khách hàng Storefront khi `paymentMethod !== 'COD'`, gây lỗi `403 Forbidden` và rơi vào `catch` hiển thị thông báo sai lệch `"Đã ghi nhận mô phỏng (API chưa bật hoặc kho hết tồn)"`.
+- **Giải pháp chuẩn bảo mật (KHÔNG hạ quyền `POST /api/payments`)**:
+  1. Gỡ bỏ hoàn toàn lệnh gọi `orderService.recordPayment` khỏi `WEB/src/modules/shop/pages/CheckoutPage.jsx`; giữ nguyên 100% chính sách phân quyền Backend `order.orders.update` trên `POST /api/payments`.
+  2. Tải cấu hình ngân hàng hiệu lực của tổ chức hiện hành qua `settingsService.getEffective()` (`GET /api/settings/effective`, `[AllowAnonymous]`) đọc `Payment.BankBin`, `Payment.BankAccountNo`, `Payment.BankAccountName`.
+  3. Sau khi `POST /api/orders` thành công, với các phương thức online (`VIETQR`, `MOMO`, `CARD`, `INSTALLMENT`), hiển thị ngay panel xác nhận đơn hàng kèm mã đơn (có nút sao chép), trạng thái **Chờ xác nhận thanh toán**, component `VietQrPaymentBox` (`amount = created.grandTotal`, `addInfo = created.orderNo`), và hướng dẫn chờ đối soát qua **Webhook HMAC** hoặc **Thu ngân Admin**.
+  4. Bổ sung prop tùy chọn `emptyHint` trên `WEB/src/components/pos/VietQrPaymentBox.jsx` (tương thích ngược 100% với POS) để Storefront hiển thị thông điệp thân thiện với khách hàng khi cửa hàng chưa cấu hình tài khoản ngân hàng.
+  5. Thay thông báo `catch` mô phỏng bằng thông báo lỗi thực (`type: 'error'`) kèm `err.message`.
+- **Bằng chứng kiểm chứng (`DEF-CHECKOUT-001`)**:
+  - `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/verify-project.ps1 -Quick`: **`5/5 PASS`** (`check-industry-isolation.mjs`: `0 violations`).
+  - `Push-Location WEB; npm run lint; npm run build; Pop-Location`: **`eslint .`: 0 errors, 0 warnings**; **`vite build`: `✓ built in 12.16s`**.
+  - `API/` và `SQL/`: Không thay đổi (`POST /api/payments` giữ nguyên phân quyền `order.orders.update`).
+- **Kịch bản đề nghị `QA-02` tái kiểm**:
+  1. Đăng nhập tài khoản `CUSTOMER` trên Storefront, thêm sản phẩm vào giỏ, vào `/checkout` với phương thức `VIETQR` → bấm Đặt hàng → xác nhận chỉ phát sinh `POST /api/orders` (200/201), **KHÔNG** phát sinh request `POST /api/payments` (không còn 403), hiển thị panel xác nhận đơn + `VietQrPaymentBox` đúng `orderNo` & `grandTotal` + hướng dẫn chờ xác nhận qua Webhook HMAC / Thu ngân Admin.
+  2. Thử trường hợp lỗi (ví dụ vượt tồn kho hoặc sản phẩm ngừng bán) → xác nhận hiển thị `alert-banner error` với thông báo lỗi thực từ API, tuyệt đối không còn chữ `"Đã ghi nhận mô phỏng"`.
+  3. Thử đặt hàng phương thức `COD` → hiển thị panel xác nhận đơn COD thành công, không hiện khung chuyển khoản VietQR.

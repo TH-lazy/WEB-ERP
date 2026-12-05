@@ -14,6 +14,7 @@ export default function VietQrPaymentBox({
   addInfo = '',
   size = 200,
   compact = false,
+  emptyHint = '',
 }) {
   const [imgError, setImgError] = useState(false);
 
@@ -49,7 +50,11 @@ export default function VietQrPaymentBox({
         <div>
           <strong>Chưa cấu hình tài khoản ngân hàng VietQR</strong>
           <div className="text-muted" style={{ fontSize: '0.75rem', marginTop: 2 }}>
-            Vào <em>Hệ thống → Cài đặt (Payment.BankBin / BankAccountNo / BankAccountName)</em> để kích hoạt mã VietQR động. Bạn vẫn có thể xác nhận chuyển khoản thủ công.
+            {emptyHint || (
+              <>
+                Vào <em>Hệ thống → Cài đặt (Payment.BankBin / BankAccountNo / BankAccountName)</em> để kích hoạt mã VietQR động. Bạn vẫn có thể xác nhận chuyển khoản thủ công.
+              </>
+            )}
           </div>
         </div>
       </div>
