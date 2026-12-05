@@ -3,13 +3,13 @@
 | Trường thông tin | Giá trị |
 | --- | --- |
 | **Document ID** | `ERP-HND-010` |
-| **Document Title** | QA Handoff — ERP ELITE V10.0 (`ERP-SPEC-004` / `IMP-BIZ-001` — Storefront Order Request -> Admin Confirm & Full Fulfillment) |
-| **Version** | `1.0.0` |
-| **Status** | `Review` (Sẵn sàng kiểm thử độc lập bởi `QA-02`) |
+| **Document Title** | QA Handoff — ERP ELITE V10.0 (`ERP-SPEC-004` / `IMP-BIZ-001` + QA Round 1 Defect Fixes) |
+| **Version** | `1.1.0` |
+| **Status** | `Review` (Vòng 2 — Sẵn sàng tái kiểm độc lập bởi `QA-02`) |
 | **Author** | `DEV-01` |
 | **Reviewer** | `QA-02` / `Project Owner` |
 | **Branch** | `feat/v10-storefront-order-request-admin-fulfillment` |
-| **Baseline Reference** | `ERP-SPEC-004` (`IMP-BIZ-001 v1.0.0`) |
+| **Baseline Reference** | `ERP-SPEC-004` (`IMP-BIZ-001 v1.0.0`), `QA-REVIEW-V10-001` |
 
 ---
 
@@ -149,3 +149,26 @@ Chuyển đổi toàn diện quy trình đặt hàng Storefront theo đặc tả
 3. **`AC-W03` Self-Service & Zero-IDOR**: Vào `/account` thấy đúng đơn vừa đặt (không có `SEED_ORDERS` giả); mở chi tiết; thử gọi `GET /api/orders/my-orders/{orderIdNguoiKhac}` bị chặn `404`; thử hủy 1 đơn đang `PENDING_CONFIRMATION` thành công (`CANCELLED`, không lỗi Release kho).
 4. **`AC-W04..W07` Admin Order Fulfillment Workbench**: Mở `/admin/orders/list` -> thấy đơn Web mới ở tab **"Đơn Web chờ xác nhận"** (badge đếm đúng) -> **Xác nhận đơn & Chọn kho** (`CONFIRMED` + giữ tồn kho) -> **Thu tiền** (kiểm tra cả Tiền mặt & VietQR hiện QR) -> **Xuất kho & Giao hàng** (nhập Serial/IMEI & mã vận đơn) -> **Hoàn tất đơn (`COMPLETED`)** -> **Xuất Hóa đơn GTGT** & **In Phiếu** (xác nhận `ReceiptPrintModal` lọc đúng mẫu theo ngành).
 5. **`AC-W08` POS Regression**: Tạo & thanh toán 1 đơn tại POS (`CreateOrder` / `FormulaPosPage`) -> xác nhận hành vi giữ kho & xuất kho ngay không thay đổi.
+
+---
+
+## 13. Phụ lục Vòng 2 — Khắc phục lỗi `QA-REVIEW-V10-001` (`v1.1.0`)
+
+| Mã phát hiện | Mức độ | Giải pháp đã triển khai | Tệp thay đổi |
+| --- | --- | --- | --- |
+| **`DEF-V10-001`** | **High** | Chặn tuyệt đối ghi nhận thanh toán đối với đơn `PENDING_CONFIRMATION` / `PENDING_RESERVE` ở cả 3 tầng: (1) Nâng cấp `ord.usp_Payment_Record` (`18_V10`) ném `THROW 50009` bên trong `BEGIN TRAN` có khóa `UPDLOCK, HOLDLOCK` (giữ nguyên nhánh late webhook cho đơn `CANCELLED`); (2) Nâng cấp `ord.usp_Payment_Webhook_Process` (`18_V10`) trả `REJECTED_PENDING_CONFIRMATION`, ghi audit `PaymentWebhookLogs` và KHÔNG cập nhật `PAID`/`CONFIRMED`; (3) Defense-in-Depth tại `OrderDomainRules.CanRecordPaymentForOrderStatus` & `PaymentAppService` (map `50009`/`50003` -> `ConflictException` HTTP `409`, chặn gọi SP và không enqueue `OrderPaid`). Bổ sung 11 test cases `V10_09`. | `18_V10_StorefrontOrderWorkflow_And_AdminFulfillment.sql` (local), `OrderDomainRules.cs`, `PaymentAppService.cs`, `OrderAppService.cs`, `V10StorefrontOrderWorkflowTests.cs` |
+| **`DEF-V10-002`** | **Medium** | Đưa `BEGIN TRAN;` lên **TRƯỚC** mọi câu lệnh `SELECT ... WITH (UPDLOCK, HOLDLOCK)` kèm `ROLLBACK TRAN;` trước mọi nhánh `THROW` tại `iam.usp_Customer_Register`, `ord.usp_Order_Confirm`, `ord.usp_Order_Complete`. Bổ sung điều kiện bảo vệ trạng thái + check `@@ROWCOUNT = 0 -> THROW 50009` ngay trong `UPDATE` của `ord.usp_Order_Confirm` (`WHERE OrderId = @OrderId AND OrderStatus = 'PENDING_CONFIRMATION'`) và `ord.usp_Order_Complete`. | `18_V10_StorefrontOrderWorkflow_And_AdminFulfillment.sql` (local) |
+| **`OBS-V10-001`** | **Low** | Khi Admin điều chỉnh `OrderDiscountAmount` trong `ord.usp_Order_Confirm`, tự động tính lại `TaxAmount` (VAT sau chiết khấu trước thuế) theo tỷ lệ thuế ban đầu và cập nhật đồng bộ `TaxAmount` + `GrandTotal`. | `18_V10_StorefrontOrderWorkflow_And_AdminFulfillment.sql` (local) |
+| **`OBS-V10-002`** | **Low** | Đồng bộ `ConfirmedCount` trong `ord.usp_Order_GetPaged` RS3 chỉ đếm `OrderStatus = 'CONFIRMED'` (tách riêng `ReservedCount` trên `OrderQueueSummaryDto`), khớp 100% với bộ lọc tab `"Đã xác nhận"` trên `OrderList.jsx`. | `18_V10_StorefrontOrderWorkflow_And_AdminFulfillment.sql` (local), `OrderModels.cs` |
+
+### Kết quả kiểm chứng Vòng 2 (Actual Evidence)
+
+| Hạng mục kiểm thử | Lệnh thực thi | Kết quả thực tế | Trạng thái |
+| --- | --- | --- | --- |
+| Static & Anti-Leakage `[1/7..5/7]` | `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/verify-project.ps1 -Quick` | `5/5 PASS` — `check-industry-isolation.mjs`: `0 violations` | **COMPLETED** |
+| Backend Release Build (12 projects) | `dotnet build API/ERP_ELITE.sln -c Release --nologo` | `Build succeeded. 0 Warning(s), 0 Error(s)` | **COMPLETED** |
+| Backend xUnit Suite (incl. `V10_01..V10_09`) | `dotnet test API/TESTS/ERP.UnitTests -c Release --no-build --nologo --verbosity minimal` | `Passed: 227, Failed: 0, Skipped: 0, Total: 227` (+11 cases mới cho `DEF-V10-001`) | **COMPLETED** |
+| QA Platform Tests | `dotnet test QA/tests/ERP.QA.PlatformTests -c Release --nologo --verbosity minimal` | `Passed: 16, Failed: 0, Skipped: 0, Total: 16` | **COMPLETED** |
+| Frontend ESLint + Production Build | `Push-Location WEB; npm run lint; npm run build; Pop-Location` | `eslint .`: `0 errors, 0 warnings`; `vite build`: `✓ built in 9.71s` | **COMPLETED** |
+| Isolated LocalDB SQL 2x + 10 Round 2 Smoke Tests | `sqllocaldb create ERP_V10_R2_VERIFY` -> Manifest + `18_V10` Pass 1 & 2 (`-I -b`) + 10 SQL smoke checks (gồm chặn Payment `50009`, chặn Webhook `REJECTED_PENDING_CONFIRMATION`, Confirm `UPDLOCK/HOLDLOCK` + VAT `950k/10.45M`, Re-confirm `50009`, Payment sau Confirm `PAID`, Complete `COMPLETED`) -> Cleanup | `PASS2_OK`, `ALL_V10_ROUND2_SQL_SMOKE_TESTS_PASSED` | **COMPLETED** |
+| Live SQL `localhost` + Browser E2E | Chờ áp dụng `18_V10` lên SQL mục tiêu & restart services V10 | Bàn giao `QA-02` kiểm chứng độc lập | **NOT_VERIFIED** |

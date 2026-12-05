@@ -139,5 +139,22 @@ namespace ERP.UnitTests
             Assert.Equal(409, ex.StatusCode);
             Assert.Equal(ErrorCodes.Conflict, ex.ErrorCode);
         }
+
+        [Theory]
+        [InlineData("PENDING_CONFIRMATION", false)] // DEF-V10-001: Chặn thu tiền đơn chưa xác nhận / chưa giữ kho
+        [InlineData("pending_confirmation", false)]
+        [InlineData("PENDING_RESERVE", false)]
+        [InlineData("", false)]
+        [InlineData(null, false)]
+        [InlineData("RESERVED", true)]
+        [InlineData("CONFIRMED", true)]
+        [InlineData("PARTIAL_SHIPPED", true)]
+        [InlineData("SHIPPED", true)]
+        [InlineData("COMPLETED", true)]
+        [InlineData("CANCELLED", true)]             // Giữ nhánh late webhook -> PAID_OUT_OF_STOCK
+        public void V10_09_CanRecordPaymentForOrderStatus_BlocksPendingConfirmation(string? status, bool expectedAllowed)
+        {
+            Assert.Equal(expectedAllowed, OrderDomainRules.CanRecordPaymentForOrderStatus(status));
+        }
     }
 }

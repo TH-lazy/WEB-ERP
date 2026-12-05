@@ -51,6 +51,18 @@ namespace OrderService.Services
             return st is not ("PENDING_CONFIRMATION" or "PENDING_RESERVE");
         }
 
+        /// <summary>
+        /// DEF-V10-001: Chặn tuyệt đối ghi nhận thanh toán đối với đơn đang ở trạng thái PENDING_CONFIRMATION
+        /// hoặc PENDING_RESERVE (chưa xác nhận & chưa giữ chỗ tồn kho) nhằm bảo toàn đồng nhất GL/BI/Inventory.
+        /// </summary>
+        public static bool CanRecordPaymentForOrderStatus(string? orderStatus)
+        {
+            var st = (orderStatus ?? string.Empty).Trim().ToUpperInvariant();
+            if (string.IsNullOrEmpty(st))
+                return false;
+            return st is not ("PENDING_CONFIRMATION" or "PENDING_RESERVE");
+        }
+
         public static string ResolveTransactionType(string? requestedType, IReadOnlyList<CreateOrderLineRequest> lines)
         {
             var hasSale = lines.Any(l => !string.Equals(l.LineType, "BUYBACK", StringComparison.OrdinalIgnoreCase));

@@ -80,6 +80,7 @@ namespace OrderService.Models
         public int PendingWebCount { get; set; }
         public int PendingConfirmationCount { get; set; }
         public int ConfirmedCount { get; set; }
+        public int ReservedCount { get; set; }
         public int ShippedCount { get; set; }
         public int CompletedCount { get; set; }
         public int CancelledCount { get; set; }

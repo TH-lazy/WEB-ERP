@@ -295,7 +295,7 @@ namespace OrderService.Services
         private static Exception MapSqlException(SqlException ex) => ex.Number switch
         {
             50001 => new NotFoundException(ex.Message),
-            50003 or 50009 => new BusinessException(ex.Message, ErrorCodes.Conflict, ex),
+            50003 or 50009 => new ConflictException(ex.Message, ex),
             >= 50000 and <= 50099 => new BusinessException(ex.Message, ErrorCodes.ValidationError, ex),
             _ => ex
         };
