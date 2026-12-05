@@ -47,6 +47,22 @@ namespace IdentityService.Controllers
             return Ok(ApiResponse<AuthResponse>.Ok(result, result.MfaRequired ? "Yêu cầu mã xác thực 2 lớp (MFA)." : "Đăng nhập thành công."));
         }
 
+        [HttpPost("register-customer")]
+        [AllowAnonymous]
+        public async Task<IActionResult> RegisterCustomer([FromBody] RegisterCustomerRequest request)
+        {
+            var ip = HttpContext.Connection.RemoteIpAddress?.ToString();
+            var ua = Request.Headers.UserAgent.FirstOrDefault();
+            Guid? headerOrgId = null;
+            if (Request.Headers.TryGetValue("X-Organization-Id", out var rawOrg)
+                && Guid.TryParse(rawOrg.FirstOrDefault(), out var parsedOrg))
+            {
+                headerOrgId = parsedOrg;
+            }
+            var result = await _authService.RegisterCustomerAsync(request, ip, headerOrgId, ua, CorrelationId);
+            return Ok(ApiResponse<AuthResponse>.Ok(result, "Đăng ký tài khoản khách hàng thành công."));
+        }
+
         [HttpPost("refresh")]
         [AllowAnonymous]
         public async Task<IActionResult> Refresh([FromBody] RefreshTokenRequest request)

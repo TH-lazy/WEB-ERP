@@ -264,6 +264,32 @@ export function TenantAuthProvider({ children }) {
     [activeOrg]
   );
 
+  const registerCustomer = useCallback(
+    async ({ fullName, phone, username, email, password }) => {
+      const res = await apiRequest('/api/auth/register-customer', {
+        method: 'POST',
+        body: {
+          fullName: String(fullName || '').trim(),
+          phone: String(phone || '').trim(),
+          username: String(username || '').trim() || undefined,
+          email: String(email || '').trim() || undefined,
+          password,
+          organizationId: activeOrg.organizationId,
+        },
+      });
+      const user = res?.data?.user;
+      if (!res?.data?.accessToken || !user) {
+        throw new Error(res?.message || 'Đăng ký tài khoản thất bại.');
+      }
+      localStorage.setItem(CUSTOMER_TOKEN_KEY, res.data.accessToken);
+      if (res.data.refreshToken) localStorage.setItem(CUSTOMER_REFRESH_KEY, res.data.refreshToken);
+      localStorage.setItem(CUSTOMER_USER_KEY, JSON.stringify(user));
+      setCustomerUser(user);
+      return user;
+    },
+    [activeOrg]
+  );
+
   const logoutCustomer = useCallback(() => {
     const rt = localStorage.getItem(CUSTOMER_REFRESH_KEY);
     if (rt) {
@@ -418,6 +444,7 @@ export function TenantAuthProvider({ children }) {
     removeFromCart,
     clearCart,
     loginCustomer,
+    registerCustomer,
     logoutCustomer,
     loginAdmin,
     logoutAdmin,

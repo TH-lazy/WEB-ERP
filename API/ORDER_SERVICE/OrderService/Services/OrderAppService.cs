@@ -302,7 +302,7 @@ namespace OrderService.Services
 
         public Task<IEnumerable<dynamic>> GetAllAsync(Guid? organizationId = null, int top = 100) => _repo.GetAllAsync(organizationId, top);
 
-        public Task<PagedResult<dynamic>> GetPagedAsync(
+        public Task<OrderPagedResult> GetPagedAsync(
             Guid? organizationId,
             string? search,
             string? orderStatus,
@@ -312,6 +312,67 @@ namespace OrderService.Services
             DateTime? cursorCreatedAtUtc = null,
             Guid? cursorOrderId = null) =>
             _repo.GetPagedAsync(organizationId, search, orderStatus, channel, page, pageSize, cursorCreatedAtUtc, cursorOrderId);
+
+        public Task<PagedResult<dynamic>> GetMyOrdersPagedAsync(
+            Guid organizationId,
+            string customerRef,
+            int page = 1,
+            int pageSize = 20) =>
+            _repo.GetByCustomerPagedAsync(organizationId, customerRef, page, pageSize);
+
+        public async Task<object> GetMyOrderByIdAsync(Guid orderId, Guid organizationId, string customerRef)
+        {
+            var detail = await _repo.GetDetailByIdAsync(orderId);
+            if (detail == null || !IsOrderOwnedByCustomer(detail, organizationId, customerRef))
+                throw new NotFoundException($"Không tìm thấy đơn hàng {orderId}.");
+            return detail;
+        }
+
+        public async Task<object> CancelMyOrderAsync(Guid orderId, Guid organizationId, string customerRef, string? reason)
+        {
+            var detail = await _repo.GetDetailByIdAsync(orderId);
+            if (detail == null || !IsOrderOwnedByCustomer(detail, organizationId, customerRef))
+                throw new NotFoundException($"Không tìm thấy đơn hàng {orderId}.");
+
+            var prop = detail.GetType().GetProperty("order");
+            var header = prop?.GetValue(detail) as IDictionary<string, object>;
+            var status = header != null && header.TryGetValue("OrderStatus", out var stVal) ? stVal?.ToString() : null;
+            if (!OrderDomainRules.CanCustomerCancelOrder(status))
+            {
+                throw new BusinessException(
+                    "Đơn hàng đã được cửa hàng xác nhận hoặc đang xử lý. Vui lòng liên hệ hotline cửa hàng để được hỗ trợ hủy/thay đổi.",
+                    ErrorCodes.Conflict);
+            }
+
+            return await CancelAsync(orderId, new CancelOrderRequest
+            {
+                Reason = string.IsNullOrWhiteSpace(reason) ? "Khách hàng tự hủy yêu cầu đặt hàng trước khi xác nhận" : reason.Trim(),
+                Actor = customerRef
+            });
+        }
+
+        public static bool IsOrderOwnedByCustomer(object? detail, Guid organizationId, string customerRef)
+        {
+            if (detail == null || organizationId == Guid.Empty || string.IsNullOrWhiteSpace(customerRef))
+                return false;
+
+            var prop = detail.GetType().GetProperty("order");
+            var header = prop?.GetValue(detail) as IDictionary<string, object>;
+            if (header == null) return false;
+
+            Guid orderOrgId = Guid.Empty;
+            if (header.TryGetValue("OrganizationId", out var orgVal) && orgVal is Guid gOrg)
+                orderOrgId = gOrg;
+            if (orderOrgId != organizationId)
+                return false;
+
+            string? orderCust = null;
+            if (header.TryGetValue("CustomerRef", out var custVal))
+                orderCust = custVal?.ToString();
+
+            return !string.IsNullOrWhiteSpace(orderCust)
+                && string.Equals(orderCust.Trim(), customerRef.Trim(), StringComparison.OrdinalIgnoreCase);
+        }
 
         public async Task<object> GetByIdAsync(Guid orderId)
         {
@@ -367,14 +428,20 @@ namespace OrderService.Services
             }
 
             var transactionType = OrderDomainRules.ResolveTransactionType(request.TransactionType, sortedRaw);
+            var isWebDeferred = OrderDomainRules.IsDeferredReserveChannel(request.Channel, transactionType);
             var computedLines = OrderDomainRules.ComputeLinesWithProration(sortedRaw, request.WarehouseRef, request.OrderDiscountAmount);
             var orderId = Guid.NewGuid();
             var orderNoPrefix = transactionType == "BUYBACK" ? "BB" : (transactionType == "TRADE_IN" ? "TI" : "SO");
             var orderNo = $"{orderNoPrefix}-{DateTime.UtcNow:yyyyMMddHHmmss}-{Random.Shared.Next(100, 999)}";
-            var expiresAtUtc = DateTime.UtcNow.AddMinutes(Math.Max(5, request.ReservationMinutes));
+            DateTime? expiresAtUtc = isWebDeferred ? null : DateTime.UtcNow.AddMinutes(Math.Max(5, request.ReservationMinutes));
+            var initialStatus = isWebDeferred
+                ? "PENDING_CONFIRMATION"
+                : (transactionType == "BUYBACK" ? "COMPLETED" : "RESERVED");
             var inventoryClient = _httpFactory.CreateClient("InventoryApi");
             var invInternalClient = CreateInternalInventoryClient(request.OrganizationId, request.BranchCode);
-            var tenantPricingPolicy = await ResolveTenantPricingPolicyAsync(request.OrganizationId, request.BranchCode);
+            var tenantPricingPolicy = isWebDeferred
+                ? new TenantPricingPolicy("ALLOW_WITH_WARNING", 10m, "FIFO")
+                : await ResolveTenantPricingPolicyAsync(request.OrganizationId, request.BranchCode);
             var reservedSuccess = new List<(ComputedOrderLine Line, Guid MsgId, decimal ReserveQty)>();
             var preparedLines = new List<(ComputedOrderLine Line, Guid? MsgId, decimal? UnitCostSnapshot, decimal BaseQtySnapshot)>();
 
@@ -386,6 +453,13 @@ namespace OrderService.Services
                     var baseQty = line.Raw.BaseQtySnapshot.HasValue && line.Raw.BaseQtySnapshot.Value > 0
                         ? line.Raw.BaseQtySnapshot.Value
                         : Math.Round(line.Raw.Qty * convFactor, 6, MidpointRounding.AwayFromZero);
+
+                    if (isWebDeferred)
+                    {
+                        // ERP-SPEC-004 (Deferred Reserve): Kênh WEB tạo ở trạng thái PENDING_CONFIRMATION, CHƯA giữ tồn kho!
+                        preparedLines.Add((line, null, null, baseQty));
+                        continue;
+                    }
 
                     if (line.IsBuyback)
                     {
@@ -466,29 +540,32 @@ namespace OrderService.Services
                     orderId, orderNo, request, transactionType,
                     subTotal, lineDiscountTotal, orderDiscountTotal, taxTotal, grandTotal,
                     buybackTotal, netSettlementAmount,
-                    expiresAtUtc, preparedLines);
+                    expiresAtUtc, preparedLines, initialStatus);
 
                 // Với các dòng thu mua (BUYBACK / TRADE_IN), nhập tồn kho ngay với giá vốn = BuyPrice
-                foreach (var (line, _, unitCostSnapshot, baseQtySnapshot) in preparedLines.Where(x => x.Line.IsBuyback))
+                if (!isWebDeferred)
                 {
-                    try
+                    foreach (var (line, _, unitCostSnapshot, baseQtySnapshot) in preparedLines.Where(x => x.Line.IsBuyback))
                     {
-                        await invInternalClient.PostAsJsonAsync("/api/InventoryBalance/buyback-receive", new
+                        try
                         {
-                            refNo = orderNo,
-                            organizationId = request.OrganizationId,
-                            warehouseRef = line.WarehouseRef,
-                            productRef = line.Raw.ProductRef,
-                            variantRef = line.Raw.VariantRef,
-                            skuCode = line.Raw.SkuCode,
-                            productName = line.Raw.ProductNameSnapshot,
-                            unitCode = line.Raw.BaseUnitCodeSnapshot ?? line.Raw.UnitCodeSnapshot,
-                            qty = Math.Round(baseQtySnapshot, 3, MidpointRounding.AwayFromZero),
-                            unitCost = unitCostSnapshot ?? line.Raw.UnitPrice,
-                            reason = $"Thu mua/Thu đổi từ chứng từ {orderNo}"
-                        });
+                            await invInternalClient.PostAsJsonAsync("/api/InventoryBalance/buyback-receive", new
+                            {
+                                refNo = orderNo,
+                                organizationId = request.OrganizationId,
+                                warehouseRef = line.WarehouseRef,
+                                productRef = line.Raw.ProductRef,
+                                variantRef = line.Raw.VariantRef,
+                                skuCode = line.Raw.SkuCode,
+                                productName = line.Raw.ProductNameSnapshot,
+                                unitCode = line.Raw.BaseUnitCodeSnapshot ?? line.Raw.UnitCodeSnapshot,
+                                qty = Math.Round(baseQtySnapshot, 3, MidpointRounding.AwayFromZero),
+                                unitCost = unitCostSnapshot ?? line.Raw.UnitPrice,
+                                reason = $"Thu mua/Thu đổi từ chứng từ {orderNo}"
+                            });
+                        }
+                        catch { /* Best-effort inbound sync */ }
                     }
-                    catch { /* Best-effort inbound sync */ }
                 }
 
                 return (new
@@ -496,19 +573,23 @@ namespace OrderService.Services
                     orderId,
                     orderNo,
                     transactionType,
+                    channel = request.Channel,
                     branchCode = request.BranchCode,
+                    preferredPaymentMethod = request.PreferredPaymentMethod,
                     grandTotal,
                     buybackTotal,
                     netSettlementAmount,
                     orderDiscountAllocated = orderDiscountTotal,
                     taxAmount = taxTotal,
                     expiresAtUtc,
-                    status = transactionType == "BUYBACK" ? "COMPLETED" : "RESERVED"
-                }, transactionType == "BUYBACK"
-                    ? "Chốt phiếu thu mua theo BuyPrice thành công."
-                    : transactionType == "TRADE_IN"
-                        ? "Chốt giao dịch thu đổi (bán mới & thu mua cũ) thành công."
-                        : "Tạo đơn hàng V2 và giữ chỗ tồn kho thành công.");
+                    status = initialStatus
+                }, isWebDeferred
+                    ? "Đã tiếp nhận yêu cầu đặt hàng thành công. Cửa hàng sẽ liên hệ xác nhận trước khi xử lý."
+                    : transactionType == "BUYBACK"
+                        ? "Chốt phiếu thu mua theo BuyPrice thành công."
+                        : transactionType == "TRADE_IN"
+                            ? "Chốt giao dịch thu đổi (bán mới & thu mua cũ) thành công."
+                            : "Tạo đơn hàng V2 và giữ chỗ tồn kho thành công.");
             }
             catch (SqlException ex)
             {
@@ -519,6 +600,144 @@ namespace OrderService.Services
             {
                 await ReleaseReservedLinesAsync(inventoryClient, orderNo, reservedSuccess);
                 throw;
+            }
+        }
+
+        public async Task<object> ConfirmAsync(Guid orderId, ConfirmOrderRequest request, string confirmedBy)
+        {
+            var (order, orderLines) = await _repo.GetForShipAsync(orderId);
+            if (order == null)
+                throw new NotFoundException($"Không tìm thấy đơn hàng {orderId}.");
+
+            string currentStatus = order.OrderStatus;
+            if (!string.Equals(currentStatus, "PENDING_CONFIRMATION", StringComparison.OrdinalIgnoreCase))
+                throw new ConflictException($"Chỉ có thể xác nhận đơn hàng đang ở trạng thái PENDING_CONFIRMATION (hiện tại: '{currentStatus}').");
+
+            var orderDict = order as IDictionary<string, object>;
+            Guid orgId = orderDict != null && orderDict.TryGetValue("OrganizationId", out var oOrg) && oOrg is Guid gOrg ? gOrg : Guid.Empty;
+            string? branchCode = orderDict != null && orderDict.TryGetValue("BranchCode", out var oBr) ? oBr?.ToString() : null;
+            string orderNo = (string)order.OrderNo;
+            string effectiveWh = !string.IsNullOrWhiteSpace(request.WarehouseRef)
+                ? request.WarehouseRef.Trim()
+                : (string)order.WarehouseRef;
+
+            var invInternalClient = CreateInternalInventoryClient(orgId, branchCode);
+            var tenantPricingPolicy = await ResolveTenantPricingPolicyAsync(orgId, branchCode);
+
+            var sortedLines = orderLines
+                .OrderBy(l => effectiveWh, StringComparer.OrdinalIgnoreCase)
+                .ThenBy(l => (Guid)l.VariantRef)
+                .ToList();
+
+            var reserveTable = new DataTable();
+            reserveTable.Columns.Add("OrderLineId", typeof(Guid));
+            reserveTable.Columns.Add("WarehouseRef", typeof(string));
+            reserveTable.Columns.Add("ReserveMessageId", typeof(Guid));
+            reserveTable.Columns.Add("UnitCostSnapshot", typeof(decimal));
+
+            var reservedConfirm = new List<(string WarehouseRef, int LineNumber, Guid VariantRef, decimal Qty)>();
+            try
+            {
+                foreach (var ln in sortedLines)
+                {
+                    var lnDict = ln as IDictionary<string, object>;
+                    var lineType = lnDict != null && lnDict.TryGetValue("LineType", out var ltVal) ? ltVal?.ToString() : "SALE";
+                    if (string.Equals(lineType, "BUYBACK", StringComparison.OrdinalIgnoreCase))
+                        continue;
+
+                    decimal convFactor = lnDict != null && lnDict.TryGetValue("ConversionFactorSnapshot", out var cfVal) && cfVal != null && cfVal != DBNull.Value
+                        ? Convert.ToDecimal(cfVal) : 1m;
+                    if (convFactor <= 0m) convFactor = 1m;
+                    decimal qty = Convert.ToDecimal(ln.Qty);
+                    decimal reserveQty = Math.Round(qty * convFactor, 3, MidpointRounding.AwayFromZero);
+                    if (reserveQty <= 0m) reserveQty = qty;
+
+                    var msgId = Guid.NewGuid();
+                    var res = await invInternalClient.PostAsJsonAsync("/api/InventoryBalance/reserve", new
+                    {
+                        messageId = msgId,
+                        refNo = orderNo,
+                        warehouseRef = effectiveWh,
+                        refLine = (int)ln.LineNumber,
+                        variantRef = (Guid)ln.VariantRef,
+                        skuCode = (string)ln.SkuCode,
+                        qty = reserveQty
+                    });
+
+                    if (!res.IsSuccessStatusCode)
+                    {
+                        var body = await res.Content.ReadAsStringAsync();
+                        throw new BusinessException($"Không thể giữ chỗ SKU {ln.SkuCode} tại kho {effectiveWh}: {body}", ErrorCodes.NotEnoughStock);
+                    }
+
+                    reservedConfirm.Add((effectiveWh, (int)ln.LineNumber, (Guid)ln.VariantRef, reserveQty));
+
+                    decimal? serverUnitCost = null;
+                    try
+                    {
+                        var (estCost, _) = await ResolveServerSideLineCostAndFloorAsync(
+                            invInternalClient, orgId, branchCode, "WEB", effectiveWh, (Guid)ln.VariantRef, tenantPricingPolicy.CostingMethod, convFactor);
+                        serverUnitCost = estCost;
+                    }
+                    catch { /* Best-effort cost snapshot */ }
+
+                    reserveTable.Rows.Add(
+                        (Guid)ln.OrderLineId,
+                        effectiveWh,
+                        msgId,
+                        serverUnitCost.HasValue ? serverUnitCost.Value : DBNull.Value);
+                }
+
+                var updated = await _repo.ConfirmAsync(orderId, request, string.IsNullOrWhiteSpace(confirmedBy) ? "admin" : confirmedBy, reserveTable);
+                return updated;
+            }
+            catch (SqlException ex)
+            {
+                await ReleaseConfirmedLinesAsync(invInternalClient, orderNo, reservedConfirm);
+                throw MapSqlException(ex);
+            }
+            catch
+            {
+                await ReleaseConfirmedLinesAsync(invInternalClient, orderNo, reservedConfirm);
+                throw;
+            }
+        }
+
+        public async Task<object> CompleteAsync(Guid orderId, CompleteOrderRequest request, string actor)
+        {
+            try
+            {
+                return await _repo.CompleteAsync(
+                    orderId,
+                    string.IsNullOrWhiteSpace(actor) ? (request.Actor ?? "admin") : actor,
+                    request.Note);
+            }
+            catch (SqlException ex)
+            {
+                throw MapSqlException(ex);
+            }
+        }
+
+        private static async Task ReleaseConfirmedLinesAsync(
+            HttpClient inventoryClient,
+            string orderNo,
+            List<(string WarehouseRef, int LineNumber, Guid VariantRef, decimal Qty)> reservedLines)
+        {
+            foreach (var item in reservedLines)
+            {
+                try
+                {
+                    await inventoryClient.PostAsJsonAsync("/api/InventoryBalance/release", new
+                    {
+                        messageId = Guid.NewGuid(),
+                        refNo = orderNo,
+                        warehouseRef = item.WarehouseRef,
+                        refLine = item.LineNumber,
+                        variantRef = item.VariantRef,
+                        qty = item.Qty
+                    });
+                }
+                catch { /* Best-effort compensating release */ }
             }
         }
 
@@ -545,6 +764,12 @@ namespace OrderService.Services
             catch (SqlException ex)
             {
                 throw MapSqlException(ex);
+            }
+
+            // ERP-SPEC-004: Đơn PENDING_CONFIRMATION chưa giữ tồn kho nên KHÔNG gọi Saga Release
+            if (!OrderDomainRules.RequiresInventoryReleaseOnCancel(currentStatus))
+            {
+                return new { orderId, status = "CANCELLED", inventoryReleased = false };
             }
 
             var inventoryClient = _httpFactory.CreateClient("InventoryApi");

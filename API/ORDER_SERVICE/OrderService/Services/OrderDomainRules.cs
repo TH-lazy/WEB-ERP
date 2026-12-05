@@ -17,9 +17,10 @@ namespace OrderService.Services
     {
         private static readonly Dictionary<string, HashSet<string>> AllowedOrderTransitions = new(StringComparer.OrdinalIgnoreCase)
         {
+            ["PENDING_CONFIRMATION"] = new() { "CONFIRMED", "CANCELLED" },
             ["PENDING_RESERVE"] = new() { "RESERVED", "CANCELLED" },
             ["RESERVED"] = new() { "CONFIRMED", "PARTIAL_SHIPPED", "SHIPPED", "CANCELLED" },
-            ["CONFIRMED"] = new() { "PARTIAL_SHIPPED", "SHIPPED", "CANCELLED" },
+            ["CONFIRMED"] = new() { "PARTIAL_SHIPPED", "SHIPPED", "COMPLETED", "CANCELLED" },
             ["PARTIAL_SHIPPED"] = new() { "PARTIAL_SHIPPED", "SHIPPED", "COMPLETED", "RETURNED" },
             ["SHIPPED"] = new() { "COMPLETED", "RETURNED" },
             ["COMPLETED"] = new() { "RETURNED" },
@@ -30,6 +31,24 @@ namespace OrderService.Services
         public static bool CanTransitionOrder(string fromStatus, string toStatus)
         {
             return AllowedOrderTransitions.TryGetValue(fromStatus, out var targets) && targets.Contains(toStatus);
+        }
+
+        public static bool IsDeferredReserveChannel(string? channel, string? transactionType)
+        {
+            var ch = (channel ?? string.Empty).Trim().ToUpperInvariant();
+            var tx = (transactionType ?? "SALE").Trim().ToUpperInvariant();
+            return ch == "WEB" && tx != "BUYBACK";
+        }
+
+        public static bool CanCustomerCancelOrder(string? currentStatus)
+        {
+            return string.Equals((currentStatus ?? string.Empty).Trim(), "PENDING_CONFIRMATION", StringComparison.OrdinalIgnoreCase);
+        }
+
+        public static bool RequiresInventoryReleaseOnCancel(string? fromStatus)
+        {
+            var st = (fromStatus ?? string.Empty).Trim().ToUpperInvariant();
+            return st is not ("PENDING_CONFIRMATION" or "PENDING_RESERVE");
         }
 
         public static string ResolveTransactionType(string? requestedType, IReadOnlyList<CreateOrderLineRequest> lines)

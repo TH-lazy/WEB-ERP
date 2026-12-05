@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
   AlertTriangle,
@@ -9,26 +9,39 @@ import {
   CreditCard,
   MapPin,
   Package,
-  ShieldCheck,
+  PhoneCall,
   Store,
   Truck,
   User,
   Wrench,
 } from 'lucide-react';
 import { orderService } from '../../../services/orderService';
-import { settingsService } from '../../../services/settingsService';
 import { useTenantAuth } from '../../../context/TenantAuthContext';
 import { formatVnd } from '../../../data/multiIndustrySeed';
 import { getIndustryStorefrontConfig } from '../industryStorefrontConfig';
-import VietQrPaymentBox from '../../../components/pos/VietQrPaymentBox';
 import '../StorefrontShop.css';
 
-const PAYMENT_OPTIONS = [
-  { id: 'VIETQR', title: 'Chuyển khoản VietQR', desc: 'Quét mã QR ngân hàng xác nhận tức thì' },
-  { id: 'COD', title: 'Thanh toán khi nhận (COD)', desc: 'Kiểm tra hàng rồi thanh toán tiền mặt' },
-  { id: 'MOMO', title: 'Ví điện tử MoMo', desc: 'Thanh toán không tiền mặt qua ứng dụng' },
-  { id: 'CARD', title: 'Thẻ ATM / Visa / Master', desc: 'Hỗ trợ mọi ngân hàng nội địa & quốc tế' },
-  { id: 'INSTALLMENT', title: 'Trả góp 0% lãi suất', desc: 'Kỳ hạn linh hoạt 3, 6 hoặc 12 tháng' },
+const PREFERRED_PAYMENT_OPTIONS = [
+  {
+    id: 'COD',
+    title: 'Thanh toán khi nhận hàng (COD)',
+    desc: 'Kiểm tra hàng rồi thanh toán tiền mặt cho đơn vị giao hàng',
+  },
+  {
+    id: 'BANK_TRANSFER_AFTER_CONFIRM',
+    title: 'Chuyển khoản ngân hàng sau khi xác nhận',
+    desc: 'Nhân viên sẽ gửi thông tin/mã QR chuyển khoản sau khi gọi xác nhận đơn',
+  },
+  {
+    id: 'PAY_AT_STORE',
+    title: 'Thanh toán trực tiếp tại cửa hàng',
+    desc: 'Giữ hàng và thanh toán trực tiếp khi đến nhận tại Showroom',
+  },
+  {
+    id: 'INSTALLMENT_CONSULT',
+    title: 'Cần tư vấn trả góp',
+    desc: 'Nhân viên gọi tư vấn phương án trả góp 3 / 6 / 12 tháng phù hợp',
+  },
 ];
 
 function CheckoutPage() {
@@ -56,49 +69,18 @@ function CheckoutPage() {
   const tax = Math.round(((subtotal - discount) * defaultTaxRate) / 100);
   const total = subtotal - discount + tax + shippingFee;
 
-  const [customerName, setCustomerName] = useState(customerUser?.displayName || 'Nguyễn Hoàng Minh');
-  const [customerPhone, setCustomerPhone] = useState(customerUser?.phone || '0909123456');
-  const [shippingAddress, setShippingAddress] = useState('123 Lê Lợi, Quận 1, TP.HCM');
+  const [customerName, setCustomerName] = useState(customerUser?.displayName || '');
+  const [customerPhone, setCustomerPhone] = useState(customerUser?.phoneNumber || customerUser?.phone || '');
+  const [shippingAddress, setShippingAddress] = useState('');
   const [pickupBranch, setPickupBranch] = useState(activeOrg.showrooms?.[0]?.code || 'HCM-MAIN');
   const [installWindow, setInstallWindow] = useState('Sáng (08:30 – 11:30)');
-  const [paymentMethod, setPaymentMethod] = useState('VIETQR');
+  const [paymentMethod, setPaymentMethod] = useState('COD');
   const [installmentMonths, setInstallmentMonths] = useState(6);
+  const [customerNote, setCustomerNote] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [feedback, setFeedback] = useState(null);
-  const [confirmedOrder, setConfirmedOrder] = useState(null);
+  const [submittedOrder, setSubmittedOrder] = useState(null);
   const [copiedCode, setCopiedCode] = useState(false);
-  const [bankSettings, setBankSettings] = useState({
-    bankBin: '970436',
-    bankAccountNo: '',
-    bankAccountName: '',
-  });
-
-  // Đọc cấu hình ngân hàng VietQR hiệu lực của Organization hiện hành (GET /api/settings/effective là [AllowAnonymous])
-  useEffect(() => {
-    let alive = true;
-    settingsService
-      .getEffective()
-      .then((effectiveSettings) => {
-        if (!alive) return;
-        const settingMap = {};
-        (Array.isArray(effectiveSettings) ? effectiveSettings : []).forEach((s) => {
-          const k = String(s.settingKey ?? s.SettingKey ?? '').toLowerCase();
-          const v = s.value ?? s.Value ?? s.effectiveValue ?? '';
-          if (k) settingMap[k] = String(v);
-        });
-        setBankSettings({
-          bankBin: settingMap['payment.bankbin'] || '970436',
-          bankAccountNo: settingMap['payment.bankaccountno'] || '',
-          bankAccountName: settingMap['payment.bankaccountname'] || '',
-        });
-      })
-      .catch(() => {
-        // Giữ fallback rỗng nếu không tải được cấu hình; VietQrPaymentBox sẽ hiện hướng dẫn phù hợp
-      });
-    return () => {
-      alive = false;
-    };
-  }, [activeOrg?.organizationId]);
 
   const deliveryLabel =
     industryCode === 'IND-JEWELRY'
@@ -111,7 +93,7 @@ function CheckoutPage() {
 
   const pickupLabel =
     industryCode === 'IND-JEWELRY'
-      ? 'Nhận & Soi mã GIA tại Flagship VIP'
+      ? 'Nhận & Kiểm định tại Showroom'
       : 'Nhận tại Showroom (Click & Collect)';
 
   const handleCheckout = async (e) => {
@@ -120,10 +102,20 @@ function CheckoutPage() {
     setSubmitting(true);
     setFeedback(null);
     try {
+      const selectedOption = PREFERRED_PAYMENT_OPTIONS.find((opt) => opt.id === paymentMethod);
       const extraIndustryNote =
         industryCode === 'IND-APPLIANCE' && deliveryMode === 'DELIVERY'
           ? ` · Khung giờ lắp đặt: ${installWindow}`
           : '';
+      const noteParts = [
+        deliveryMode === 'PICKUP' ? pickupLabel : deliveryLabel,
+        extraIndustryNote ? extraIndustryNote.replace(/^ · /, '') : '',
+        `Thanh toán dự kiến: ${selectedOption?.title || paymentMethod}${paymentMethod === 'INSTALLMENT_CONSULT' ? ` (${installmentMonths} tháng)` : ''}`,
+        customerNote.trim() ? `Ghi chú khách: ${customerNote.trim()}` : '',
+      ].filter(Boolean);
+
+      // ERP-SPEC-004: Khách hàng gửi yêu cầu đặt hàng (Channel = WEB -> OrderStatus = PENDING_CONFIRMATION).
+      // TUYỆT ĐỐI KHÔNG gọi POST /api/payments và KHÔNG yêu cầu khách tự chuyển khoản ngay trên Checkout.
       const res = await orderService.createOrder({
         channel: 'WEB',
         organizationId: activeOrg.organizationId,
@@ -131,13 +123,14 @@ function CheckoutPage() {
           deliveryMode === 'PICKUP'
             ? pickupBranch
             : cart[0]?.warehouseRef || activeOrg.showrooms?.[0]?.code || 'HCM-MAIN',
-        customerName,
-        customerPhone,
-        shippingAddress: deliveryMode === 'PICKUP' ? `Nhận tại chi nhánh ${pickupBranch}` : shippingAddress,
+        customerName: customerName.trim(),
+        customerPhone: customerPhone.trim(),
+        shippingAddress: deliveryMode === 'PICKUP' ? `Nhận tại chi nhánh ${pickupBranch}` : shippingAddress.trim(),
         promotionCode: coupon || null,
         orderDiscountAmount: discount,
         shippingFee,
-        notes: `${deliveryMode === 'PICKUP' ? pickupLabel : deliveryLabel}${extraIndustryNote} · Thanh toán: ${paymentMethod}${paymentMethod === 'INSTALLMENT' ? ` (${installmentMonths} tháng 0%)` : ''}`,
+        preferredPaymentMethod: paymentMethod,
+        notes: noteParts.join(' · '),
         createdBy: customerUser?.username || 'customer',
         lines: cart.map((item) => ({
           warehouseRef: deliveryMode === 'PICKUP' ? pickupBranch : item.warehouseRef,
@@ -155,41 +148,35 @@ function CheckoutPage() {
       });
 
       const created = res?.data || {};
-      const createdOrderNo = created.orderNo || created.OrderNo || '';
+      const createdOrderNo = created.orderNo || created.OrderNo || 'SO-PENDING';
       const createdGrandTotal = Number(created.grandTotal ?? created.GrandTotal ?? total);
-      const selectedOption = PAYMENT_OPTIONS.find((opt) => opt.id === paymentMethod);
 
-      // DEF-CHECKOUT-001 (Security): Tuyệt đối KHÔNG gọi POST /api/payments từ tài khoản CUSTOMER
-      // (POST /api/payments yêu cầu quyền Staff 'order.orders.update').
-      // Thanh toán online / VietQR được xác nhận qua Payment Webhook (HMAC) hoặc Thu ngân Admin đối soát.
       clearCart();
-      setConfirmedOrder({
+      setSubmittedOrder({
         orderId: created.orderId || created.OrderId || null,
-        orderNo: createdOrderNo || 'SO-PENDING',
+        orderNo: createdOrderNo,
+        status: created.status || created.orderStatus || 'PENDING_CONFIRMATION',
         grandTotal: createdGrandTotal,
         paymentMethod,
         paymentTitle: selectedOption?.title || paymentMethod,
         installmentMonths,
-        customerName,
-        customerPhone,
-        deliveryMode,
-        shippingAddress: deliveryMode === 'PICKUP' ? `Nhận tại chi nhánh ${pickupBranch}` : shippingAddress,
+        customerName: customerName.trim(),
+        customerPhone: customerPhone.trim(),
+        shippingAddress: deliveryMode === 'PICKUP' ? `Nhận tại chi nhánh ${pickupBranch}` : shippingAddress.trim(),
         organizationCode: activeOrg.organizationCode,
         organizationName: activeOrg.organizationName,
+        hotline: activeOrg.hotline || '',
       });
       setFeedback({
         type: 'success',
-        text:
-          paymentMethod === 'COD'
-            ? `Đặt hàng thành công tại ${activeOrg.organizationCode}! Mã đơn: ${createdOrderNo || 'SO-PENDING'}. Vui lòng chuẩn bị thanh toán khi nhận hàng.`
-            : `Đặt hàng thành công tại ${activeOrg.organizationCode}! Mã đơn: ${createdOrderNo || 'SO-PENDING'}. Vui lòng hoàn tất thanh toán theo hướng dẫn bên dưới để đơn được xác nhận.`,
+        text: `Đã tiếp nhận yêu cầu đặt hàng ${createdOrderNo} tại ${activeOrg.organizationName}. Nhân viên bán hàng sẽ sớm gọi điện xác nhận với bạn.`,
       });
     } catch (err) {
       setFeedback({
         type: 'error',
         text: err?.message
-          ? `Không thể đặt hàng: ${err.message}`
-          : 'Không thể đặt hàng do lỗi hệ thống hoặc kết nối. Vui lòng kiểm tra giỏ hàng và thử lại.',
+          ? `Không thể gửi yêu cầu đặt hàng: ${err.message}`
+          : 'Không thể gửi yêu cầu đặt hàng do lỗi hệ thống hoặc kết nối. Vui lòng thử lại.',
       });
     } finally {
       setSubmitting(false);
@@ -197,31 +184,28 @@ function CheckoutPage() {
   };
 
   const handleCopyOrderNo = async () => {
-    if (!confirmedOrder?.orderNo || !navigator?.clipboard) return;
+    if (!submittedOrder?.orderNo || !navigator?.clipboard) return;
     try {
-      await navigator.clipboard.writeText(confirmedOrder.orderNo);
+      await navigator.clipboard.writeText(submittedOrder.orderNo);
       setCopiedCode(true);
       setTimeout(() => setCopiedCode(false), 1800);
     } catch {
-      // Bỏ qua nếu trình duyệt chặn clipboard
+      // Ignore clipboard denial
     }
   };
 
-  if (confirmedOrder) {
-    const isOnlinePayment = confirmedOrder.paymentMethod !== 'COD';
+  if (submittedOrder) {
     return (
-      <div className="sf-page" style={{ gap: '1.25rem' }}>
+      <div className="sf-page" style={{ gap: '1.25rem', maxWidth: 820, margin: '0 auto' }}>
         <div className="page-header-actions">
           <div className="header-title">
-            <h1 className="sf-display-title">
-              {isOnlinePayment ? 'Đơn hàng đã tạo — Chờ xác nhận thanh toán' : 'Đặt hàng thành công'}
-            </h1>
+            <h1 className="sf-display-title">Đã tiếp nhận yêu cầu đặt hàng</h1>
             <p>
-              Đơn hàng đã được giữ chỗ tồn kho qua Saga tại <strong>{confirmedOrder.organizationName}</strong>.
+              Đơn hàng của bạn đã được chuyển tới bộ phận bán hàng <strong>{submittedOrder.organizationName}</strong>.
             </p>
           </div>
           <Link to="/account" className="btn-outline">
-            Xem lịch sử đơn hàng
+            Theo dõi đơn hàng
           </Link>
         </div>
 
@@ -231,123 +215,81 @@ function CheckoutPage() {
           </div>
         )}
 
-        <div className="sf-commerce-split">
-          <section className="card" style={{ display: 'grid', gap: '1rem', alignContent: 'start' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem' }}>
-              <div>
-                <div className="text-muted" style={{ fontSize: '0.8rem' }}>Mã đơn hàng</div>
-                <div style={{ fontSize: '1.35rem', fontWeight: 800, display: 'flex', alignItems: 'center', gap: 8 }}>
-                  <span>{confirmedOrder.orderNo}</span>
-                  <button
-                    type="button"
-                    className="btn-outline"
-                    style={{ padding: '0.25rem 0.55rem', fontSize: '0.76rem' }}
-                    onClick={handleCopyOrderNo}
-                  >
-                    <Copy size={13} /> {copiedCode ? 'Đã sao chép' : 'Sao chép'}
-                  </button>
-                </div>
-              </div>
-              <span
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: 6,
-                  padding: '0.35rem 0.75rem',
-                  borderRadius: 999,
-                  fontSize: '0.8rem',
-                  fontWeight: 700,
-                  background: isOnlinePayment ? 'rgba(217, 119, 6, 0.14)' : 'rgba(16, 185, 129, 0.14)',
-                  color: isOnlinePayment ? '#b45309' : '#047857',
-                }}
-              >
-                {isOnlinePayment ? <Clock size={14} /> : <CheckCircle size={14} />}
-                {isOnlinePayment ? 'Chờ xác nhận thanh toán' : 'Xác nhận thanh toán COD'}
-              </span>
-            </div>
-
-            <div style={{ display: 'grid', gap: '0.5rem', paddingTop: '0.75rem', borderTop: '1px solid var(--border-subtle)' }}>
-              <div className="summary-row">
-                <span>Người nhận</span>
-                <strong>{confirmedOrder.customerName} · {confirmedOrder.customerPhone}</strong>
-              </div>
-              <div className="summary-row">
-                <span>Địa chỉ / Nhận hàng</span>
-                <strong>{confirmedOrder.shippingAddress}</strong>
-              </div>
-              <div className="summary-row">
-                <span>Phương thức thanh toán</span>
-                <strong>
-                  {confirmedOrder.paymentTitle}
-                  {confirmedOrder.paymentMethod === 'INSTALLMENT' ? ` (${confirmedOrder.installmentMonths} tháng 0%)` : ''}
-                </strong>
-              </div>
-              <div className="summary-row grand-total">
-                <span>Số tiền cần thanh toán</span>
-                <span className="text-primary">{formatVnd(confirmedOrder.grandTotal)}</span>
+        <section className="card" style={{ display: 'grid', gap: '1.1rem' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem' }}>
+            <div>
+              <div className="text-muted" style={{ fontSize: '0.8rem' }}>Mã yêu cầu đơn hàng</div>
+              <div style={{ fontSize: '1.4rem', fontWeight: 800, display: 'flex', alignItems: 'center', gap: 8 }}>
+                <span>{submittedOrder.orderNo}</span>
+                <button
+                  type="button"
+                  className="btn-outline"
+                  style={{ padding: '0.25rem 0.55rem', fontSize: '0.76rem' }}
+                  onClick={handleCopyOrderNo}
+                >
+                  <Copy size={13} /> {copiedCode ? 'Đã sao chép' : 'Sao chép'}
+                </button>
               </div>
             </div>
+            <span className="badge badge-warning" style={{ fontSize: '0.82rem', padding: '0.4rem 0.8rem' }}>
+              <Clock size={14} /> Chờ cửa hàng xác nhận
+            </span>
+          </div>
 
-            <div
-              style={{
-                padding: '0.85rem 1rem',
-                borderRadius: 10,
-                background: 'var(--bg-muted)',
-                border: '1px solid var(--border-subtle)',
-                fontSize: '0.84rem',
-                lineHeight: 1.55,
-                display: 'flex',
-                gap: 10,
-                alignItems: 'flex-start',
-              }}
-            >
-              <ShieldCheck size={18} className="text-primary" style={{ flexShrink: 0, marginTop: 2 }} />
-              <div>
-                {isOnlinePayment ? (
-                  <>
-                    <strong>Hướng dẫn xác nhận thanh toán an toàn:</strong>
-                    <div className="text-muted" style={{ marginTop: 4 }}>
-                      Vui lòng chuyển khoản đúng số tiền <strong>{formatVnd(confirmedOrder.grandTotal)}</strong> với nội dung chính xác là mã đơn{' '}
-                      <strong>{confirmedOrder.orderNo}</strong>. Sau khi hoàn tất, trạng thái thanh toán sẽ tự động cập nhật khi hệ thống nhận xác thực từ{' '}
-                      <strong>Webhook ngân hàng/cổng thanh toán (HMAC)</strong> hoặc sau khi <strong>Thu ngân Admin</strong> đối soát giao dịch.
-                    </div>
-                  </>
-                ) : (
-                  <>
-                    <strong>Thanh toán khi nhận hàng (COD):</strong>
-                    <div className="text-muted" style={{ marginTop: 4 }}>
-                      Đơn hàng của bạn đã được tiếp nhận và giữ chỗ tồn kho. Vui lòng giữ điện thoại để nhân viên giao hàng hoặc cửa hàng liên hệ xác nhận.
-                    </div>
-                  </>
-                )}
+          <div style={{ display: 'grid', gap: '0.55rem', paddingTop: '0.75rem', borderTop: '1px solid var(--border-subtle)' }}>
+            <div className="summary-row">
+              <span>Người nhận</span>
+              <strong>{submittedOrder.customerName} · {submittedOrder.customerPhone}</strong>
+            </div>
+            <div className="summary-row">
+              <span>Địa chỉ / Nhận hàng</span>
+              <strong>{submittedOrder.shippingAddress}</strong>
+            </div>
+            <div className="summary-row">
+              <span>Phương thức thanh toán dự kiến</span>
+              <strong>
+                {submittedOrder.paymentTitle}
+                {submittedOrder.paymentMethod === 'INSTALLMENT_CONSULT' ? ` (${submittedOrder.installmentMonths} tháng)` : ''}
+              </strong>
+            </div>
+            <div className="summary-row grand-total">
+              <span>Tổng giá trị dự kiến</span>
+              <span className="text-primary">{formatVnd(submittedOrder.grandTotal)}</span>
+            </div>
+          </div>
+
+          <div
+            style={{
+              padding: '0.9rem 1rem',
+              borderRadius: 10,
+              background: 'var(--bg-muted)',
+              border: '1px solid var(--border-subtle)',
+              fontSize: '0.85rem',
+              lineHeight: 1.55,
+              display: 'flex',
+              gap: 10,
+              alignItems: 'flex-start',
+            }}
+          >
+            <PhoneCall size={18} className="text-primary" style={{ flexShrink: 0, marginTop: 2 }} />
+            <div>
+              <strong>Bước tiếp theo:</strong>
+              <div className="text-muted" style={{ marginTop: 4 }}>
+                Đơn hàng của bạn đã được chuyển tới bộ phận bán hàng. Nhân viên sẽ gọi điện xác nhận tồn kho, lịch giao hàng và phương thức thanh toán trước khi xử lý &amp; giao hàng. Bạn <strong>chưa cần thanh toán</strong> ở bước này và có thể hủy yêu cầu bất cứ lúc nào trong mục <strong>Lịch sử đơn hàng</strong> trước khi cửa hàng xác nhận.
+                {submittedOrder.hotline ? ` Hotline hỗ trợ: ${submittedOrder.hotline}.` : ''}
               </div>
             </div>
+          </div>
 
-            <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap' }}>
-              <button type="button" className="btn-primary" onClick={() => navigate('/account')}>
-                Theo dõi đơn hàng của tôi
-              </button>
-              <Link to="/shop" className="btn-outline">
-                Tiếp tục mua sắm
-              </Link>
-            </div>
-          </section>
-
-          {isOnlinePayment && (
-            <aside className="sf-summary-sticky" style={{ gap: '0.9rem' }}>
-              <h3 style={{ fontSize: '1.02rem', margin: 0 }}>Thanh toán chuyển khoản VietQR</h3>
-              <VietQrPaymentBox
-                bankBin={bankSettings.bankBin}
-                bankAccountNo={bankSettings.bankAccountNo}
-                bankAccountName={bankSettings.bankAccountName}
-                amount={confirmedOrder.grandTotal}
-                addInfo={confirmedOrder.orderNo}
-                size={220}
-                emptyHint="Cửa hàng đang cập nhật thông tin tài khoản VietQR. Đơn hàng đã được giữ chỗ thành công; bộ phận CSKH/Thu ngân sẽ liên hệ hướng dẫn thanh toán."
-              />
-            </aside>
-          )}
-        </div>
+          <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap' }}>
+            <button type="button" className="btn-primary" onClick={() => navigate('/account')}>
+              Theo dõi đơn hàng (/account)
+            </button>
+            <Link to="/products" className="btn-outline">
+              Tiếp tục mua sắm
+            </Link>
+          </div>
+        </section>
       </div>
     );
   }
@@ -356,9 +298,9 @@ function CheckoutPage() {
     <form className="sf-page" style={{ gap: '1.25rem' }} onSubmit={handleCheckout}>
       <div className="page-header-actions">
         <div className="header-title">
-          <h1 className="sf-display-title">Xác nhận & Thanh toán đơn hàng</h1>
+          <h1 className="sf-display-title">Gửi yêu cầu đặt hàng</h1>
           <p>
-            Giữ chỗ tồn kho tự động qua Saga tại <strong>{activeOrg.organizationName}</strong>.
+            Đơn hàng sẽ được gửi về bộ phận bán hàng <strong>{activeOrg.organizationName}</strong> để nhân viên gọi xác nhận trước khi xử lý &amp; thanh toán.
           </p>
         </div>
         <Link to="/cart" className="btn-outline">
@@ -374,11 +316,11 @@ function CheckoutPage() {
       )}
 
       <div className="sf-commerce-split">
-        {/* Left: Shipping & Payment Steps */}
+        {/* Left: Shipping & Preferred Payment */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: '1.15rem' }}>
           <section className="card" style={{ display: 'grid', gap: '1rem' }}>
             <h3 style={{ fontSize: '1.02rem', display: 'flex', alignItems: 'center', gap: 8 }}>
-              <User size={18} className="text-primary" /> 1. Hình thức nhận hàng & Người nhận
+              <User size={18} className="text-primary" /> 1. Hình thức nhận hàng &amp; Thông tin liên hệ
             </h3>
 
             <div className="sf-choice-grid">
@@ -405,18 +347,30 @@ function CheckoutPage() {
                 <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 700, fontSize: '0.88rem' }}>
                   <Store size={16} className="text-primary" /> {pickupLabel}
                 </div>
-                <small className="text-muted">Miễn phí 100%, giữ sẵn hàng sau 30 phút</small>
+                <small className="text-muted">Nhân viên xác nhận &amp; chuẩn bị sẵn hàng tại chi nhánh</small>
               </button>
             </div>
 
             <div className="input-group-grid">
               <div className="input-field">
                 <label>Họ và tên người nhận *</label>
-                <input type="text" value={customerName} onChange={(e) => setCustomerName(e.target.value)} required />
+                <input
+                  type="text"
+                  value={customerName}
+                  onChange={(e) => setCustomerName(e.target.value)}
+                  placeholder="Nhập họ tên người nhận"
+                  required
+                />
               </div>
               <div className="input-field">
-                <label>Số điện thoại liên hệ *</label>
-                <input type="text" value={customerPhone} onChange={(e) => setCustomerPhone(e.target.value)} required />
+                <label>Số điện thoại để nhân viên gọi xác nhận *</label>
+                <input
+                  type="text"
+                  value={customerPhone}
+                  onChange={(e) => setCustomerPhone(e.target.value)}
+                  placeholder="0909123456"
+                  required
+                />
               </div>
             </div>
 
@@ -426,7 +380,13 @@ function CheckoutPage() {
                   <label>
                     <MapPin size={14} /> Địa chỉ giao hàng chi tiết *
                   </label>
-                  <input type="text" value={shippingAddress} onChange={(e) => setShippingAddress(e.target.value)} required />
+                  <input
+                    type="text"
+                    value={shippingAddress}
+                    onChange={(e) => setShippingAddress(e.target.value)}
+                    placeholder="Số nhà, đường, phường/xã, quận/huyện, tỉnh/thành..."
+                    required
+                  />
                 </div>
                 {industryCode === 'IND-APPLIANCE' && (
                   <div className="input-field">
@@ -455,15 +415,30 @@ function CheckoutPage() {
                 </select>
               </div>
             )}
+
+            <div className="input-field">
+              <label>Ghi chú thêm cho cửa hàng (tùy chọn)</label>
+              <input
+                type="text"
+                value={customerNote}
+                onChange={(e) => setCustomerNote(e.target.value)}
+                placeholder="Ví dụ: Cần xuất hóa đơn VAT công ty, gọi trước 30 phút khi giao..."
+              />
+            </div>
           </section>
 
           <section className="card" style={{ display: 'grid', gap: '1rem' }}>
-            <h3 style={{ fontSize: '1.02rem', display: 'flex', alignItems: 'center', gap: 8 }}>
-              <CreditCard size={18} className="text-primary" /> 2. Phương thức thanh toán
-            </h3>
+            <div>
+              <h3 style={{ fontSize: '1.02rem', display: 'flex', alignItems: 'center', gap: 8, margin: 0 }}>
+                <CreditCard size={18} className="text-primary" /> 2. Phương thức thanh toán dự kiến
+              </h3>
+              <p className="text-muted" style={{ fontSize: '0.82rem', marginTop: 4 }}>
+                Nhân viên sẽ xác nhận lại hình thức thanh toán phù hợp khi liên hệ. Bạn chưa cần chuyển khoản ngay tại bước này.
+              </p>
+            </div>
 
             <div className="sf-choice-grid">
-              {PAYMENT_OPTIONS.filter((m) => !(industryCode === 'IND-FNB' && m.id === 'INSTALLMENT')).map((m) => (
+              {PREFERRED_PAYMENT_OPTIONS.filter((m) => !(industryCode === 'IND-FNB' && m.id === 'INSTALLMENT_CONSULT')).map((m) => (
                 <button
                   key={m.id}
                   type="button"
@@ -476,13 +451,13 @@ function CheckoutPage() {
               ))}
             </div>
 
-            {paymentMethod === 'INSTALLMENT' && (
+            {paymentMethod === 'INSTALLMENT_CONSULT' && (
               <div className="input-field">
-                <label>Chọn kỳ hạn trả góp 0% lãi suất</label>
+                <label>Kỳ hạn trả góp mong muốn tư vấn</label>
                 <select value={installmentMonths} onChange={(e) => setInstallmentMonths(Number(e.target.value))}>
-                  <option value={3}>3 tháng — Mỗi tháng {formatVnd(Math.round(total / 3))}</option>
-                  <option value={6}>6 tháng — Mỗi tháng {formatVnd(Math.round(total / 6))}</option>
-                  <option value={12}>12 tháng — Mỗi tháng {formatVnd(Math.round(total / 12))}</option>
+                  <option value={3}>3 tháng — Dự kiến {formatVnd(Math.round(total / 3))}/tháng</option>
+                  <option value={6}>6 tháng — Dự kiến {formatVnd(Math.round(total / 6))}/tháng</option>
+                  <option value={12}>12 tháng — Dự kiến {formatVnd(Math.round(total / 12))}/tháng</option>
                 </select>
               </div>
             )}
@@ -526,7 +501,7 @@ function CheckoutPage() {
               </div>
             )}
             <div className="summary-row">
-              <span>Phí vận chuyển</span>
+              <span>Phí vận chuyển dự kiến</span>
               <span>{shippingFee === 0 ? 'Miễn phí' : formatVnd(shippingFee)}</span>
             </div>
             <div className="summary-row">
@@ -534,13 +509,13 @@ function CheckoutPage() {
               <span>{formatVnd(tax)}</span>
             </div>
             <div className="summary-row grand-total">
-              <span>Tổng thanh toán</span>
+              <span>Tổng giá trị dự kiến</span>
               <span className="text-primary">{formatVnd(total)}</span>
             </div>
           </div>
 
           <button type="submit" className="btn-primary" style={{ width: '100%' }} disabled={submitting || cart.length === 0}>
-            {submitting ? 'Đang xử lý đơn hàng...' : 'Xác nhận đặt hàng'}
+            {submitting ? 'Đang gửi yêu cầu...' : 'Gửi yêu cầu đặt hàng'}
           </button>
         </aside>
       </div>

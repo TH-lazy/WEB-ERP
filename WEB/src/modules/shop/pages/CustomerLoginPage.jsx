@@ -1,23 +1,33 @@
 import { useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { AlertCircle, Check, Globe2, Lock, Shield, ShoppingBag, User } from 'lucide-react';
+import { AlertCircle, Check, Globe2, Lock, Mail, Phone, Shield, ShoppingBag, User, UserPlus } from 'lucide-react';
 import { useTenantAuth } from '../../../context/TenantAuthContext';
 
 function CustomerLoginPage() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const redirectTo = searchParams.get('redirect') || '/cart';
-  const { loginCustomer, activeOrg } = useTenantAuth();
+  const { loginCustomer, registerCustomer, activeOrg } = useTenantAuth();
 
   const defaultDemoUser = activeOrg?.demoCustomerUsername || 'vip_0909123456';
   const isEcosystem = activeOrg?.customerAuthMode === 'ECOSYSTEM_SSO';
 
+  const [mode, setMode] = useState(searchParams.get('mode') === 'register' ? 'register' : 'login');
+  // Login state
   const [username, setUsername] = useState(defaultDemoUser);
   const [password, setPassword] = useState('Customer@123');
+  // Register state
+  const [regFullName, setRegFullName] = useState('');
+  const [regPhone, setRegPhone] = useState('');
+  const [regUsername, setRegUsername] = useState('');
+  const [regEmail, setRegEmail] = useState('');
+  const [regPassword, setRegPassword] = useState('');
+  const [regConfirmPassword, setRegConfirmPassword] = useState('');
+
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
-  const handleSubmit = async (e) => {
+  const handleLoginSubmit = async (e) => {
     e.preventDefault();
     setLoading(true);
     setError('');
@@ -31,12 +41,47 @@ function CustomerLoginPage() {
     }
   };
 
+  const handleRegisterSubmit = async (e) => {
+    e.preventDefault();
+    setError('');
+
+    const cleanPhone = regPhone.replace(/[\s\-.()]/g, '');
+    if (!/^\d{10,11}$/.test(cleanPhone)) {
+      setError('Số điện thoại phải gồm 10–11 chữ số.');
+      return;
+    }
+    if (regPassword.length < 8 || !/[A-Za-z]/.test(regPassword) || !/\d/.test(regPassword)) {
+      setError('Mật khẩu phải dài tối thiểu 8 ký tự và có cả chữ cái lẫn chữ số.');
+      return;
+    }
+    if (regPassword !== regConfirmPassword) {
+      setError('Mật khẩu xác nhận không khớp.');
+      return;
+    }
+
+    setLoading(true);
+    try {
+      await registerCustomer({
+        fullName: regFullName,
+        phone: cleanPhone,
+        username: regUsername.trim() || cleanPhone,
+        email: regEmail,
+        password: regPassword,
+      });
+      navigate(redirectTo, { replace: true });
+    } catch (err) {
+      setError(err.message || 'Đăng ký tài khoản thất bại.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
   return (
-    <div style={{ maxWidth: 480, margin: '1.5rem auto' }}>
-      <form onSubmit={handleSubmit} className="card" style={{ padding: '2rem', display: 'grid', gap: '1.15rem' }}>
+    <div style={{ maxWidth: 500, margin: '1.5rem auto' }}>
+      <div className="card" style={{ padding: '2rem', display: 'grid', gap: '1.15rem' }}>
         <div style={{ textAlign: 'center', display: 'grid', justifyItems: 'center', gap: '0.45rem' }}>
           <span className="stat-icon" style={{ width: 46, height: 46 }}>
-            <ShoppingBag size={22} />
+            {mode === 'login' ? <ShoppingBag size={22} /> : <UserPlus size={22} />}
           </span>
           <span className={`badge ${isEcosystem ? 'badge-info' : 'badge-neutral'}`}>
             {isEcosystem ? (
@@ -49,11 +94,13 @@ function CustomerLoginPage() {
               </>
             )}
           </span>
-          <h1 className="sf-display-title" style={{ fontSize: '1.45rem' }}>Đăng nhập Hội viên</h1>
+          <h1 className="sf-display-title" style={{ fontSize: '1.45rem' }}>
+            {mode === 'login' ? 'Đăng nhập Hội viên' : 'Đăng ký Tài khoản Mới'}
+          </h1>
           <p className="text-muted" style={{ fontSize: '0.85rem', lineHeight: 1.5 }}>
             {isEcosystem ? (
               <>
-                Một tài khoản <strong>ELITE Group</strong> duy nhất để đăng nhập & tích/đổi điểm liên chuỗi giữa{' '}
+                Một tài khoản <strong>ELITE Group</strong> duy nhất để đăng nhập, đặt hàng & tích/đổi điểm liên chuỗi giữa{' '}
                 <strong>Mobile (:5001)</strong>, <strong>PC (:5002)</strong> và <strong>Điện Máy (:5003)</strong>.
               </>
             ) : (
@@ -65,50 +112,161 @@ function CustomerLoginPage() {
           </p>
         </div>
 
+        <div className="tabs-bar" style={{ justifyContent: 'center', marginBottom: 0 }}>
+          <button
+            type="button"
+            className={`tab-btn ${mode === 'login' ? 'active' : ''}`}
+            onClick={() => {
+              setMode('login');
+              setError('');
+            }}
+          >
+            <ShoppingBag size={14} /> Đăng nhập
+          </button>
+          <button
+            type="button"
+            className={`tab-btn ${mode === 'register' ? 'active' : ''}`}
+            onClick={() => {
+              setMode('register');
+              setError('');
+            }}
+          >
+            <UserPlus size={14} /> Đăng ký tài khoản mới
+          </button>
+        </div>
+
         {error && (
           <div className="alert-banner error">
             <AlertCircle size={16} /> <span>{error}</span>
           </div>
         )}
 
-        <div className="input-field">
-          <label>Tài khoản khách hàng</label>
-          <div className="with-icon">
-            <User size={16} />
-            <input value={username} onChange={(e) => setUsername(e.target.value)} required />
-          </div>
-        </div>
+        {mode === 'login' ? (
+          <form onSubmit={handleLoginSubmit} style={{ display: 'grid', gap: '1rem' }}>
+            <div className="input-field">
+              <label>Tài khoản / Số điện thoại</label>
+              <div className="with-icon">
+                <User size={16} />
+                <input value={username} onChange={(e) => setUsername(e.target.value)} required />
+              </div>
+            </div>
 
-        <div className="input-field">
-          <label>Mật khẩu</label>
-          <div className="with-icon">
-            <Lock size={16} />
-            <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} required />
-          </div>
-        </div>
+            <div className="input-field">
+              <label>Mật khẩu</label>
+              <div className="with-icon">
+                <Lock size={16} />
+                <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} required />
+              </div>
+            </div>
 
-        <button type="submit" className="btn-primary" disabled={loading} style={{ width: '100%' }}>
-          {loading ? 'Đang xác thực...' : 'Đăng nhập & Tiếp tục mua sắm'}
-        </button>
+            <button type="submit" className="btn-primary" disabled={loading} style={{ width: '100%' }}>
+              {loading ? 'Đang xác thực...' : 'Đăng nhập & Tiếp tục mua sắm'}
+            </button>
 
-        <div className="surface-muted" style={{ fontSize: '0.8rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem', flexWrap: 'wrap' }}>
-          <span className="text-muted">
-            Tài khoản mẫu: <code>{defaultDemoUser}</code> / <code>Customer@123</code>
-          </span>
-          <button
-            type="button"
-            className="btn-text"
-            style={{ fontSize: '0.78rem', padding: 0 }}
-            onClick={() => {
-              setUsername(defaultDemoUser);
-              setPassword('Customer@123');
-              setError('');
-            }}
-          >
-            <Check size={13} /> Điền sẵn
-          </button>
-        </div>
-      </form>
+            <div className="surface-muted" style={{ fontSize: '0.8rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem', flexWrap: 'wrap' }}>
+              <span className="text-muted">
+                Tài khoản mẫu: <code>{defaultDemoUser}</code> / <code>Customer@123</code>
+              </span>
+              <button
+                type="button"
+                className="btn-text"
+                style={{ fontSize: '0.78rem', padding: 0 }}
+                onClick={() => {
+                  setUsername(defaultDemoUser);
+                  setPassword('Customer@123');
+                  setError('');
+                }}
+              >
+                <Check size={13} /> Điền sẵn
+              </button>
+            </div>
+          </form>
+        ) : (
+          <form onSubmit={handleRegisterSubmit} style={{ display: 'grid', gap: '0.9rem' }}>
+            <div className="input-field">
+              <label>Họ và tên *</label>
+              <div className="with-icon">
+                <User size={16} />
+                <input
+                  value={regFullName}
+                  onChange={(e) => setRegFullName(e.target.value)}
+                  placeholder="Ví dụ: Nguyễn Minh Quân"
+                  required
+                />
+              </div>
+            </div>
+
+            <div className="input-group-grid">
+              <div className="input-field">
+                <label>Số điện thoại *</label>
+                <div className="with-icon">
+                  <Phone size={16} />
+                  <input
+                    value={regPhone}
+                    onChange={(e) => setRegPhone(e.target.value)}
+                    placeholder="0909123456"
+                    required
+                  />
+                </div>
+              </div>
+              <div className="input-field">
+                <label>Tên đăng nhập (tùy chọn)</label>
+                <input
+                  value={regUsername}
+                  onChange={(e) => setRegUsername(e.target.value)}
+                  placeholder="Mặc định theo SĐT"
+                />
+              </div>
+            </div>
+
+            <div className="input-field">
+              <label>Email (tùy chọn)</label>
+              <div className="with-icon">
+                <Mail size={16} />
+                <input
+                  type="email"
+                  value={regEmail}
+                  onChange={(e) => setRegEmail(e.target.value)}
+                  placeholder="khachhang@example.com"
+                />
+              </div>
+            </div>
+
+            <div className="input-group-grid">
+              <div className="input-field">
+                <label>Mật khẩu *</label>
+                <div className="with-icon">
+                  <Lock size={16} />
+                  <input
+                    type="password"
+                    value={regPassword}
+                    onChange={(e) => setRegPassword(e.target.value)}
+                    placeholder="Tối thiểu 8 ký tự (chữ + số)"
+                    required
+                  />
+                </div>
+              </div>
+              <div className="input-field">
+                <label>Nhập lại mật khẩu *</label>
+                <div className="with-icon">
+                  <Lock size={16} />
+                  <input
+                    type="password"
+                    value={regConfirmPassword}
+                    onChange={(e) => setRegConfirmPassword(e.target.value)}
+                    placeholder="Nhập lại mật khẩu"
+                    required
+                  />
+                </div>
+              </div>
+            </div>
+
+            <button type="submit" className="btn-primary" disabled={loading} style={{ width: '100%' }}>
+              {loading ? 'Đang tạo tài khoản...' : 'Đăng ký & Đăng nhập ngay'}
+            </button>
+          </form>
+        )}
+      </div>
     </div>
   );
 }

@@ -31,6 +31,14 @@ builder.Services.AddCors(options =>
 
 // Unified JWT Bearer + Dynamic Permission Policy + TenantContext + CurrentUserContext
 builder.Services.AddErpSecurity(builder.Configuration);
+builder.Services.AddTransient<InternalSystemAuthDelegatingHandler>();
+
+var crmUrl = builder.Configuration["Services:CrmBaseUrl"] ?? "http://localhost:5105";
+builder.Services.AddHttpClient("CrmInternalApi", c =>
+{
+    c.BaseAddress = new Uri(crmUrl);
+    c.Timeout = TimeSpan.FromSeconds(3);
+}).AddHttpMessageHandler<InternalSystemAuthDelegatingHandler>();
 
 // Dependency Injection (4-layer architecture)
 builder.Services.AddSingleton<IAppCacheService, HybridCacheService>();

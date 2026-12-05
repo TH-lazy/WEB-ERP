@@ -1,3 +1,5 @@
+using System.Net.Http.Json;
+using System.Text.RegularExpressions;
 using ERP.BuildingBlocks.Caching;
 using ERP.BuildingBlocks.Exceptions;
 using ERP.BuildingBlocks.Security;
@@ -18,6 +20,7 @@ namespace IdentityService.Services
         private readonly IConfiguration _config;
         private readonly IWebHostEnvironment _env;
         private readonly IAppCacheService _cache;
+        private readonly IHttpClientFactory? _httpFactory;
 
         public AuthService(
             AuthRepository repo,
@@ -25,7 +28,8 @@ namespace IdentityService.Services
             JwtTokenService jwt,
             IConfiguration config,
             IWebHostEnvironment env,
-            IAppCacheService cache)
+            IAppCacheService cache,
+            IHttpClientFactory? httpFactory = null)
         {
             _repo = repo;
             _iamRepo = iamRepo;
@@ -33,6 +37,168 @@ namespace IdentityService.Services
             _config = config;
             _env = env;
             _cache = cache;
+            _httpFactory = httpFactory;
+        }
+
+        public static (string FullName, string Phone, string Username, string? Email) ValidateCustomerRegistrationInput(RegisterCustomerRequest request)
+        {
+            var fullName = (request.FullName ?? string.Empty).Trim();
+            if (fullName.Length < 2)
+                throw new BusinessException("Họ và tên phải có ít nhất 2 ký tự.");
+
+            var rawPhone = Regex.Replace(request.Phone ?? string.Empty, @"[\s\-\.\(\)]", "");
+            if (!Regex.IsMatch(rawPhone, @"^\d{10,11}$"))
+                throw new BusinessException("Số điện thoại không hợp lệ (yêu cầu 10–11 chữ số).");
+
+            var username = string.IsNullOrWhiteSpace(request.Username) ? rawPhone : request.Username.Trim();
+            if (!Regex.IsMatch(username, @"^[A-Za-z0-9_.\-]{3,50}$"))
+                throw new BusinessException("Tên đăng nhập phải dài 3–50 ký tự và chỉ gồm chữ, số, dấu gạch dưới (_), gạch ngang (-) hoặc dấu chấm (.).");
+
+            string? email = string.IsNullOrWhiteSpace(request.Email) ? null : request.Email.Trim();
+            if (email != null && !Regex.IsMatch(email, @"^[^@\s]+@[^@\s]+\.[^@\s]+$"))
+                throw new BusinessException("Địa chỉ email không đúng định dạng.");
+
+            var password = request.Password ?? string.Empty;
+            if (password.Length < 8 || !password.Any(char.IsLetter) || !password.Any(char.IsDigit))
+                throw new BusinessException("Mật khẩu phải dài tối thiểu 8 ký tự và bao gồm cả chữ cái lẫn chữ số.");
+
+            return (fullName, rawPhone, username, email);
+        }
+
+        public async Task<AuthResponse> RegisterCustomerAsync(
+            RegisterCustomerRequest request,
+            string? ipAddress,
+            Guid? headerOrganizationId = null,
+            string? userAgent = null,
+            string? correlationId = null)
+        {
+            var (fullName, phone, username, email) = ValidateCustomerRegistrationInput(request);
+
+            var targetOrgId = request.OrganizationId ?? headerOrganizationId;
+            if (!targetOrgId.HasValue || targetOrgId.Value == Guid.Empty)
+                throw new BusinessException("Thiếu thông tin cửa hàng đăng ký (OrganizationId).");
+
+            var targetOrg = await _repo.GetOrganizationByIdAsync(targetOrgId.Value);
+            if (targetOrg == null || !targetOrg.IsActive)
+                throw new NotFoundException("Cửa hàng đăng ký không tồn tại hoặc đã ngừng hoạt động.");
+
+            var authMode = string.IsNullOrWhiteSpace(targetOrg.CustomerAuthMode)
+                ? "ISOLATED"
+                : targetOrg.CustomerAuthMode.Trim().ToUpperInvariant();
+            var effectiveEcoId = authMode == "ECOSYSTEM_SSO" ? targetOrg.EcosystemId : null;
+            var passwordHash = JwtTokenService.HashPassword(request.Password);
+            var userId = Guid.NewGuid();
+
+            try
+            {
+                await _repo.RegisterCustomerAsync(
+                    userId,
+                    targetOrg.OrganizationId,
+                    effectiveEcoId,
+                    authMode,
+                    username,
+                    passwordHash,
+                    fullName,
+                    phone,
+                    email);
+            }
+            catch (SqlException ex) when (ex.Number == 50003)
+            {
+                throw new ConflictException(ex.Message, ex);
+            }
+            catch (SqlException ex) when (ex.Number == 50001)
+            {
+                throw new NotFoundException(ex.Message);
+            }
+            catch (SqlException ex) when (ex.Number is >= 50000 and <= 50099)
+            {
+                throw new BusinessException(ex.Message);
+            }
+
+            // Best-effort đồng bộ hồ sơ khách hàng sang CrmService (tự sinh mã KH-000001, không làm fail đăng ký nếu CRM tạm gián đoạn)
+            if (_httpFactory != null)
+            {
+                try
+                {
+                    var crmClient = _httpFactory.CreateClient("CrmInternalApi");
+                    if (crmClient.BaseAddress != null)
+                    {
+                        crmClient.DefaultRequestHeaders.Remove("X-Organization-Id");
+                        crmClient.DefaultRequestHeaders.TryAddWithoutValidation("X-Organization-Id", targetOrg.OrganizationId.ToString());
+                        await crmClient.PostAsJsonAsync("/api/customers", new
+                        {
+                            customerCode = string.Empty,
+                            fullName,
+                            phone,
+                            email,
+                            customerType = "INDIVIDUAL",
+                            notes = $"Khách hàng tự đăng ký Storefront ({username})"
+                        });
+                    }
+                }
+                catch { /* Best-effort CRM sync */ }
+            }
+
+            // Cấp phiên & JWT ngay sau khi đăng ký thành công (AccountType = CUSTOMER, 0 quyền Staff!)
+            var roles = new List<string> { "CUSTOMER" };
+            var permissions = new List<string>();
+            var industries = await _repo.GetOrganizationIndustriesAsync(targetOrg.OrganizationId);
+
+            var rawRefresh = JwtTokenService.GenerateRefreshToken();
+            var refreshHash = JwtTokenService.HashSha256(rawRefresh);
+            var refreshDays = int.TryParse(_config["Jwt:RefreshTokenDays"], out var d) ? d : 7;
+
+            var sessionId = await _repo.CreateSessionAndRefreshTokenAsync(
+                Guid.NewGuid(),
+                userId,
+                refreshHash,
+                DateTime.UtcNow.AddDays(refreshDays),
+                ipAddress,
+                userAgent ?? request.DeviceInfo);
+
+            var (accessToken, expiresAtUtc) = _jwt.GenerateAccessToken(
+                userId, username, email, roles, permissions,
+                targetOrg.OrganizationId, targetOrg.OrganizationCode, "CUSTOMER", industries,
+                permissionVersion: 1,
+                moduleDataScopes: null,
+                allowedWarehouses: null,
+                allowedBranches: null,
+                ecosystemId: effectiveEcoId,
+                customerAuthMode: authMode,
+                sessionId: sessionId);
+
+            await TryAuditAsync(targetOrg.OrganizationId, userId, username, "CUSTOMER_REGISTER", "USER", userId.ToString(), username,
+                $"{{\"orgCode\":\"{targetOrg.OrganizationCode}\",\"authMode\":\"{authMode}\"}}", ipAddress, correlationId, "SUCCESS");
+
+            return new AuthResponse
+            {
+                AccessToken = accessToken,
+                RefreshToken = rawRefresh,
+                ExpiresAtUtc = expiresAtUtc,
+                SessionId = sessionId,
+                User = new UserSummaryDto
+                {
+                    UserId = userId,
+                    Username = username,
+                    DisplayName = fullName,
+                    Email = email,
+                    PhoneNumber = phone,
+                    IsActive = true,
+                    AccountType = "CUSTOMER",
+                    OrganizationId = targetOrg.OrganizationId,
+                    OrganizationCode = targetOrg.OrganizationCode,
+                    OrganizationName = targetOrg.OrganizationName,
+                    PrimaryIndustryCode = targetOrg.PrimaryIndustryCode,
+                    EcosystemId = effectiveEcoId,
+                    EcosystemCode = targetOrg.EcosystemCode,
+                    EcosystemName = targetOrg.EcosystemName,
+                    CustomerAuthMode = authMode,
+                    IsCrossStoreEcosystemSso = false,
+                    Industries = industries
+                },
+                Roles = roles,
+                Permissions = permissions
+            };
         }
 
         public async Task<AuthResponse> LoginAsync(

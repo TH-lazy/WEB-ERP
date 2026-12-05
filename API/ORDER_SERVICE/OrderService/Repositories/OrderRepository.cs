@@ -24,7 +24,7 @@ namespace OrderService.Repositories
                 commandType: CommandType.StoredProcedure);
         }
 
-        public async Task<ERP.BuildingBlocks.Common.PagedResult<dynamic>> GetPagedAsync(
+        public async Task<OrderPagedResult> GetPagedAsync(
             Guid? organizationId,
             string? search,
             string? orderStatus,
@@ -52,11 +52,46 @@ namespace OrderService.Repositories
 
             var items = (await multi.ReadAsync<dynamic>()).ToList();
             var total = await multi.ReadFirstOrDefaultAsync<int>();
-            return new ERP.BuildingBlocks.Common.PagedResult<dynamic>
+            OrderQueueSummaryDto? summary = null;
+            if (!multi.IsConsumed)
+            {
+                summary = await multi.ReadFirstOrDefaultAsync<OrderQueueSummaryDto>();
+            }
+            return new OrderPagedResult
             {
                 Items = items,
                 Page = page < 1 ? 1 : page,
                 PageSize = pageSize is < 1 or > 200 ? 20 : pageSize,
+                TotalCount = total,
+                Summary = summary
+            };
+        }
+
+        public async Task<ERP.BuildingBlocks.Common.PagedResult<dynamic>> GetByCustomerPagedAsync(
+            Guid organizationId,
+            string customerRef,
+            int page,
+            int pageSize)
+        {
+            using var conn = _db.CreateConnection();
+            using var multi = await conn.QueryMultipleAsync(
+                "ord.usp_Order_GetByCustomer",
+                new
+                {
+                    OrganizationId = organizationId,
+                    CustomerRef = customerRef.Trim(),
+                    Page = page,
+                    PageSize = pageSize
+                },
+                commandType: CommandType.StoredProcedure);
+
+            var items = (await multi.ReadAsync<dynamic>()).ToList();
+            var total = await multi.ReadFirstOrDefaultAsync<int>();
+            return new ERP.BuildingBlocks.Common.PagedResult<dynamic>
+            {
+                Items = items,
+                Page = page < 1 ? 1 : page,
+                PageSize = pageSize is < 1 or > 100 ? 20 : pageSize,
                 TotalCount = total
             };
         }
@@ -129,8 +164,9 @@ namespace OrderService.Repositories
             decimal grandTotal,
             decimal buybackTotal,
             decimal netSettlementAmount,
-            DateTime expiresAtUtc,
-            List<(ComputedOrderLine Line, Guid? MsgId, decimal? UnitCostSnapshot, decimal BaseQtySnapshot)> preparedLines)
+            DateTime? expiresAtUtc,
+            List<(ComputedOrderLine Line, Guid? MsgId, decimal? UnitCostSnapshot, decimal BaseQtySnapshot)> preparedLines,
+            string? initialStatus = null)
         {
             var linesTable = new DataTable();
             linesTable.Columns.Add("OrderLineId", typeof(Guid));
@@ -222,9 +258,39 @@ namespace OrderService.Repositories
             p.Add("@Notes", request.Notes, DbType.String);
             p.Add("@CreatedBy", request.CreatedBy ?? "system", DbType.String);
             p.Add("@Lines", linesTable.AsTableValuedParameter("ord.tt_SalesOrderLine"));
+            p.Add("@InitialStatus", string.IsNullOrWhiteSpace(initialStatus) ? null : initialStatus.Trim().ToUpperInvariant(), DbType.String);
+            p.Add("@PreferredPaymentMethod", string.IsNullOrWhiteSpace(request.PreferredPaymentMethod) ? null : request.PreferredPaymentMethod.Trim().ToUpperInvariant(), DbType.String);
 
             using var conn = _db.CreateConnection();
             await conn.ExecuteAsync("ord.usp_Order_Create", p, commandType: CommandType.StoredProcedure);
+        }
+
+        public async Task<dynamic> ConfirmAsync(
+            Guid orderId,
+            ConfirmOrderRequest request,
+            string confirmedBy,
+            DataTable reserveLinesTable)
+        {
+            var p = new DynamicParameters();
+            p.Add("@OrderId", orderId, DbType.Guid);
+            p.Add("@WarehouseRef", string.IsNullOrWhiteSpace(request.WarehouseRef) ? null : request.WarehouseRef.Trim(), DbType.String);
+            p.Add("@ShippingFee", request.ShippingFee, DbType.Decimal);
+            p.Add("@OrderDiscountAmount", request.OrderDiscountAmount, DbType.Decimal);
+            p.Add("@AdminNote", request.AdminNote, DbType.String);
+            p.Add("@ConfirmedBy", confirmedBy, DbType.String);
+            p.Add("@Lines", reserveLinesTable.AsTableValuedParameter("ord.tt_OrderConfirmLineReserve"));
+
+            using var conn = _db.CreateConnection();
+            return await conn.QueryFirstAsync<dynamic>("ord.usp_Order_Confirm", p, commandType: CommandType.StoredProcedure);
+        }
+
+        public async Task<dynamic> CompleteAsync(Guid orderId, string actor, string? note)
+        {
+            using var conn = _db.CreateConnection();
+            return await conn.QueryFirstAsync<dynamic>(
+                "ord.usp_Order_Complete",
+                new { OrderId = orderId, Actor = actor, Note = note },
+                commandType: CommandType.StoredProcedure);
         }
 
         public async Task<dynamic?> GetForCancelAsync(Guid orderId)
