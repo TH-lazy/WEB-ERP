@@ -94,4 +94,35 @@ namespace SettingsService.Models
         public string? ActorUsername { get; set; }
         public DateTime CreatedAtUtc { get; set; }
     }
+
+    public class TerminologyItemDto
+    {
+        public string TermKey { get; set; } = string.Empty;
+        public string ModuleCode { get; set; } = string.Empty;
+        public string Description { get; set; } = string.Empty;
+        public int DisplayOrder { get; set; }
+        public string NeutralDefaultText { get; set; } = string.Empty;
+        public string? IndustryDefaultText { get; set; }
+        public string? OrgOverrideText { get; set; }
+        public string EffectiveText { get; set; } = string.Empty;
+        public string ResolvedScope { get; set; } = "NEUTRAL";
+        public string? UpdatedBy { get; set; }
+        public DateTime? UpdatedAtUtc { get; set; }
+    }
+
+    public class TerminologyKeyValueInput
+    {
+        public string TermKey { get; set; } = string.Empty;
+        public string? DisplayText { get; set; }
+    }
+
+    public class UpsertTerminologyRequest
+    {
+        public List<TerminologyKeyValueInput> Items { get; set; } = new();
+    }
+
+    public class ResetTerminologyRequest
+    {
+        public string? ModuleCode { get; set; }
+    }
 }

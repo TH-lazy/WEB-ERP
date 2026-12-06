@@ -187,7 +187,7 @@ function CustomerList() {
     e.preventDefault();
     setFeedback(null);
 
-    if (!custForm.customerId) {
+    if (!custForm.customerId && custForm.customerCode.trim()) {
       const codeErr = validateMasterCode(custForm.customerCode, 'Mã khách hàng');
       if (codeErr) {
         setCustFormTab('basic');
@@ -248,8 +248,9 @@ function CustomerList() {
         await crmService.updateCustomer(custForm.customerId, payload);
         setFeedback({ type: 'success', text: `Đã cập nhật hồ sơ khách hàng "${payload.fullName}".` });
       } else {
-        await crmService.createCustomer(payload);
-        setFeedback({ type: 'success', text: `Đã thêm khách hàng ${payload.customerCode} — ${payload.fullName}.` });
+        const res = await crmService.createCustomer(payload);
+        const genCode = res?.data?.customerCode || res?.customerCode || payload.customerCode;
+        setFeedback({ type: 'success', text: `Đã thêm khách hàng ${genCode} — ${payload.fullName}.` });
       }
       setShowCustForm(false);
       setCustForm(EMPTY_CUSTOMER_FORM);
@@ -430,13 +431,12 @@ function CustomerList() {
           {custFormTab === 'basic' && (
             <div className="input-group-grid">
               <div className="input-field">
-                <label>Mã khách hàng *</label>
+                <label>Mã khách hàng (để trống = Tự sinh KH-000001)</label>
                 <input
-                  required
                   disabled={Boolean(custForm.customerId)}
                   value={custForm.customerCode}
                   onChange={(e) => setCustForm({ ...custForm, customerCode: e.target.value.toUpperCase() })}
-                  placeholder="VD: KH-0005"
+                  placeholder="Để trống để tự sinh (VD: KH-000001)"
                 />
               </div>
               <div className="input-field">

@@ -48,6 +48,36 @@ export function TenantAuthProvider({ children }) {
   const [customerUser, setCustomerUser] = useState(() => safeJsonParse(CUSTOMER_USER_KEY, null));
   const [adminUser, setAdminUser] = useState(() => safeJsonParse(ADMIN_USER_KEY, null));
 
+  // DEF-UAT-002: Tự động đồng bộ permissions mới nhất từ /api/auth/me khi boot (tránh 403 do localStorage cũ sau migration)
+  useEffect(() => {
+    const token = localStorage.getItem(ADMIN_TOKEN_KEY);
+    if (!token) return;
+    let alive = true;
+    apiRequest('/api/auth/me', { authScope: 'admin', timeoutMs: 4000 })
+      .then((res) => {
+        if (!alive || !res?.data) return;
+        const freshPerms = Array.isArray(res.data.permissions) ? res.data.permissions : null;
+        const freshRoles = Array.isArray(res.data.roles) ? res.data.roles : null;
+        if (!freshPerms && !freshRoles) return;
+        setAdminUser((prev) => {
+          if (!prev) return prev;
+          const next = {
+            ...prev,
+            ...(freshRoles && freshRoles.length > 0 ? { roles: freshRoles } : {}),
+            ...(freshPerms && freshPerms.length > 0 ? { permissions: freshPerms } : {}),
+          };
+          localStorage.setItem(ADMIN_USER_KEY, JSON.stringify(next));
+          return next;
+        });
+      })
+      .catch(() => {
+        // Giữ nguyên session hiện tại nếu IdentityService chưa sẵn sàng
+      });
+    return () => {
+      alive = false;
+    };
+  }, []);
+
   const cartStorageKey = `erp_elite_cart_${activeOrgId}`;
   const [cart, setCart] = useState(() => safeJsonParse(`erp_elite_cart_${activeOrgId}`, []));
 
@@ -337,9 +367,11 @@ export function TenantAuthProvider({ children }) {
     (permissionCode) => {
       if (!adminUser) return false;
       if (!permissionCode) return true;
+      const denied = adminUser.deniedPermissions || [];
+      if (denied.includes(permissionCode)) return false;
+      if ((adminUser.roles || []).some((r) => r === 'ADMIN' || r === 'ORG_ADMIN' || r === 'SYS_ADMIN')) return true;
       const perms = adminUser.permissions || [];
       if (perms.length > 0) return perms.includes(permissionCode);
-      if ((adminUser.roles || []).some((r) => r === 'ADMIN' || r === 'ORG_ADMIN' || r === 'SYS_ADMIN')) return true;
       const groups = adminUser.groups || [];
       if (
         permissionCode.startsWith('order.') ||

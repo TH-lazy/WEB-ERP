@@ -66,15 +66,15 @@ namespace CrmService.Repositories
             };
         }
 
-        public async Task<Guid> CreateCustomerAsync(Guid customerId, CreateCustomerRequest req, Guid? organizationId = null)
+        public async Task<(Guid CustomerId, string CustomerCode)> CreateCustomerAsync(Guid customerId, CreateCustomerRequest req, Guid? organizationId = null)
         {
             using var conn = _db.CreateConnection();
-            return await conn.QueryFirstAsync<Guid>(
+            var row = await conn.QueryFirstAsync<dynamic>(
                 "crm.usp_Customer_Create",
                 new
                 {
                     CustomerId = customerId,
-                    req.CustomerCode,
+                    CustomerCode = string.IsNullOrWhiteSpace(req.CustomerCode) ? null : req.CustomerCode.Trim(),
                     req.FullName,
                     req.Phone,
                     req.Email,
@@ -98,6 +98,7 @@ namespace CrmService.Repositories
                     req.Notes
                 },
                 commandType: CommandType.StoredProcedure);
+            return ((Guid)row.CustomerId, (string)(row.CustomerCode ?? req.CustomerCode ?? string.Empty));
         }
 
         public async Task<dynamic?> LookupByIdentityAsync(Guid organizationId, string? identityNo, string? phone)

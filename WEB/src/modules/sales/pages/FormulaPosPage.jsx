@@ -21,6 +21,7 @@ import {
   Warehouse,
 } from 'lucide-react';
 import { useTenantAuth } from '../../../context/TenantAuthContext';
+import { useIndustryCapabilities, useIndustryTerminology } from '../../../context/TerminologyContext';
 import { catalogService } from '../../../services/catalogService';
 import { inventoryService } from '../../../services/inventoryService';
 import { orderService } from '../../../services/orderService';
@@ -33,7 +34,7 @@ import {
 } from '../../../utils/formulaCalcEngine';
 import { parseScaleEan13 } from '../../../utils/scaleBarcodeParser';
 import { playScanErrorBuzz, playScanSuccessBeep, speakPaymentConfirmed } from '../../../utils/posAudioFeedback';
-import CustomerQuickPicker from '../../../components/pos/CustomerQuickPicker';
+import CustomerCombobox from '../../../components/pos/CustomerCombobox';
 import HoldOrderTabs from '../../../components/pos/HoldOrderTabs';
 import VietQrPaymentBox from '../../../components/pos/VietQrPaymentBox';
 import ReceiptPrintModal from '../../../components/pos/ReceiptPrintModal';
@@ -41,13 +42,20 @@ import { POS_DISPLAY_CHANNEL_NAME } from './CustomerDisplayPage';
 
 const fmt = (n) => `${Math.round(Number(n) || 0).toLocaleString('vi-VN')}đ`;
 
-const GOLD_UNITS = ['LY', 'PHAN', 'CHI', 'LUONG', 'GRAM', 'KG', 'M', 'PCS'];
+const CELL_INPUT_STYLE = {
+  padding: '0.3rem 0.45rem',
+  borderRadius: 6,
+  border: '1px solid var(--border-subtle)',
+  background: 'var(--bg-input)',
+  color: 'var(--text-main)',
+  fontSize: '0.82rem',
+};
 
-function buildInitialRow(hit, scheduleMap, lineType = 'SALE', forcedQty = null) {
+function buildInitialRow(hit, scheduleMap, lineType = 'SALE', forcedQty = null, fallbackUnitCode = 'PCS') {
   const calcMode = hit.effectiveCalculationMode || (hit.pricingMode === 'JEWELRY_GOLD_CRAFT' ? 'GOLD_TLV_PLUS_LABOR' : hit.pricingMode === 'FRESH_WEIGHT_PREP' ? 'FRESH_WEIGHT_PLUS_PREP' : 'FIXED_UNIT_PRICE');
   const visibleFields = parseVisibleFields(hit.visibleFieldsJson, calcMode);
   const schedItem = hit.priceScheduleItemCode ? scheduleMap[hit.priceScheduleItemCode] : null;
-  const unitCode = hit.formulaDefaultUnitCode || hit.scheduleUnitCode || hit.baseUnitCode || 'CHI';
+  const unitCode = hit.formulaDefaultUnitCode || hit.scheduleUnitCode || hit.baseUnitCode || fallbackUnitCode || 'PCS';
   const scheduleUnitCode = hit.scheduleUnitCode || schedItem?.unitCode || '';
   const unitPrice =
     lineType === 'BUYBACK'
@@ -101,9 +109,16 @@ export default function FormulaPosPage() {
   const { activeOrg, activeOrgId, adminUser, hasPermission } = useTenantAuth();
   const canOverridePrice = hasPermission('pricing.prices.override') || hasPermission('pricing.prices.manage');
 
-  const industryCode = activeOrg?.primaryIndustryCode || 'IND-JEWELRY';
-  const orgCode = activeOrg?.organizationCode || 'STORE-JEWELRY';
-  const isJewelry = industryCode === 'IND-JEWELRY';
+  const industryCode = activeOrg?.primaryIndustryCode || '';
+  const orgCode = activeOrg?.organizationCode || '';
+  const capabilities = useIndustryCapabilities(industryCode);
+  const { t } = useIndustryTerminology();
+  const showBuybackCol = capabilities.hasGoldBuyback;
+  const showFeeCol =
+    capabilities.allowedVisibleFields.includes('LaborFee') ||
+    capabilities.allowedVisibleFields.includes('StoneFee') ||
+    capabilities.allowedVisibleFields.includes('PrepFee');
+  const allowedUnitOptions = capabilities.allowedUnitCodes || ['PCS'];
   const holdStorageKey = `erp_pos_hold_orders_${activeOrgId || 'default'}_formula`;
 
   const scanInputRef = useRef(null);
@@ -274,7 +289,12 @@ export default function FormulaPosPage() {
   useEffect(() => {
     if (!displayChannelRef.current) return;
     if (computedRows.length === 0) {
-      displayChannelRef.current.postMessage({ type: 'IDLE', orgCode });
+      displayChannelRef.current.postMessage({
+        type: 'IDLE',
+        orgCode,
+        organizationId: activeOrgId || '',
+        industryCode,
+      });
       return;
     }
     const qrAmount =
@@ -287,6 +307,8 @@ export default function FormulaPosPage() {
     displayChannelRef.current.postMessage({
       type: qrAmount > 0 ? 'PAYMENT_QR' : 'CART_UPDATE',
       orgCode,
+      organizationId: activeOrgId || '',
+      industryCode,
       orgName: activeOrg?.organizationName || orgCode,
       customerName: selectedCustomer?.fullName || selectedCustomer?.FullName || 'Khách lẻ',
       items: computedRows.map((r) => ({
@@ -314,11 +336,28 @@ export default function FormulaPosPage() {
             }
           : null,
     });
-  }, [computedRows, summary, orgCode, activeOrg?.organizationName, selectedCustomer, paymentMethod, splitSecondMethod, splitFirstAmount, posSettings]);
+  }, [computedRows, summary, orgCode, activeOrgId, industryCode, activeOrg?.organizationName, selectedCustomer, paymentMethod, splitSecondMethod, splitFirstAmount, posSettings]);
 
   const addHitToGrid = useCallback(
     (hit, forcedQty = null) => {
-      const row = buildInitialRow(hit, scheduleMap, newRowType, forcedQty);
+      const lifeStatus = String(hit.lifecycleStatus || 'ACTIVE').toUpperCase();
+      if (lifeStatus !== 'ACTIVE' || hit.isSellable === false) {
+        playScanErrorBuzz(posSettings.enableAudio);
+        const statusMsg =
+          lifeStatus === 'INCOMING_HOLD'
+            ? 'đang tạm giữ nhập kho (INCOMING_HOLD)'
+            : lifeStatus === 'DRAFT'
+              ? 'đang ở trạng thái Bản nháp (DRAFT)'
+              : lifeStatus === 'SUSPENDED'
+                ? 'đang tạm ngưng bán (SUSPENDED)'
+                : 'chưa được mở bán';
+        setFeedback({
+          type: 'error',
+          text: `Không thể thêm "${hit.productName}" vì sản phẩm ${statusMsg}.${hit.statusReason ? ` Lý do: ${hit.statusReason}` : ''}`,
+        });
+        return;
+      }
+      const row = buildInitialRow(hit, scheduleMap, capabilities.hasGoldBuyback ? newRowType : 'SALE', forcedQty, capabilities.defaultUnitCode);
       if (!row.productRef || !row.variantRef) {
         playScanErrorBuzz(posSettings.enableAudio);
         setFeedback({ type: 'error', text: `Không thể thêm "${hit.productName}" vì thiếu biến thể hoạt động.` });
@@ -328,10 +367,10 @@ export default function FormulaPosPage() {
       playScanSuccessBeep(posSettings.enableAudio);
       setFeedback({
         type: 'success',
-        text: `Đã thêm [${row.lineType === 'BUYBACK' ? 'THU MUA' : 'BÁN'}] ${row.productName} (${row.calculationMode}${forcedQty != null ? ` · Cân ${forcedQty} ${row.unitCode}` : ''}).`,
+        text: `Đã thêm [${row.lineType === 'BUYBACK' ? 'THU ĐỔI' : 'BÁN'}] ${row.productName}${forcedQty != null ? ` · ${forcedQty} ${row.unitCode}` : ''}.`,
       });
     },
-    [scheduleMap, newRowType, posSettings.enableAudio]
+    [scheduleMap, newRowType, posSettings.enableAudio, capabilities.hasGoldBuyback, capabilities.defaultUnitCode]
   );
 
   const handleScanOrSearch = async (e) => {
@@ -586,6 +625,8 @@ export default function FormulaPosPage() {
       displayChannelRef.current?.postMessage({
         type: 'ORDER_COMPLETED',
         orgCode,
+        organizationId: activeOrgId || '',
+        industryCode,
         orderNo: created?.orderNo,
         netSettlementAmount: summary.netSettlement,
       });
@@ -656,6 +697,7 @@ export default function FormulaPosPage() {
     posSettings.enableAudio,
     posSettings.enableTts,
     orgCode,
+    industryCode,
     activeOrg,
   ]);
 
@@ -713,7 +755,7 @@ export default function FormulaPosPage() {
       >
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
           <h1 style={{ margin: 0, fontSize: '1.15rem', display: 'inline-flex', alignItems: 'center', gap: 7 }}>
-            <Scale size={20} /> {isJewelry ? 'POS Vàng & Chế tác (Grid-First)' : 'POS Cân ký & Công thức (Grid-First)'}
+            <Scale size={20} /> {t('pos.title', 'Bán hàng tại quầy (POS Grid)')}
           </h1>
           <div style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
             <Warehouse size={15} />
@@ -819,38 +861,40 @@ export default function FormulaPosPage() {
         <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem', minWidth: 0 }}>
           <div className="card" style={{ padding: '0.75rem 0.9rem', display: 'flex', flexDirection: 'column', gap: 8 }}>
             <form onSubmit={handleScanOrSearch} style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-              <div style={{ display: 'inline-flex', borderRadius: 8, overflow: 'hidden', border: '1px solid var(--border, #cbd5e1)' }}>
-                <button
-                  type="button"
-                  onClick={() => setNewRowType('SALE')}
-                  style={{
-                    border: 'none',
-                    padding: '0.4rem 0.7rem',
-                    fontSize: '0.8rem',
-                    fontWeight: 700,
-                    cursor: 'pointer',
-                    background: newRowType === 'SALE' ? 'var(--primary, #2563eb)' : 'transparent',
-                    color: newRowType === 'SALE' ? '#fff' : 'inherit',
-                  }}
-                >
-                  + Bán ra
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setNewRowType('BUYBACK')}
-                  style={{
-                    border: 'none',
-                    padding: '0.4rem 0.7rem',
-                    fontSize: '0.8rem',
-                    fontWeight: 700,
-                    cursor: 'pointer',
-                    background: newRowType === 'BUYBACK' ? '#d97706' : 'transparent',
-                    color: newRowType === 'BUYBACK' ? '#fff' : 'inherit',
-                  }}
-                >
-                  + Thu mua / Đổi
-                </button>
-              </div>
+              {showBuybackCol && (
+                <div style={{ display: 'inline-flex', borderRadius: 8, overflow: 'hidden', border: '1px solid var(--border-subtle)' }}>
+                  <button
+                    type="button"
+                    onClick={() => setNewRowType('SALE')}
+                    style={{
+                      border: 'none',
+                      padding: '0.4rem 0.7rem',
+                      fontSize: '0.8rem',
+                      fontWeight: 700,
+                      cursor: 'pointer',
+                      background: newRowType === 'SALE' ? 'var(--primary)' : 'transparent',
+                      color: newRowType === 'SALE' ? 'var(--primary-fg)' : 'inherit',
+                    }}
+                  >
+                    + Bán ra
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setNewRowType('BUYBACK')}
+                    style={{
+                      border: 'none',
+                      padding: '0.4rem 0.7rem',
+                      fontSize: '0.8rem',
+                      fontWeight: 700,
+                      cursor: 'pointer',
+                      background: newRowType === 'BUYBACK' ? '#d97706' : 'transparent',
+                      color: newRowType === 'BUYBACK' ? '#fff' : 'inherit',
+                    }}
+                  >
+                    + Thu đổi
+                  </button>
+                </div>
+              )}
 
               <div style={{ flex: 1, minWidth: 220, display: 'flex', alignItems: 'center', gap: 6 }}>
                 <Barcode size={18} />
@@ -859,8 +903,8 @@ export default function FormulaPosPage() {
                   type="text"
                   value={scanText}
                   onChange={(e) => setScanText(e.target.value)}
-                  placeholder="Quét mã vạch / Tem cân EAN-13 (20...) / Nhập SKU nhấn Enter [F2]..."
-                  style={{ flex: 1 }}
+                  placeholder={t('pos.search.placeholder', 'Quét mã vạch, nhập mã SKU hoặc tên sản phẩm [F2]...')}
+                  style={{ ...CELL_INPUT_STYLE, flex: 1, padding: '0.45rem 0.65rem' }}
                   data-testid="formula-pos-scan-input"
                 />
               </div>
@@ -930,22 +974,22 @@ export default function FormulaPosPage() {
             <table className="data-table" style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.82rem' }}>
               <thead>
                 <tr>
-                  <th style={{ minWidth: 195 }}>Mặt hàng / Bảng giá</th>
-                  <th style={{ width: 92 }}>Loại</th>
-                  <th style={{ minWidth: 190 }}>Trọng lượng (TLT / TLH / TLV hoặc SL)</th>
-                  <th style={{ width: 82 }}>ĐVT</th>
-                  <th style={{ width: 120, textAlign: 'right' }}>Đơn giá</th>
-                  <th style={{ minWidth: 145 }}>Công / Đá / Sơ chế</th>
-                  <th style={{ width: 95, textAlign: 'right' }}>Giảm giá</th>
-                  <th style={{ width: 125, textAlign: 'right' }}>Thành tiền</th>
+                  <th style={{ minWidth: 195 }}>{t('pos.item.label', 'Sản phẩm / Dịch vụ')}</th>
+                  {showBuybackCol && <th style={{ width: 92 }}>Loại</th>}
+                  <th style={{ minWidth: capabilities.hasWeightFormula ? 175 : 105 }}>{t('pos.qty.label', 'Số lượng')}</th>
+                  <th style={{ width: 82 }}>{t('pos.unit.label', 'ĐVT')}</th>
+                  <th style={{ width: 120, textAlign: 'right' }}>{t('pos.unitPrice.label', 'Đơn giá')}</th>
+                  {showFeeCol && <th style={{ minWidth: 135 }}>{t('pos.fee.primary.label', 'Phụ phí')}</th>}
+                  <th style={{ width: 95, textAlign: 'right' }}>{t('pos.discount.label', 'Giảm giá')}</th>
+                  <th style={{ width: 125, textAlign: 'right' }}>{t('pos.lineTotal.label', 'Thành tiền')}</th>
                   <th style={{ width: 38 }} />
                 </tr>
               </thead>
               <tbody>
                 {computedRows.length === 0 ? (
                   <tr>
-                    <td colSpan={9} style={{ textAlign: 'center', padding: '3rem 1rem' }} className="text-muted">
-                      Quét mã vạch / tem cân EAN-13 (F2) hoặc bấm vào sản phẩm chọn nhanh phía trên để bắt đầu bán hàng trên lưới.
+                    <td colSpan={7 + (showBuybackCol ? 1 : 0) + (showFeeCol ? 1 : 0)} style={{ textAlign: 'center', padding: '3rem 1rem' }} className="text-muted">
+                      {t('pos.scan.hint', 'Quét mã vạch (F2) hoặc bấm vào sản phẩm chọn nhanh phía trên để bắt đầu bán hàng.')}
                     </td>
                   </tr>
                 ) : (
@@ -996,24 +1040,26 @@ export default function FormulaPosPage() {
                           )}
                         </td>
 
-                        <td>
-                          <select
-                            value={r.lineType}
-                            onChange={(e) => {
-                              const nextType = e.target.value;
-                              const s = scheduleMap[r.scheduleItemCode];
-                              updateRow(r.id, {
-                                lineType: nextType,
-                                unitPrice: s ? Number(nextType === 'BUYBACK' ? s.buyPrice : s.sellPrice) : r.unitPrice,
-                                taxRate: nextType === 'BUYBACK' ? 0 : 10,
-                              });
-                            }}
-                            style={{ fontSize: '0.76rem', fontWeight: 700, color: isBuyback ? '#b45309' : '#059669' }}
-                          >
-                            <option value="SALE">Bán ra</option>
-                            <option value="BUYBACK">Thu mua</option>
-                          </select>
-                        </td>
+                        {showBuybackCol && (
+                          <td>
+                            <select
+                              value={r.lineType}
+                              onChange={(e) => {
+                                const nextType = e.target.value;
+                                const s = scheduleMap[r.scheduleItemCode];
+                                updateRow(r.id, {
+                                  lineType: nextType,
+                                  unitPrice: s ? Number(nextType === 'BUYBACK' ? s.buyPrice : s.sellPrice) : r.unitPrice,
+                                  taxRate: nextType === 'BUYBACK' ? 0 : 10,
+                                });
+                              }}
+                              style={{ ...CELL_INPUT_STYLE, fontSize: '0.76rem', fontWeight: 700, color: isBuyback ? '#b45309' : 'var(--success)' }}
+                            >
+                              <option value="SALE">Bán ra</option>
+                              <option value="BUYBACK">Thu đổi</option>
+                            </select>
+                          </td>
+                        )}
 
                         <td>
                           {isGoldTlv ? (
@@ -1027,7 +1073,7 @@ export default function FormulaPosPage() {
                                     min="0"
                                     value={r.totalWeight ?? ''}
                                     onChange={(e) => updateRow(r.id, { totalWeight: Number(e.target.value) })}
-                                    style={{ width: '100%', padding: '0.2rem 0.3rem', fontSize: '0.78rem' }}
+                                    style={{ ...CELL_INPUT_STYLE, width: '100%', padding: '0.2rem 0.3rem', fontSize: '0.78rem' }}
                                   />
                                 </label>
                                 <label style={{ fontSize: '0.7rem' }}>
@@ -1038,22 +1084,22 @@ export default function FormulaPosPage() {
                                     min="0"
                                     value={r.stoneWeight ?? 0}
                                     onChange={(e) => updateRow(r.id, { stoneWeight: Number(e.target.value) })}
-                                    style={{ width: '100%', padding: '0.2rem 0.3rem', fontSize: '0.78rem' }}
+                                    style={{ ...CELL_INPUT_STYLE, width: '100%', padding: '0.2rem 0.3rem', fontSize: '0.78rem' }}
                                   />
                                 </label>
                               </div>
-                              <div style={{ fontSize: '0.75rem', fontWeight: 700, color: r.calc.validationError ? '#dc2626' : '#2563eb' }}>
+                              <div style={{ fontSize: '0.75rem', fontWeight: 700, color: r.calc.validationError ? 'var(--danger)' : 'var(--primary)' }}>
                                 {r.calc.validationError || `TLV = ${r.calc.goldWeight} ${r.unitCode}`}
                               </div>
                             </div>
                           ) : (
                             <input
                               type="number"
-                              step="0.001"
-                              min="0.001"
+                              step={capabilities.hasWeightFormula ? '0.001' : '1'}
+                              min={capabilities.hasWeightFormula ? '0.001' : '1'}
                               value={r.qty}
                               onChange={(e) => updateRow(r.id, { qty: Number(e.target.value) })}
-                              style={{ width: 95, textAlign: 'right', fontWeight: 700 }}
+                              style={{ ...CELL_INPUT_STYLE, width: 90, textAlign: 'right', fontWeight: 700 }}
                             />
                           )}
                         </td>
@@ -1062,9 +1108,11 @@ export default function FormulaPosPage() {
                           <select
                             value={r.unitCode}
                             onChange={(e) => updateRow(r.id, { unitCode: e.target.value })}
-                            style={{ fontSize: '0.78rem', width: 72 }}
+                            style={{ ...CELL_INPUT_STYLE, fontSize: '0.78rem', width: 74 }}
                           >
-                            {GOLD_UNITS.map((u) => <option key={u} value={u}>{u}</option>)}
+                            {Array.from(new Set([...allowedUnitOptions, r.unitCode].filter(Boolean))).map((u) => (
+                              <option key={u} value={u}>{u}</option>
+                            ))}
                           </select>
                         </td>
 
@@ -1076,7 +1124,7 @@ export default function FormulaPosPage() {
                             value={r.unitPrice}
                             onChange={(e) => updateRow(r.id, { unitPrice: Number(e.target.value) })}
                             title={priceEditable ? 'Có thể sửa đơn giá (pricing.prices.override)' : 'Khóa đơn giá theo phân quyền'}
-                            style={{ width: 112, textAlign: 'right', fontWeight: 700 }}
+                            style={{ ...CELL_INPUT_STYLE, width: 112, textAlign: 'right', fontWeight: 700 }}
                           />
                           {r.scheduleUnitCode && r.scheduleUnitCode !== r.unitCode && (
                             <div className="text-muted" style={{ fontSize: '0.68rem' }}>
@@ -1085,54 +1133,65 @@ export default function FormulaPosPage() {
                           )}
                         </td>
 
-                        <td>
-                          {isBuyback ? (
-                            <label style={{ fontSize: '0.7rem', display: 'block' }}>
-                              Khấu trừ kiểm định
-                              <input
-                                type="number"
-                                min="0"
-                                value={r.deductionAmount}
-                                onChange={(e) => updateRow(r.id, { deductionAmount: Number(e.target.value) })}
-                                style={{ width: '100%', padding: '0.2rem 0.35rem', textAlign: 'right' }}
-                              />
-                            </label>
-                          ) : isFresh ? (
-                            <label style={{ fontSize: '0.7rem', display: 'block' }}>
-                              Phí sơ chế
-                              <input
-                                type="number"
-                                min="0"
-                                value={r.prepFee}
-                                onChange={(e) => updateRow(r.id, { prepFee: Number(e.target.value) })}
-                                style={{ width: '100%', padding: '0.2rem 0.35rem', textAlign: 'right' }}
-                              />
-                            </label>
-                          ) : (
-                            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 4 }}>
-                              <label style={{ fontSize: '0.68rem' }}>
-                                Công
+                        {showFeeCol && (
+                          <td>
+                            {isBuyback ? (
+                              <label style={{ fontSize: '0.7rem', display: 'block' }}>
+                                Khấu trừ kiểm định
                                 <input
                                   type="number"
                                   min="0"
-                                  value={r.laborFee}
-                                  onChange={(e) => updateRow(r.id, { laborFee: Number(e.target.value) })}
-                                  style={{ width: '100%', padding: '0.18rem 0.25rem', textAlign: 'right' }}
+                                  value={r.deductionAmount}
+                                  onChange={(e) => updateRow(r.id, { deductionAmount: Number(e.target.value) })}
+                                  style={{ ...CELL_INPUT_STYLE, width: '100%', padding: '0.2rem 0.35rem', textAlign: 'right' }}
                                 />
                               </label>
-                              <label style={{ fontSize: '0.68rem' }}>
-                                Đá/Hột
+                            ) : isFresh ? (
+                              <label style={{ fontSize: '0.7rem', display: 'block' }}>
+                                {t('pos.fee.primary.label', 'Phí sơ chế')}
                                 <input
                                   type="number"
                                   min="0"
-                                  value={r.stoneFee}
-                                  onChange={(e) => updateRow(r.id, { stoneFee: Number(e.target.value) })}
-                                  style={{ width: '100%', padding: '0.18rem 0.25rem', textAlign: 'right' }}
+                                  value={r.prepFee}
+                                  onChange={(e) => updateRow(r.id, { prepFee: Number(e.target.value) })}
+                                  style={{ ...CELL_INPUT_STYLE, width: '100%', padding: '0.2rem 0.35rem', textAlign: 'right' }}
                                 />
                               </label>
-                            </div>
-                          )}
-                        </td>
+                            ) : capabilities.allowedVisibleFields.includes('StoneFee') ? (
+                              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 4 }}>
+                                <label style={{ fontSize: '0.68rem' }}>
+                                  {t('pos.fee.primary.label', 'Phụ phí')}
+                                  <input
+                                    type="number"
+                                    min="0"
+                                    value={r.laborFee}
+                                    onChange={(e) => updateRow(r.id, { laborFee: Number(e.target.value) })}
+                                    style={{ ...CELL_INPUT_STYLE, width: '100%', padding: '0.18rem 0.25rem', textAlign: 'right' }}
+                                  />
+                                </label>
+                                <label style={{ fontSize: '0.68rem' }}>
+                                  {t('pos.fee.secondary.label', 'Phí bổ sung')}
+                                  <input
+                                    type="number"
+                                    min="0"
+                                    value={r.stoneFee}
+                                    onChange={(e) => updateRow(r.id, { stoneFee: Number(e.target.value) })}
+                                    style={{ ...CELL_INPUT_STYLE, width: '100%', padding: '0.18rem 0.25rem', textAlign: 'right' }}
+                                  />
+                                </label>
+                              </div>
+                            ) : (
+                              <input
+                                type="number"
+                                min="0"
+                                value={r.laborFee}
+                                onChange={(e) => updateRow(r.id, { laborFee: Number(e.target.value) })}
+                                placeholder={t('pos.fee.primary.label', 'Phụ phí')}
+                                style={{ ...CELL_INPUT_STYLE, width: 110, textAlign: 'right' }}
+                              />
+                            )}
+                          </td>
+                        )}
 
                         <td style={{ textAlign: 'right' }}>
                           {!isBuyback && (
@@ -1141,7 +1200,7 @@ export default function FormulaPosPage() {
                               min="0"
                               value={r.lineDiscount}
                               onChange={(e) => updateRow(r.id, { lineDiscount: Number(e.target.value) })}
-                              style={{ width: 86, textAlign: 'right' }}
+                              style={{ ...CELL_INPUT_STYLE, width: 86, textAlign: 'right' }}
                             />
                           )}
                         </td>
@@ -1172,14 +1231,14 @@ export default function FormulaPosPage() {
 
         {/* RIGHT: Unified Checkout Sidebar */}
         <aside className="card" style={{ padding: '1rem', display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
-          <CustomerQuickPicker
+          <CustomerCombobox
             selectedCustomer={selectedCustomer}
             onSelectCustomer={setSelectedCustomer}
-            audioEnabled={posSettings.enableAudio}
-            requireIdentityHint={isJewelry || summary.buybackTotal > 0}
+            onNotification={(msg) => setFeedback({ type: 'success', text: msg })}
+            compact
           />
 
-          <div style={{ borderTop: '1px solid var(--border, #e2e8f0)', paddingTop: '0.75rem', display: 'flex', flexDirection: 'column', gap: 5, fontSize: '0.84rem' }}>
+          <div style={{ borderTop: '1px solid var(--border-subtle)', paddingTop: '0.75rem', display: 'flex', flexDirection: 'column', gap: 5, fontSize: '0.84rem' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between' }}>
               <span className="text-muted">Tổng hàng bán ({computedRows.filter((r) => r.lineType !== 'BUYBACK').length} dòng):</span>
               <strong>{fmt(summary.saleSubTotal)}</strong>
@@ -1191,7 +1250,7 @@ export default function FormulaPosPage() {
                 min="0"
                 value={orderDiscount}
                 onChange={(e) => setOrderDiscount(Number(e.target.value))}
-                style={{ width: 120, textAlign: 'right', padding: '0.22rem 0.4rem' }}
+                style={{ ...CELL_INPUT_STYLE, width: 120, textAlign: 'right' }}
               />
             </div>
             {summary.saleTax > 0 && (
@@ -1202,13 +1261,13 @@ export default function FormulaPosPage() {
             )}
             {summary.buybackTotal > 0 && (
               <div style={{ display: 'flex', justifyContent: 'space-between', color: '#b45309', fontWeight: 700 }}>
-                <span>Trừ thu mua / đổi cũ:</span>
+                <span>Trừ thu đổi cũ:</span>
                 <span>-{fmt(summary.buybackTotal)}</span>
               </div>
             )}
             <div
               style={{
-                borderTop: '2px solid var(--border, #cbd5e1)',
+                borderTop: '2px solid var(--border-subtle)',
                 paddingTop: '0.55rem',
                 marginTop: '0.25rem',
                 display: 'flex',
@@ -1291,7 +1350,7 @@ export default function FormulaPosPage() {
               )}
 
               {paymentMethod === 'SPLIT' && summary.netSettlement > 0 && (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 6, padding: '0.55rem', borderRadius: 8, background: 'var(--surface-2, #f8fafc)' }}>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 6, padding: '0.55rem', borderRadius: 8, background: 'var(--bg-muted)', border: '1px solid var(--border-subtle)' }}>
                   <label style={{ fontSize: '0.76rem' }}>
                     Đợt 1 (Tiền mặt):
                     <input
@@ -1349,7 +1408,7 @@ export default function FormulaPosPage() {
         isOpen={Boolean(receiptData)}
         onClose={() => setReceiptData(null)}
         receiptData={receiptData}
-        defaultTemplate={isJewelry ? 'A5_GOLD_GUARANTEE' : 'K80_RETAIL'}
+        industryCode={industryCode}
       />
     </div>
   );

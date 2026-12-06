@@ -99,6 +99,9 @@ function IndustryProductCard({ product, industryCode, onQuickAdd }) {
   const isAppliance = code === 'IND-APPLIANCE';
   const isFashion = code === 'IND-FASHION';
   const isBeauty = code === 'IND-BEAUTY';
+  const isComingSoon =
+    String(product.storefrontVisibility || '').toUpperCase() === 'COMING_SOON' ||
+    String(product.lifecycleStatus || '').toUpperCase() === 'INCOMING_HOLD';
 
   const specHighlights = extractSpecHighlights(product, code);
   const unitLabel = UNIT_LABELS_VI[product.baseUnitCode] || product.baseUnitCode || 'SP';
@@ -229,7 +232,14 @@ function IndustryProductCard({ product, industryCode, onQuickAdd }) {
             )}
           </div>
 
-          {isFnb ? (
+          {isComingSoon ? (
+            <span
+              className="badge badge-warning"
+              style={{ fontSize: '0.72rem', fontWeight: 700, padding: '0.32rem 0.6rem' }}
+            >
+              Sắp ra mắt
+            </span>
+          ) : isFnb ? (
             inCartQty > 0 ? (
               <div className="sf-inline-stepper" onClick={(e) => e.preventDefault()}>
                 <button

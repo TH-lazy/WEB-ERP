@@ -2,6 +2,7 @@ import { Suspense, lazy } from 'react';
 import { BrowserRouter as Router, Link, Navigate, Route, Routes } from 'react-router-dom';
 import { TenantAuthProvider, useTenantAuth } from './context/TenantAuthContext';
 import { AppearanceProvider } from './context/AppearanceContext';
+import { TerminologyProvider } from './context/TerminologyContext';
 import { AdminRoute, CustomerRoute } from './components/RouteGuards';
 import StorefrontLayout from './components/StorefrontLayout';
 import Layout from './components/Layout';
@@ -50,6 +51,7 @@ const RolePermission = lazy(() => import('./modules/system/pages/RolePermission'
 const UserManagement = lazy(() => import('./modules/system/pages/UserManagement'));
 const AuditLogsPage = lazy(() => import('./modules/system/pages/AuditLogsPage'));
 const Settings = lazy(() => import('./modules/system/pages/Settings'));
+const TerminologyManagementPage = lazy(() => import('./modules/system/pages/TerminologyManagementPage'));
 const LoginPage = lazy(() => import('./modules/system/pages/LoginPage'));
 const AccountingLedger = lazy(() => import('./modules/accounting/pages/AccountingLedger'));
 const WorkflowFilesPage = lazy(() => import('./modules/platform/pages/WorkflowFilesPage'));
@@ -102,6 +104,7 @@ const ROUTE_COMPONENT_MAP = {
   'system/roles': <RolePermission />,
   'platform/workflows': <WorkflowFilesPage />,
   'system/settings': <Settings />,
+  'settings/terminology': <TerminologyManagementPage />,
   'system/audit-logs': <AuditLogsPage />,
   'system/security': <SecurityCenterPage />,
   'system/subscription': <SubscriptionPage />,
@@ -253,12 +256,14 @@ function AppRouter() {
 function App() {
   return (
     <TenantAuthProvider>
-      <AppearanceProvider>
-        <Router>
-          <AppearanceDrawer />
-          <AppRouter />
-        </Router>
-      </AppearanceProvider>
+      <TerminologyProvider>
+        <AppearanceProvider>
+          <Router>
+            <AppearanceDrawer />
+            <AppRouter />
+          </Router>
+        </AppearanceProvider>
+      </TerminologyProvider>
     </TenantAuthProvider>
   );
 }

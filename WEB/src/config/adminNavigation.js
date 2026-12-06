@@ -505,6 +505,16 @@ export const ADMIN_DOMAIN_GROUPS = [
         keywords: 'thiet lap cau hinh tinh nang settings feature flags',
       },
       {
+        id: 'settings-terminology',
+        label: 'Từ điển Thuật ngữ Ngành',
+        path: '/admin/settings/terminology',
+        routePath: 'settings/terminology',
+        icon: BookOpen,
+        legacyGroup: 'MANAGE',
+        permission: 'settings.system.view',
+        keywords: 'tu dien thuat ngu nganh nhan hien thi terminology cms i18n',
+      },
+      {
         id: 'system-audit-logs',
         label: 'Nhật ký phân quyền',
         path: '/admin/system/audit-logs',

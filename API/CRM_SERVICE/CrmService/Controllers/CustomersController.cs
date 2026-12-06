@@ -76,8 +76,8 @@ namespace CrmService.Controllers
         [Authorize(Policy = "crm.customers.create")]
         public async Task<IActionResult> Create([FromBody] CreateCustomerRequest request)
         {
-            var customerId = await _service.CreateCustomerAsync(request, _tenant.OrganizationId);
-            return Ok(ApiResponse<object>.Ok(new { customerId }, "Tạo khách hàng thành công."));
+            var (customerId, customerCode) = await _service.CreateCustomerAsync(request, _tenant.OrganizationId);
+            return Ok(ApiResponse<object>.Ok(new { customerId, customerCode }, $"Tạo khách hàng ({customerCode}) thành công."));
         }
 
         [HttpPut("{customerId:guid}")]

@@ -26,6 +26,14 @@ namespace ERP.BuildingBlocks.Validation
             return normalized;
         }
 
+        public static string ValidateOptionalCode(string? rawCode, string fieldLabel)
+        {
+            if (string.IsNullOrWhiteSpace(rawCode))
+                return string.Empty;
+
+            return ValidateCode(rawCode, fieldLabel);
+        }
+
         public static void ValidateOptionalTaxCode(string? taxCode)
         {
             if (string.IsNullOrWhiteSpace(taxCode)) return;

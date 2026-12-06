@@ -23,7 +23,7 @@ function Add-Failure {
 Write-Host "=== ERP ELITE - Project & Deploy Verification ===" -ForegroundColor Cyan
 
 # Gate 1: PowerShell Scripts Pure-ASCII & Syntax Check
-Write-Host "[1/6] Checking scripts/*.ps1 (Pure ASCII + Parser)..." -ForegroundColor Cyan
+Write-Host "[1/7] Checking scripts/*.ps1 (Pure ASCII + Parser)..." -ForegroundColor Cyan
 $psFiles = Get-ChildItem -Path (Join-Path $root "scripts") -Filter "*.ps1"
 foreach ($f in $psFiles) {
     $bytes = [System.IO.File]::ReadAllBytes($f.FullName)
@@ -53,7 +53,7 @@ foreach ($f in $psFiles) {
 }
 
 # Gate 2: deploy.manifest.json Integrity
-Write-Host "[2/6] Checking deploy.manifest.json integrity..." -ForegroundColor Cyan
+Write-Host "[2/7] Checking deploy.manifest.json integrity..." -ForegroundColor Cyan
 $manifestPath = Join-Path $root "deploy.manifest.json"
 $manifest = $null
 if (-not (Test-Path $manifestPath)) {
@@ -84,7 +84,7 @@ if (-not (Test-Path $manifestPath)) {
 }
 
 # Gate 3: Gateway Port Consistency across Config Files
-Write-Host "[3/6] Checking Gateway port consistency..." -ForegroundColor Cyan
+Write-Host "[3/7] Checking Gateway port consistency..." -ForegroundColor Cyan
 if ($null -ne $manifest) {
     $gwPort = [int]$manifest.gatewayPort
     $portChecks = @(
@@ -107,7 +107,7 @@ if ($null -ne $manifest) {
 }
 
 # Gate 4: Zero Inline T-SQL Rule (Rules.md)
-Write-Host "[4/6] Checking Zero Inline T-SQL rule across API/**/*.cs..." -ForegroundColor Cyan
+Write-Host "[4/7] Checking Zero Inline T-SQL rule across API/**/*.cs..." -ForegroundColor Cyan
 $csFiles = Get-ChildItem -Path (Join-Path $root "API") -Recurse -Filter "*.cs" | Where-Object { $_.FullName -notmatch '[\\/](bin|obj)[\\/]' }
 $sqlHits = $csFiles | Select-String -Pattern '(?i)\b(SELECT\s+.+\s+FROM|INSERT\s+INTO|UPDATE\s+[a-z0-9_.\[\]]+\s+SET|DELETE\s+FROM|MERGE\s+INTO)\b'
 if ($sqlHits) {
@@ -116,9 +116,19 @@ if ($sqlHits) {
     }
 }
 
+# Gate 5: Industry Isolation, Terminology Dictionary & CSS Token Guard (ERP-SPEC-003)
+Write-Host "[5/7] Checking Industry Anti-Leakage & CSS Token Guard..." -ForegroundColor Cyan
+$isolationScript = Join-Path $root "scripts\check-industry-isolation.mjs"
+if (-not (Test-Path $isolationScript)) {
+    Add-Failure "ISOLATION-GUARD" "Missing scripts/check-industry-isolation.mjs"
+} else {
+    & node $isolationScript
+    if ($LASTEXITCODE -ne 0) { Add-Failure "ISOLATION-GUARD" "scripts/check-industry-isolation.mjs reported violations." }
+}
+
 if (-not $Quick) {
-    # Gate 5: Backend Build & Unit Tests
-    Write-Host "[5/6] Running dotnet build & dotnet test..." -ForegroundColor Cyan
+    # Gate 6: Backend Build & Unit Tests
+    Write-Host "[6/7] Running dotnet build & dotnet test..." -ForegroundColor Cyan
     $slnPath = Join-Path $root $manifest.solutionPath
     & dotnet build $slnPath --nologo -v minimal
     if ($LASTEXITCODE -ne 0) { Add-Failure "DOTNET-BUILD" "dotnet build failed." }
@@ -127,8 +137,8 @@ if (-not $Quick) {
     & dotnet test $testPath --no-build --nologo --verbosity minimal
     if ($LASTEXITCODE -ne 0) { Add-Failure "DOTNET-TEST" "dotnet test failed." }
 
-    # Gate 6: Frontend Lint & Build
-    Write-Host "[6/6] Running WEB npm run lint & npm run build..." -ForegroundColor Cyan
+    # Gate 7: Frontend Lint & Build
+    Write-Host "[7/7] Running WEB npm run lint & npm run build..." -ForegroundColor Cyan
     Push-Location (Join-Path $root $manifest.frontendDir)
     try {
         & npm run lint
@@ -139,8 +149,8 @@ if (-not $Quick) {
         Pop-Location
     }
 } else {
-    Write-Host "[5/6] Skipped dotnet build/test (-Quick)" -ForegroundColor DarkGray
-    Write-Host "[6/6] Skipped WEB lint/build (-Quick)" -ForegroundColor DarkGray
+    Write-Host "[6/7] Skipped dotnet build/test (-Quick)" -ForegroundColor DarkGray
+    Write-Host "[7/7] Skipped WEB lint/build (-Quick)" -ForegroundColor DarkGray
 }
 
 Write-Host ""

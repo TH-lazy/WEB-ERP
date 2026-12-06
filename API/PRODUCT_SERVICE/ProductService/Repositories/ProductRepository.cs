@@ -35,7 +35,10 @@ namespace ProductService.Repositories
                     InventoryTrackingType = string.IsNullOrWhiteSpace(query.InventoryTrackingType) ? null : query.InventoryTrackingType.Trim(),
                     query.SortBy,
                     query.Page,
-                    query.PageSize
+                    query.PageSize,
+                    LifecycleStatus = string.IsNullOrWhiteSpace(query.LifecycleStatus) ? null : query.LifecycleStatus.Trim().ToUpperInvariant(),
+                    StorefrontVisibility = string.IsNullOrWhiteSpace(query.StorefrontVisibility) ? null : query.StorefrontVisibility.Trim().ToUpperInvariant(),
+                    query.ForStorefront
                 },
                 commandType: CommandType.StoredProcedure);
 
@@ -118,7 +121,7 @@ namespace ProductService.Repositories
                     ProductId = productId,
                     request.OrganizationId,
                     IndustryCode = string.IsNullOrWhiteSpace(request.IndustryCode) ? null : request.IndustryCode.Trim(),
-                    request.ProductCode,
+                    ProductCode = string.IsNullOrWhiteSpace(request.ProductCode) ? null : request.ProductCode.Trim(),
                     request.ProductName,
                     request.ShortName,
                     request.CategoryId,
@@ -137,7 +140,11 @@ namespace ProductService.Repositories
                     request.IsSellable,
                     request.IsPurchasable,
                     request.HasVariant,
-                    request.DefaultPrice
+                    request.DefaultPrice,
+                    LifecycleStatus = string.IsNullOrWhiteSpace(request.LifecycleStatus) ? null : request.LifecycleStatus.Trim().ToUpperInvariant(),
+                    StorefrontVisibility = string.IsNullOrWhiteSpace(request.StorefrontVisibility) ? null : request.StorefrontVisibility.Trim().ToUpperInvariant(),
+                    request.ReleaseAtUtc,
+                    request.StatusReason
                 },
                 commandType: CommandType.StoredProcedure);
         }
@@ -167,7 +174,29 @@ namespace ProductService.Repositories
                     request.Description,
                     request.IsActive,
                     request.IsSellable,
-                    request.IsPurchasable
+                    request.IsPurchasable,
+                    LifecycleStatus = string.IsNullOrWhiteSpace(request.LifecycleStatus) ? null : request.LifecycleStatus.Trim().ToUpperInvariant(),
+                    StorefrontVisibility = string.IsNullOrWhiteSpace(request.StorefrontVisibility) ? null : request.StorefrontVisibility.Trim().ToUpperInvariant(),
+                    request.ReleaseAtUtc,
+                    request.StatusReason
+                },
+                commandType: CommandType.StoredProcedure);
+        }
+
+        public async Task<dynamic> UpdateLifecycleStatusAsync(Guid productId, Guid? organizationId, UpdateProductLifecycleRequest request, string? actor = null)
+        {
+            using var conn = _db.CreateConnection();
+            return await conn.QueryFirstAsync<dynamic>(
+                "cat.usp_Product_UpdateLifecycleStatus",
+                new
+                {
+                    ProductId = productId,
+                    OrganizationId = organizationId,
+                    LifecycleStatus = request.LifecycleStatus.Trim().ToUpperInvariant(),
+                    StorefrontVisibility = string.IsNullOrWhiteSpace(request.StorefrontVisibility) ? null : request.StorefrontVisibility.Trim().ToUpperInvariant(),
+                    request.ReleaseAtUtc,
+                    request.StatusReason,
+                    Actor = string.IsNullOrWhiteSpace(actor) ? "admin" : actor.Trim()
                 },
                 commandType: CommandType.StoredProcedure);
         }

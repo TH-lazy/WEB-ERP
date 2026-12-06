@@ -48,8 +48,8 @@ namespace ProductService.Controllers
         [Authorize(Policy = "product.products.create")]
         public async Task<IActionResult> Create([FromBody] CreateCategoryRequest request)
         {
-            var categoryId = await _service.CreateCategoryAsync(request, _tenant.OrganizationId);
-            return Ok(ApiResponse<object>.Ok(new { categoryId }, "Tạo danh mục mới thành công."));
+            var (categoryId, categoryCode) = await _service.CreateCategoryAsync(request, _tenant.OrganizationId);
+            return Ok(ApiResponse<object>.Ok(new { categoryId, categoryCode }, $"Tạo danh mục mới ({categoryCode}) thành công."));
         }
 
         [HttpPut("{categoryId:guid}")]

@@ -164,6 +164,10 @@ namespace ProductService.Services
                     ProductName = primary.ProductName,
                     IndustryCode = primary.IndustryCode,
                     InventoryTrackingType = primary.InventoryTrackingType,
+                    LifecycleStatus = primary.LifecycleStatus,
+                    StorefrontVisibility = primary.StorefrontVisibility,
+                    ReleaseAtUtc = primary.ReleaseAtUtc,
+                    StatusReason = primary.StatusReason,
                     VariantId = sole.VariantId,
                     VariantCode = sole.VariantCode,
                     VariantName = sole.VariantName,
@@ -223,6 +227,10 @@ namespace ProductService.Services
                 ProductName = primary.ProductName,
                 IndustryCode = primary.IndustryCode,
                 InventoryTrackingType = primary.InventoryTrackingType,
+                LifecycleStatus = primary.LifecycleStatus,
+                StorefrontVisibility = primary.StorefrontVisibility,
+                ReleaseAtUtc = primary.ReleaseAtUtc,
+                StatusReason = primary.StatusReason,
                 VariantId = null,
                 VariantCode = null,
                 VariantName = null,
@@ -260,6 +268,10 @@ namespace ProductService.Services
             ProductName = hit.ProductName,
             IndustryCode = hit.IndustryCode,
             InventoryTrackingType = hit.InventoryTrackingType,
+            LifecycleStatus = hit.LifecycleStatus,
+            StorefrontVisibility = hit.StorefrontVisibility,
+            ReleaseAtUtc = hit.ReleaseAtUtc,
+            StatusReason = hit.StatusReason,
             VariantId = hit.VariantId,
             VariantCode = hit.VariantCode,
             VariantName = hit.VariantName,
@@ -304,7 +316,7 @@ namespace ProductService.Services
 
         public async Task<dynamic> CreateAsync(CreateProductRequest request)
         {
-            request.ProductCode = MasterDataValidator.ValidateCode(request.ProductCode, "Mã sản phẩm");
+            request.ProductCode = MasterDataValidator.ValidateOptionalCode(request.ProductCode, "Mã sản phẩm");
             if (string.IsNullOrWhiteSpace(request.ProductName))
                 throw new BusinessException("Tên sản phẩm không được để trống.");
             if (request.CategoryId == Guid.Empty)
@@ -346,6 +358,21 @@ namespace ProductService.Services
             try
             {
                 await _repo.DeactivateAsync(productId, organizationId, actor);
+            }
+            catch (SqlException ex)
+            {
+                throw MapSqlException(ex);
+            }
+        }
+
+        public async Task<dynamic> UpdateLifecycleStatusAsync(Guid productId, Guid? organizationId, UpdateProductLifecycleRequest request, string? actor = null)
+        {
+            if (string.IsNullOrWhiteSpace(request.LifecycleStatus))
+                throw new BusinessException("Trạng thái vòng đời sản phẩm (LifecycleStatus) không được để trống.");
+
+            try
+            {
+                return await _repo.UpdateLifecycleStatusAsync(productId, organizationId, request, actor);
             }
             catch (SqlException ex)
             {

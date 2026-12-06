@@ -62,6 +62,9 @@ function ProductManagement() {
   const [selectedIndustry, setSelectedIndustry] = useState('ALL');
   const [selectedCategoryId, setSelectedCategoryId] = useState('');
   const [trackingFilter, setTrackingFilter] = useState('');
+  const [lifecycleFilter, setLifecycleFilter] = useState('');
+  const [visibilityFilter, setVisibilityFilter] = useState('');
+  const [manualCodeMode, setManualCodeMode] = useState(false);
   const [feedback, setFeedback] = useState(null);
 
   const [showForm, setShowForm] = useState(false);
@@ -87,6 +90,9 @@ function ProductManagement() {
     reorderPoint: 5,
     description: '',
     isActive: true,
+    lifecycleStatus: 'ACTIVE',
+    storefrontVisibility: 'PUBLISHED',
+    statusReason: '',
     specs: {},
     customSpecs: [],
     richProfile: createEmptyRichProfile(),
@@ -121,6 +127,9 @@ function ProductManagement() {
           categoryId: selectedCategoryId || undefined,
           industryCode: effectiveIndustry !== 'ALL' ? effectiveIndustry : undefined,
           inventoryTrackingType: trackingFilter || undefined,
+          lifecycleStatus: lifecycleFilter || undefined,
+          storefrontVisibility: visibilityFilter || undefined,
+          isActive: lifecycleFilter === 'DISCONTINUED' ? false : lifecycleFilter ? undefined : undefined,
           page,
           pageSize,
         }),
@@ -155,7 +164,7 @@ function ProductManagement() {
     } finally {
       setLoading(false);
     }
-  }, [search, selectedCategoryId, effectiveIndustry, activeIndustryFilter, trackingFilter, page, pageSize]);
+  }, [search, selectedCategoryId, effectiveIndustry, activeIndustryFilter, trackingFilter, lifecycleFilter, visibilityFilter, page, pageSize]);
 
   useEffect(() => {
     const t = setTimeout(() => {
@@ -178,6 +187,7 @@ function ProductManagement() {
 
   const openCreateForm = () => {
     setProductBinRows([]);
+    setManualCodeMode(false);
     setForm({
       productId: null,
       productCode: '',
@@ -195,6 +205,9 @@ function ProductManagement() {
       reorderPoint: 5,
       description: '',
       isActive: true,
+      lifecycleStatus: 'ACTIVE',
+      storefrontVisibility: 'PUBLISHED',
+      statusReason: '',
       specs: {},
       customSpecs: [],
       richProfile: createEmptyRichProfile(),
@@ -228,6 +241,7 @@ function ProductManagement() {
           }
         : richProfile;
 
+    setManualCodeMode(true);
     setForm({
       productId: pid,
       productCode: prd.productCode || prd.ProductCode || '',
@@ -245,6 +259,9 @@ function ProductManagement() {
       reorderPoint: Number(prd.reorderPoint ?? prd.ReorderPoint ?? 5),
       description: prd.description || prd.Description || '',
       isActive: prd.isActive ?? prd.IsActive ?? true,
+      lifecycleStatus: prd.lifecycleStatus || prd.LifecycleStatus || ((prd.isActive ?? prd.IsActive ?? true) ? 'ACTIVE' : 'DISCONTINUED'),
+      storefrontVisibility: prd.storefrontVisibility || prd.StorefrontVisibility || 'PUBLISHED',
+      statusReason: prd.statusReason || prd.StatusReason || '',
       specs: flatSpecs,
       customSpecs,
       richProfile: hydratedRich,
@@ -294,7 +311,7 @@ function ProductManagement() {
     e.preventDefault();
     setFeedback(null);
 
-    if (!form.productId) {
+    if (!form.productId && manualCodeMode) {
       const codeErr = validateMasterCode(form.productCode, 'Mã sản phẩm');
       if (codeErr) {
         setFormTab('basic');
@@ -326,12 +343,13 @@ function ProductManagement() {
     setSaving(true);
     try {
       let savedProductId = form.productId;
+      let generatedCode = form.productCode.trim().toUpperCase();
       const common = {
         productName: form.productName.trim(),
         categoryId: form.categoryId,
         brandId: form.brandId || null,
         baseUnitId: form.baseUnitId || null,
-        sku: form.sku.trim() || form.productCode.trim().toUpperCase(),
+        sku: form.sku.trim() || (manualCodeMode || form.productId ? form.productCode.trim().toUpperCase() : null),
         barcode: form.barcode.trim() || null,
         manufacturerPartNo: form.manufacturerPartNo.trim() || null,
         inventoryTrackingType: form.inventoryTrackingType || 'STANDARD',
@@ -340,18 +358,21 @@ function ProductManagement() {
         reorderPoint: Math.max(0, Number(form.reorderPoint) || 0),
         specificationsJson,
         description: form.description.trim() || null,
+        lifecycleStatus: form.lifecycleStatus || 'ACTIVE',
+        storefrontVisibility: form.storefrontVisibility || 'PUBLISHED',
+        statusReason: form.statusReason?.trim() || null,
       };
 
       if (form.productId) {
         await catalogService.updateProduct(form.productId, {
           ...common,
-          isActive: Boolean(form.isActive),
-          isSellable: true,
-          isPurchasable: true,
+          isActive: form.lifecycleStatus !== 'DISCONTINUED',
+          isSellable: form.lifecycleStatus === 'ACTIVE',
+          isPurchasable: form.lifecycleStatus === 'ACTIVE' || form.lifecycleStatus === 'INCOMING_HOLD',
         });
       } else {
         const created = await catalogService.createProduct({
-          productCode: form.productCode.trim().toUpperCase(),
+          productCode: manualCodeMode ? form.productCode.trim().toUpperCase() : '',
           industryCode: activeOrg?.primaryIndustryCode || undefined,
           productType: form.inventoryTrackingType === 'COMBO_BUNDLE' ? 'Bundle' : 'Simple',
           hasVariant: false,
@@ -359,6 +380,7 @@ function ProductManagement() {
           ...common,
         });
         savedProductId = created?.productId || created?.ProductId;
+        generatedCode = created?.productCode || created?.ProductCode || generatedCode;
       }
 
       // Lưu ảnh mới lên bảng cat.ProductImages (nếu có URL mới chưa có imageId)
@@ -397,7 +419,7 @@ function ProductManagement() {
         type: 'success',
         text: form.productId
           ? `Đã cập nhật sản phẩm "${common.productName}".`
-          : `Đã tạo sản phẩm mới ${form.productCode.toUpperCase()} trên Shop_CatalogDb.`,
+          : `Đã tạo sản phẩm mới ${generatedCode} trên Shop_CatalogDb.`,
       });
       setShowForm(false);
       await loadData();
@@ -416,6 +438,23 @@ function ProductManagement() {
       await loadData();
     } catch (err) {
       setFeedback({ type: 'error', text: err.message || 'Thao tác thất bại.' });
+    }
+  };
+
+  const handleLifecycleChange = async (productId, name, nextLifecycle, nextVisibility) => {
+    setFeedback(null);
+    try {
+      await catalogService.updateProductLifecycle(productId, {
+        lifecycleStatus: nextLifecycle,
+        storefrontVisibility: nextVisibility,
+      });
+      setFeedback({
+        type: 'success',
+        text: `Đã chuyển "${name}" sang trạng thái ${nextLifecycle} (${nextVisibility}).`,
+      });
+      await loadData();
+    } catch (err) {
+      setFeedback({ type: 'error', text: err.message || 'Không thể cập nhật vòng đời sản phẩm.' });
     }
   };
 
@@ -540,14 +579,38 @@ function ProductManagement() {
           {formTab === 'basic' && (
             <div className="input-group-grid">
               <div className="input-field">
-                <label>Mã sản phẩm *</label>
-                <input
-                  required
-                  disabled={Boolean(form.productId)}
-                  value={form.productCode}
-                  onChange={(e) => setForm({ ...form, productCode: e.target.value.toUpperCase() })}
-                  placeholder={indCfg.product.codePlaceholder}
-                />
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <label>Mã sản phẩm</label>
+                  {!form.productId && (
+                    <label style={{ fontSize: '0.74rem', display: 'inline-flex', alignItems: 'center', gap: 4, cursor: 'pointer', color: 'var(--primary)' }}>
+                      <input
+                        type="checkbox"
+                        checked={manualCodeMode}
+                        onChange={(e) => {
+                          setManualCodeMode(e.target.checked);
+                          if (!e.target.checked) setForm((prev) => ({ ...prev, productCode: '' }));
+                        }}
+                      />
+                      Tự nhập mã
+                    </label>
+                  )}
+                </div>
+                {form.productId || manualCodeMode ? (
+                  <input
+                    required={manualCodeMode}
+                    disabled={Boolean(form.productId)}
+                    value={form.productCode}
+                    onChange={(e) => setForm({ ...form, productCode: e.target.value.toUpperCase() })}
+                    placeholder={indCfg.product.codePlaceholder}
+                  />
+                ) : (
+                  <input
+                    disabled
+                    readOnly
+                    value="Tự động tạo mã (SP-000001)"
+                    style={{ background: 'var(--bg-muted)', color: 'var(--text-muted)' }}
+                  />
+                )}
               </div>
               <div className="input-field">
                 <label>Tên sản phẩm *</label>
@@ -645,6 +708,40 @@ function ProductManagement() {
                   />
                 </div>
               )}
+              <div className="input-field">
+                <label>Trạng thái vòng đời (Lifecycle)</label>
+                <select
+                  value={form.lifecycleStatus}
+                  onChange={(e) => {
+                    const nextLife = e.target.value;
+                    const defaultVis =
+                      nextLife === 'ACTIVE'
+                        ? 'PUBLISHED'
+                        : nextLife === 'INCOMING_HOLD'
+                          ? 'COMING_SOON'
+                          : 'HIDDEN';
+                    setForm({ ...form, lifecycleStatus: nextLife, storefrontVisibility: defaultVis });
+                  }}
+                >
+                  <option value="DRAFT">Bản nháp (DRAFT)</option>
+                  <option value="INCOMING_HOLD">Tạm giữ nhập kho (INCOMING_HOLD)</option>
+                  <option value="ACTIVE">Đang mở bán (ACTIVE)</option>
+                  <option value="SUSPENDED">Tạm ngưng bán (SUSPENDED)</option>
+                  <option value="DISCONTINUED">Ngừng kinh doanh (DISCONTINUED)</option>
+                </select>
+              </div>
+              <div className="input-field">
+                <label>Hiển thị Storefront</label>
+                <select
+                  value={form.storefrontVisibility}
+                  onChange={(e) => setForm({ ...form, storefrontVisibility: e.target.value })}
+                >
+                  <option value="PUBLISHED">Hiển thị & Cho đặt mua (PUBLISHED)</option>
+                  <option value="COMING_SOON">Sắp ra mắt — Chỉ xem (COMING_SOON)</option>
+                  <option value="POS_ONLY">Chỉ bán tại quầy POS (POS_ONLY)</option>
+                  <option value="HIDDEN">Ẩn trên Storefront (HIDDEN)</option>
+                </select>
+              </div>
             </div>
           )}
 
@@ -988,6 +1085,29 @@ function ProductManagement() {
               <option key={code} value={code}>{TRACKING_TYPE_LABELS[code] || code}</option>
             ))}
           </select>
+          <select
+            className="filter-select"
+            value={lifecycleFilter}
+            onChange={(e) => { setLifecycleFilter(e.target.value); setPage(1); }}
+          >
+            <option value="">Tất cả vòng đời</option>
+            <option value="DRAFT">Bản nháp (DRAFT)</option>
+            <option value="INCOMING_HOLD">Tạm giữ nhập kho (HOLD)</option>
+            <option value="ACTIVE">Đang mở bán (ACTIVE)</option>
+            <option value="SUSPENDED">Tạm ngưng (SUSPENDED)</option>
+            <option value="DISCONTINUED">Ngừng KD (DISCONTINUED)</option>
+          </select>
+          <select
+            className="filter-select"
+            value={visibilityFilter}
+            onChange={(e) => { setVisibilityFilter(e.target.value); setPage(1); }}
+          >
+            <option value="">Tất cả kênh hiển thị</option>
+            <option value="PUBLISHED">Storefront công khai</option>
+            <option value="COMING_SOON">Sắp ra mắt</option>
+            <option value="POS_ONLY">Chỉ bán POS</option>
+            <option value="HIDDEN">Ẩn Storefront</option>
+          </select>
         </div>
       </div>
 
@@ -1029,6 +1149,21 @@ function ProductManagement() {
                 const maxPrice = prd.maxPrice ?? prd.MaxPrice ?? minPrice;
                 const img = prd.primaryImageUrl || prd.PrimaryImageUrl;
                 const active = prd.isActive ?? prd.IsActive ?? true;
+                const life = prd.lifecycleStatus || prd.LifecycleStatus || (active ? 'ACTIVE' : 'DISCONTINUED');
+                const vis = prd.storefrontVisibility || prd.StorefrontVisibility || (active ? 'PUBLISHED' : 'HIDDEN');
+                const lifeMeta = {
+                  DRAFT: { label: 'Bản nháp', cls: 'badge-neutral' },
+                  INCOMING_HOLD: { label: 'Tạm giữ nhập', cls: 'badge-warning' },
+                  ACTIVE: { label: 'Đang mở bán', cls: 'badge-success' },
+                  SUSPENDED: { label: 'Tạm ngưng', cls: 'badge-warning' },
+                  DISCONTINUED: { label: 'Ngừng KD', cls: 'badge-error' },
+                }[life] || { label: life, cls: 'badge-neutral' };
+                const visLabel = {
+                  PUBLISHED: 'Storefront',
+                  COMING_SOON: 'Sắp ra mắt',
+                  POS_ONLY: 'Chỉ POS',
+                  HIDDEN: 'Ẩn Web',
+                }[vis] || vis;
 
                 return (
                   <tr key={id}>
@@ -1081,9 +1216,10 @@ function ProductManagement() {
                       </strong>
                     </td>
                     <td>
-                      <span className={`badge ${active ? 'badge-success' : 'badge-neutral'}`}>
-                        {active ? 'Đang bán' : 'Ngừng bán'}
-                      </span>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 4, alignItems: 'flex-start' }}>
+                        <span className={`badge ${lifeMeta.cls}`}>{lifeMeta.label}</span>
+                        <span className="badge badge-info" style={{ fontSize: '0.68rem' }}>{visLabel}</span>
+                      </div>
                     </td>
                     <td>
                       <div className="actions-cell">
@@ -1093,6 +1229,26 @@ function ProductManagement() {
                         <button type="button" className="btn-icon-sm" title="Thông số, Biến thể & Quy đổi UoM" onClick={() => handleInspectProduct(id)}>
                           <ArrowRightLeft size={14} />
                         </button>
+                        {life !== 'ACTIVE' && life !== 'DISCONTINUED' && (
+                          <button
+                            type="button"
+                            className="btn-icon-sm text-success"
+                            title="Mở bán ngay (ACTIVE / PUBLISHED)"
+                            onClick={() => handleLifecycleChange(id, name, 'ACTIVE', 'PUBLISHED')}
+                          >
+                            <CheckCircle size={14} />
+                          </button>
+                        )}
+                        {life === 'ACTIVE' && (
+                          <button
+                            type="button"
+                            className="btn-icon-sm text-warning"
+                            title="Tạm ngưng bán (SUSPENDED / HIDDEN)"
+                            onClick={() => handleLifecycleChange(id, name, 'SUSPENDED', 'HIDDEN')}
+                          >
+                            <AlertCircle size={14} />
+                          </button>
+                        )}
                         {active && (
                           <button type="button" className="btn-icon-sm text-error" title="Ngừng kinh doanh" onClick={() => handleDeactivate(id, name)}>
                             <Trash2 size={14} />

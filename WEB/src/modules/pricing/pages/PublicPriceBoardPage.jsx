@@ -1,61 +1,57 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { Clock, RefreshCw, Sparkles, TrendingDown, TrendingUp } from 'lucide-react';
+import { Clock, Package, RefreshCw, Sparkles, TrendingDown, TrendingUp } from 'lucide-react';
 import { catalogService } from '../../../services/catalogService';
+import { useTenantAuth } from '../../../context/TenantAuthContext';
+import { getIndustryCapabilities } from '../../../config/industryCapabilities';
+import { useIndustryTerminology } from '../../../context/TerminologyContext';
+import './PublicPriceBoard.css';
 
 const fmt = (n) => Math.round(Number(n) || 0).toLocaleString('vi-VN');
 
-const THEME_STYLES = {
-  gold: {
-    bg: 'linear-gradient(135deg, #1a0f00 0%, #3b1f04 45%, #1c1104 100%)',
-    panelBg: 'rgba(255, 251, 235, 0.06)',
-    border: 'rgba(245, 158, 11, 0.35)',
-    accent: '#fbbf24',
-    sellColor: '#fde68a',
-    buyColor: '#86efac',
-    text: '#fef3c7',
-    muted: '#d6bc8b',
-  },
-  fresh: {
-    bg: 'linear-gradient(135deg, #052e16 0%, #064e3b 50%, #022c22 100%)',
-    panelBg: 'rgba(236, 253, 245, 0.07)',
-    border: 'rgba(52, 211, 153, 0.35)',
-    accent: '#34d399',
-    sellColor: '#a7f3d0',
-    buyColor: '#93c5fd',
-    text: '#ecfdf5',
-    muted: '#99d5be',
-  },
-  retail: {
-    bg: 'linear-gradient(135deg, #0f172a 0%, #1e293b 55%, #0f172a 100%)',
-    panelBg: 'rgba(248, 250, 252, 0.06)',
-    border: 'rgba(96, 165, 250, 0.32)',
-    accent: '#60a5fa',
-    sellColor: '#93c5fd',
-    buyColor: '#86efac',
-    text: '#f8fafc',
-    muted: '#94a3b8',
-  },
-};
-
 /**
- * Màn hình Bảng Giá Niêm Yết công khai dành cho TV / Kiosk cửa hàng (/price-board).
+ * Màn hình Bảng Giá Niêm Yết / Storefront Showcase công khai dành cho TV & Màn hình phụ (/price-board).
  * - Không cần đăng nhập, KHÔNG sidebar quản trị, tự động làm mới mỗi 30 giây.
- * - TUYỆT ĐỐI không nhận hoặc hiển thị bất kỳ dữ liệu giá vốn / biên lợi nhuận nào (AC-P04).
+ * - TUYỆT ĐỐI 0 dữ liệu giá vốn / biên lợi nhuận (AC-P04).
+ * - Tự động chuyển sang Storefront Showcase (sản phẩm nổi bật) cho các ngành không dùng bảng giá ngày (VD: PC, Mobile, Fashion).
  */
 export default function PublicPriceBoardPage({ overrideOrgCode, overrideTheme, embedded = false }) {
   const [searchParams] = useSearchParams();
-  const orgCode = overrideOrgCode || searchParams.get('org') || searchParams.get('orgCode') || 'STORE-JEWELRY';
+  const { activeOrg } = useTenantAuth();
+
+  const orgCode = overrideOrgCode || searchParams.get('org') || searchParams.get('orgCode') || activeOrg?.organizationCode || '';
   const branchCode = searchParams.get('branch') || searchParams.get('branchCode') || '';
   const dateParam = searchParams.get('date') || '';
   const themeParam = overrideTheme || searchParams.get('theme') || '';
 
   const [data, setData] = useState({ organization: null, items: [], updatedTodayCount: 0, carriedForwardCount: 0 });
+  const [showcaseItems, setShowcaseItems] = useState([]);
   const [clock, setClock] = useState(() => new Date());
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
+  // DEF-V9-002: Cô lập hoàn toàn ngữ cảnh tổ chức theo ?org= (không mượn activeOrg trong localStorage khi khác orgCode)
+  const isDifferentOrg = Boolean(
+    orgCode &&
+    activeOrg?.organizationCode &&
+    orgCode.trim().toUpperCase() !== String(activeOrg.organizationCode).trim().toUpperCase()
+  );
+  const resolvedIndustry =
+    data?.organization?.primaryIndustryCode ||
+    (isDifferentOrg ? '' : activeOrg?.primaryIndustryCode || '');
+  const resolvedOrgId =
+    data?.organization?.organizationId ||
+    (isDifferentOrg ? '' : activeOrg?.organizationId || '');
+
+  const { t } = useIndustryTerminology(resolvedIndustry, resolvedOrgId);
+  const capabilities = useMemo(() => getIndustryCapabilities(resolvedIndustry), [resolvedIndustry]);
+
   const loadData = useCallback(async () => {
+    if (!orgCode) {
+      setLoading(false);
+      setError('Vui lòng chọn cửa hàng hoặc truyền tham số ?org=<MA_CUA_HANG> để hiển thị Bảng giá.');
+      return;
+    }
     try {
       const res = await catalogService.getPublicPriceBoard({
         orgCode,
@@ -64,12 +60,32 @@ export default function PublicPriceBoardPage({ overrideOrgCode, overrideTheme, e
       });
       setData(res);
       setError('');
+
+      const ind = res?.organization?.primaryIndustryCode || (isDifferentOrg ? '' : activeOrg?.primaryIndustryCode || '');
+      const caps = getIndustryCapabilities(ind);
+      if (!caps.hasDailyPriceBoard || !res?.items || res.items.length === 0) {
+        const orgId = res?.organization?.organizationId || (isDifferentOrg ? '' : activeOrg?.organizationId || '');
+        if (orgId) {
+          const paged = await catalogService
+            .getProductsPaged({
+              organizationId: orgId,
+              forStorefront: true,
+              page: 1,
+              pageSize: 8,
+              sortBy: 'newest',
+            })
+            .catch(() => ({ items: [] }));
+          setShowcaseItems(Array.isArray(paged?.items) ? paged.items : []);
+        }
+      } else {
+        setShowcaseItems([]);
+      }
     } catch (err) {
-      setError(err?.message || 'Không tải được Bảng Giá Niêm Yết.');
+      setError(err?.message || 'Không tải được dữ liệu hiển thị cửa hàng.');
     } finally {
       setLoading(false);
     }
-  }, [orgCode, branchCode, dateParam]);
+  }, [orgCode, branchCode, dateParam, isDifferentOrg, activeOrg?.organizationId, activeOrg?.primaryIndustryCode]);
 
   useEffect(() => {
     loadData();
@@ -82,73 +98,53 @@ export default function PublicPriceBoardPage({ overrideOrgCode, overrideTheme, e
   }, [loadData]);
 
   const resolvedThemeKey = useMemo(() => {
-    if (themeParam && THEME_STYLES[themeParam]) return themeParam;
-    const ind = data?.organization?.primaryIndustryCode || '';
-    if (ind === 'IND-JEWELRY') return 'gold';
-    if (ind === 'IND-FNB') return 'fresh';
-    return 'retail';
-  }, [themeParam, data]);
-
-  const palette = THEME_STYLES[resolvedThemeKey] || THEME_STYLES.gold;
-  const isJewelry = (data?.organization?.primaryIndustryCode || '') === 'IND-JEWELRY' || resolvedThemeKey === 'gold';
+    if (themeParam && ['gold', 'fresh', 'retail'].includes(themeParam)) return themeParam;
+    return capabilities.priceBoardTheme || 'retail';
+  }, [themeParam, capabilities]);
 
   const groupedItems = useMemo(() => {
     const map = new Map();
     (data.items || []).forEach((it) => {
-      const key = it.boardGroupName || 'BẢNG GIÁ NIÊM YẾT';
+      const key = it.boardGroupName || t('pricing.board.title', 'BẢNG GIÁ NIÊM YẾT');
       if (!map.has(key)) map.set(key, []);
       map.get(key).push(it);
     });
     return Array.from(map.entries());
-  }, [data.items]);
+  }, [data.items, t]);
+
+  const showShowcaseMode = !loading && groupedItems.length === 0 && (!capabilities.hasDailyPriceBoard || showcaseItems.length > 0);
+  const headingTitle = showShowcaseMode
+    ? t('display.idle.title', 'SẢN PHẨM NỔI BẬT & ƯU ĐÃI HÔM NAY')
+    : t('pricing.board.title', 'BẢNG GIÁ NIÊM YẾT HÔM NAY');
 
   return (
-    <div
-      style={{
-        minHeight: embedded ? '100%' : '100vh',
-        background: palette.bg,
-        color: palette.text,
-        padding: embedded ? '1.25rem' : '1.75rem 2.25rem',
-        fontFamily: 'system-ui, -apple-system, Segoe UI, Roboto, sans-serif',
-        display: 'flex',
-        flexDirection: 'column',
-        gap: '1.25rem',
-      }}
-    >
+    <div className={`public-board-root theme-${resolvedThemeKey}${embedded ? ' is-embedded' : ''}`}>
       {/* Header Banner */}
-      <div
-        style={{
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          flexWrap: 'wrap',
-          gap: '1rem',
-          borderBottom: `2px solid ${palette.border}`,
-          paddingBottom: '1rem',
-        }}
-      >
+      <div className="public-board-header">
         <div>
-          <div style={{ fontSize: '0.88rem', letterSpacing: 1.8, textTransform: 'uppercase', color: palette.accent, fontWeight: 700 }}>
-            {data?.organization?.organizationName || orgCode} {branchCode ? `· CHI NHÁNH ${branchCode}` : ''}
+          <div className="public-board-org">
+            {data?.organization?.organizationName || activeOrg?.organizationName || orgCode || 'ERP ELITE'}
+            {branchCode ? ` · CHI NHÁNH ${branchCode}` : ''}
           </div>
-          <h1 style={{ margin: '0.2rem 0 0', fontSize: embedded ? '1.75rem' : '2.3rem', fontWeight: 900, letterSpacing: 0.5 }}>
-            {isJewelry ? 'BẢNG GIÁ VÀNG & TRANG SỨC HÔM NAY' : 'BẢNG GIÁ NIÊM YẾT HÔM NAY'}
-          </h1>
-          {data?.organization?.hotline && (
-            <div style={{ fontSize: '0.88rem', color: palette.muted, marginTop: 4 }}>
-              Hotline: {data.organization.hotline} · {data.organization.headquarters || ''}
+          <h1 className="public-board-title">{headingTitle}</h1>
+          {(data?.organization?.hotline || activeOrg?.hotline) && (
+            <div className="public-board-muted" style={{ fontSize: '0.9rem', marginTop: 4 }}>
+              Hotline: {data?.organization?.hotline || activeOrg?.hotline}
+              {(data?.organization?.headquarters || activeOrg?.headquarters)
+                ? ` · ${data?.organization?.headquarters || activeOrg?.headquarters}`
+                : ''}
             </div>
           )}
         </div>
 
         <div style={{ textAlign: 'right' }}>
-          <div style={{ fontSize: '1.7rem', fontWeight: 800, display: 'inline-flex', alignItems: 'center', gap: 8, color: palette.accent }}>
+          <div className="public-board-clock">
             <Clock size={22} /> {clock.toLocaleTimeString('vi-VN')}
           </div>
-          <div style={{ fontSize: '0.92rem', color: palette.muted }}>
+          <div className="public-board-muted" style={{ fontSize: '0.92rem' }}>
             Ngày {clock.toLocaleDateString('vi-VN', { weekday: 'long', day: '2-digit', month: '2-digit', year: 'numeric' })}
           </div>
-          <div style={{ fontSize: '0.78rem', color: palette.muted, marginTop: 4, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+          <div className="public-board-muted" style={{ fontSize: '0.78rem', marginTop: 4, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
             <RefreshCw size={12} /> Tự động cập nhật 30 giây/lần · Đơn vị tính: VNĐ
           </div>
         </div>
@@ -160,9 +156,9 @@ export default function PublicPriceBoardPage({ overrideOrgCode, overrideTheme, e
           style={{
             padding: '1rem',
             borderRadius: 12,
-            background: 'rgba(220, 38, 38, 0.2)',
-            border: '1px solid rgba(248, 113, 113, 0.5)',
-            color: '#fecaca',
+            background: 'rgba(220, 38, 38, 0.22)',
+            border: '1px solid rgba(248, 113, 113, 0.55)',
+            color: '#fee2e2',
           }}
         >
           {error}
@@ -170,47 +166,75 @@ export default function PublicPriceBoardPage({ overrideOrgCode, overrideTheme, e
       )}
 
       {loading ? (
-        <div style={{ textAlign: 'center', padding: '4rem 1rem', fontSize: '1.2rem', color: palette.muted }}>
-          Đang tải Bảng Giá Niêm Yết...
+        <div className="public-board-muted" style={{ textAlign: 'center', padding: '4rem 1rem', fontSize: '1.2rem' }}>
+          Đang tải dữ liệu hiển thị cửa hàng...
         </div>
-      ) : groupedItems.length === 0 ? (
-        <div style={{ textAlign: 'center', padding: '4rem 1rem', fontSize: '1.1rem', color: palette.muted }}>
-          Chưa có mặt hàng nào được công bố lên Bảng Giá TV cho cửa hàng <strong>{orgCode}</strong>.
-        </div>
+      ) : showShowcaseMode ? (
+        showcaseItems.length > 0 ? (
+          <div className="public-board-showcase-grid">
+            {showcaseItems.map((p) => {
+              const price = Number(p.minPrice ?? p.MinPrice ?? 0);
+              const isComingSoon =
+                String(p.storefrontVisibility || p.StorefrontVisibility || '').toUpperCase() === 'COMING_SOON' ||
+                String(p.lifecycleStatus || p.LifecycleStatus || '').toUpperCase() === 'INCOMING_HOLD';
+              return (
+                <div key={p.productId || p.ProductId} className="public-board-showcase-card">
+                  <div className="public-board-showcase-thumb">
+                    {p.primaryImageUrl || p.PrimaryImageUrl ? (
+                      <img src={p.primaryImageUrl || p.PrimaryImageUrl} alt={p.productName || p.ProductName} />
+                    ) : (
+                      <Package size={42} style={{ opacity: 0.5 }} />
+                    )}
+                  </div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
+                    <span className="public-board-muted" style={{ fontSize: '0.76rem', fontWeight: 700 }}>
+                      {p.productCode || p.ProductCode}
+                    </span>
+                    {isComingSoon && (
+                      <span
+                        style={{
+                          fontSize: '0.7rem',
+                          fontWeight: 800,
+                          padding: '0.15rem 0.5rem',
+                          borderRadius: 999,
+                          background: '#f59e0b',
+                          color: '#111827',
+                        }}
+                      >
+                        {t('storefront.comingSoon.badge', 'Sắp ra mắt')}
+                      </span>
+                    )}
+                  </div>
+                  <div style={{ fontSize: '1.05rem', fontWeight: 800, lineHeight: 1.35, color: '#ffffff' }}>
+                    {p.productName || p.ProductName}
+                  </div>
+                  <div className="public-board-showcase-price" style={{ marginTop: 'auto' }}>
+                    {price > 0 ? `${fmt(price)}đ` : 'Liên hệ tại quầy'}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        ) : (
+          <div className="public-board-muted" style={{ textAlign: 'center', padding: '4rem 1rem', fontSize: '1.15rem' }}>
+            {t('display.idle.subtitle', 'Kính chào Quý khách! Nhân viên quầy sẵn sàng phục vụ.')}
+          </div>
+        )
       ) : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem', flex: 1 }}>
           {groupedItems.map(([groupName, items]) => (
-            <div
-              key={groupName}
-              style={{
-                background: palette.panelBg,
-                border: `1px solid ${palette.border}`,
-                borderRadius: 16,
-                overflow: 'hidden',
-              }}
-            >
-              <div
-                style={{
-                  padding: '0.7rem 1.25rem',
-                  background: 'rgba(0, 0, 0, 0.25)',
-                  borderBottom: `1px solid ${palette.border}`,
-                  fontWeight: 800,
-                  fontSize: '1.05rem',
-                  letterSpacing: 1,
-                  color: palette.accent,
-                }}
-              >
-                {groupName}
-              </div>
-
-              <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+            <div key={groupName} className="public-board-panel">
+              <div className="public-board-group-header">{groupName}</div>
+              <table className="public-board-table">
                 <thead>
-                  <tr style={{ borderBottom: `1px solid ${palette.border}`, fontSize: '0.9rem', color: palette.muted }}>
-                    <th style={{ textAlign: 'left', padding: '0.85rem 1.25rem' }}>Loại hàng / Mặt hàng</th>
-                    <th style={{ textAlign: 'center', padding: '0.85rem 0.75rem' }}>ĐVT</th>
-                    {isJewelry && <th style={{ textAlign: 'right', padding: '0.85rem 1.25rem' }}>MUA VÀO (VNĐ)</th>}
-                    <th style={{ textAlign: 'right', padding: '0.85rem 1.25rem' }}>BÁN RA (VNĐ)</th>
-                    <th style={{ textAlign: 'right', padding: '0.85rem 1.25rem' }}>BIẾN ĐỘNG</th>
+                  <tr>
+                    <th style={{ textAlign: 'left' }}>{t('pos.item.label', 'Mặt hàng')}</th>
+                    <th style={{ textAlign: 'center' }}>{t('pos.unit.label', 'ĐVT')}</th>
+                    {capabilities.priceBoardShowsBuyPrice && (
+                      <th style={{ textAlign: 'right' }}>{t('pricing.board.buyPrice', 'MUA VÀO')} (VNĐ)</th>
+                    )}
+                    <th style={{ textAlign: 'right' }}>{t('pricing.board.sellPrice', 'BÁN RA')} (VNĐ)</th>
+                    <th style={{ textAlign: 'right' }}>BIẾN ĐỘNG</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -221,12 +245,11 @@ export default function PublicPriceBoardPage({ overrideOrgCode, overrideTheme, e
                       <tr
                         key={it.itemCode}
                         style={{
-                          borderBottom: `1px solid ${palette.border}`,
-                          background: isToday ? 'rgba(251, 191, 36, 0.08)' : 'transparent',
+                          background: isToday ? 'rgba(251, 191, 36, 0.1)' : 'transparent',
                         }}
                       >
-                        <td style={{ padding: '1rem 1.25rem' }}>
-                          <div style={{ fontSize: '1.22rem', fontWeight: 800, display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                        <td>
+                          <div style={{ fontSize: '1.22rem', fontWeight: 800, display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', color: '#ffffff' }}>
                             <span>{it.itemName}</span>
                             {isToday && (
                               <span
@@ -234,7 +257,7 @@ export default function PublicPriceBoardPage({ overrideOrgCode, overrideTheme, e
                                   fontSize: '0.72rem',
                                   padding: '0.18rem 0.55rem',
                                   borderRadius: 999,
-                                  background: palette.accent,
+                                  background: 'var(--pb-accent)',
                                   color: '#111827',
                                   fontWeight: 800,
                                   display: 'inline-flex',
@@ -246,22 +269,23 @@ export default function PublicPriceBoardPage({ overrideOrgCode, overrideTheme, e
                               </span>
                             )}
                           </div>
-                          <div style={{ fontSize: '0.82rem', color: palette.muted, marginTop: 2 }}>
-                            {it.itemCode} {it.goldPurityPercent ? `· Hàm lượng ${it.goldPurityPercent}%` : ''}
+                          <div className="public-board-muted" style={{ fontSize: '0.82rem', marginTop: 2 }}>
+                            {it.itemCode}
+                            {capabilities.priceBoardShowsPurity && it.goldPurityPercent ? ` · Hàm lượng ${it.goldPurityPercent}%` : ''}
                           </div>
                         </td>
-                        <td style={{ textAlign: 'center', padding: '1rem 0.75rem', fontSize: '1rem', fontWeight: 700, color: palette.muted }}>
+                        <td className="public-board-muted" style={{ textAlign: 'center', fontSize: '1rem', fontWeight: 700 }}>
                           {it.unitCode}
                         </td>
-                        {isJewelry && (
-                          <td style={{ textAlign: 'right', padding: '1rem 1.25rem', fontSize: '1.45rem', fontWeight: 800, color: palette.buyColor, fontVariantNumeric: 'tabular-nums' }}>
+                        {capabilities.priceBoardShowsBuyPrice && (
+                          <td style={{ textAlign: 'right', fontSize: '1.45rem', fontWeight: 800, color: 'var(--pb-buy)', fontVariantNumeric: 'tabular-nums' }}>
                             {fmt(it.buyPrice)}
                           </td>
                         )}
-                        <td style={{ textAlign: 'right', padding: '1rem 1.25rem', fontSize: '1.55rem', fontWeight: 900, color: palette.sellColor, fontVariantNumeric: 'tabular-nums' }}>
+                        <td style={{ textAlign: 'right', fontSize: '1.55rem', fontWeight: 900, color: 'var(--pb-sell)', fontVariantNumeric: 'tabular-nums' }}>
                           {fmt(it.sellPrice)}
                         </td>
-                        <td style={{ textAlign: 'right', padding: '1rem 1.25rem', fontSize: '1rem', fontWeight: 700, whiteSpace: 'nowrap' }}>
+                        <td style={{ textAlign: 'right', fontSize: '1rem', fontWeight: 700, whiteSpace: 'nowrap' }}>
                           {delta > 0 ? (
                             <span style={{ color: '#4ade80', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
                               <TrendingUp size={16} /> +{fmt(delta)}
@@ -271,7 +295,7 @@ export default function PublicPriceBoardPage({ overrideOrgCode, overrideTheme, e
                               <TrendingDown size={16} /> {fmt(delta)}
                             </span>
                           ) : (
-                            <span style={{ color: palette.muted }}>—</span>
+                            <span className="public-board-muted">—</span>
                           )}
                         </td>
                       </tr>
@@ -284,8 +308,8 @@ export default function PublicPriceBoardPage({ overrideOrgCode, overrideTheme, e
         </div>
       )}
 
-      <div style={{ textAlign: 'center', fontSize: '0.82rem', color: palette.muted, paddingTop: 6 }}>
-        Giá niêm yết có thể thay đổi theo biến động thị trường · Kính chào Quý khách!
+      <div className="public-board-muted" style={{ textAlign: 'center', fontSize: '0.84rem', paddingTop: 6 }}>
+        {t('receipt.footer.note', 'Giá niêm yết công khai, minh bạch · Kính chào Quý khách!')}
       </div>
     </div>
   );

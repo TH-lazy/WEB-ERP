@@ -172,6 +172,7 @@ function ProductListingPage() {
         const paged = await catalogService.getProductsPaged({
           organizationId: activeOrg.organizationId,
           industryCode,
+          forStorefront: true,
           categoryId: matchedApiCat?.categoryId || undefined,
           brandId: selectedBrandId || undefined,
           minPrice: activePriceObj?.minPrice,
@@ -289,6 +290,8 @@ function ProductListingPage() {
           sku: p.sku || p.SKU || s?.sku || p.productCode,
           brandName: p.brandName || p.BrandName || s?.brandName || '',
           baseUnitCode: p.baseUnitCode || p.BaseUnitCode || s?.baseUnitCode || 'PCS',
+          lifecycleStatus: p.lifecycleStatus || p.LifecycleStatus || 'ACTIVE',
+          storefrontVisibility: p.storefrontVisibility || p.StorefrontVisibility || 'PUBLISHED',
           minPrice,
           originalPrice: origPrice > minPrice ? origPrice : 0,
           rating: s?.rating ?? 4.8,

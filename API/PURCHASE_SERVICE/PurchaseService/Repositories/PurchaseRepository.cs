@@ -71,15 +71,15 @@ namespace PurchaseService.Repositories
                 commandType: CommandType.StoredProcedure);
         }
 
-        public async Task<Guid> CreateSupplierAsync(Guid supplierId, CreateSupplierRequest req, Guid? organizationId = null)
+        public async Task<(Guid SupplierId, string SupplierCode)> CreateSupplierAsync(Guid supplierId, CreateSupplierRequest req, Guid? organizationId = null)
         {
             using var conn = _db.CreateConnection();
-            return await conn.QueryFirstAsync<Guid>(
+            var row = await conn.QueryFirstAsync<dynamic>(
                 "pur.usp_Supplier_Create",
                 new
                 {
                     SupplierId = supplierId,
-                    req.SupplierCode,
+                    SupplierCode = string.IsNullOrWhiteSpace(req.SupplierCode) ? null : req.SupplierCode.Trim(),
                     req.SupplierName,
                     req.CategoryId,
                     OrganizationId = organizationId ?? req.OrganizationId,
@@ -101,6 +101,7 @@ namespace PurchaseService.Repositories
                     req.WarrantyPolicyNotes
                 },
                 commandType: CommandType.StoredProcedure);
+            return ((Guid)row.SupplierId, (string)(row.SupplierCode ?? req.SupplierCode ?? string.Empty));
         }
 
         public async Task UpdateSupplierAsync(Guid supplierId, UpdateSupplierRequest req)

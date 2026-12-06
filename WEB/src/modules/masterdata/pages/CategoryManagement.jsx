@@ -176,7 +176,7 @@ function CategoryManagement() {
     e.preventDefault();
     if (!editModal) return;
 
-    if (editModal.mode === 'create') {
+    if (editModal.mode === 'create' && editModal.categoryCode.trim()) {
       const codeErr = validateMasterCode(editModal.categoryCode, 'Mã danh mục ngành');
       if (codeErr) {
         setModalTab('basic');
@@ -215,11 +215,12 @@ function CategoryManagement() {
         isActive: Boolean(editModal.isActive),
       };
       if (editModal.mode === 'create') {
-        await catalogService.createCategory({
+        const created = await catalogService.createCategory({
           categoryCode: editModal.categoryCode.trim().toUpperCase(),
           ...common,
         });
-        showToast('success', `Đã tạo danh mục "${common.categoryName}" kèm ${cleanedAttrs.length} thuộc tính kỹ thuật.`);
+        const genCode = created?.categoryCode || created?.CategoryCode || editModal.categoryCode.trim().toUpperCase();
+        showToast('success', `Đã tạo danh mục "${common.categoryName}"${genCode ? ` (${genCode})` : ''} kèm ${cleanedAttrs.length} thuộc tính kỹ thuật.`);
       } else {
         await catalogService.updateCategory(editModal.categoryId, common);
         showToast('success', `Đã cập nhật danh mục "${common.categoryName}".`);
@@ -513,11 +514,10 @@ function CategoryManagement() {
               {modalTab === 'basic' ? (
                 <div className="input-group-grid">
                   <div className="input-field">
-                    <label>Mã danh mục ngành *</label>
+                    <label>Mã danh mục ngành (để trống = Tự sinh DM-00001)</label>
                     <input
-                      required
                       disabled={editModal.mode === 'edit'}
-                      placeholder={modalIndustryCfg.category.codePlaceholder}
+                      placeholder="Để trống để hệ thống tự sinh (VD: DM-00001)"
                       value={editModal.categoryCode}
                       onChange={(e) => setEditModal({ ...editModal, categoryCode: e.target.value.toUpperCase() })}
                     />

@@ -209,7 +209,7 @@ function SupplierMgmt() {
     e.preventDefault();
     setFeedback(null);
 
-    if (!supForm.supplierId) {
+    if (!supForm.supplierId && supForm.supplierCode.trim()) {
       const codeErr = validateMasterCode(supForm.supplierCode, 'Mã nhà cung cấp');
       if (codeErr) {
         setSupFormTab('basic');
@@ -270,8 +270,9 @@ function SupplierMgmt() {
         await purchaseService.updateSupplier(supForm.supplierId, payload);
         setFeedback({ type: 'success', text: `Đã cập nhật nhà cung cấp "${payload.supplierName}".` });
       } else {
-        await purchaseService.createSupplier(payload);
-        setFeedback({ type: 'success', text: `Đã thêm mới nhà cung cấp ${payload.supplierCode} — ${payload.supplierName}.` });
+        const res = await purchaseService.createSupplier(payload);
+        const genCode = res?.data?.supplierCode || res?.supplierCode || payload.supplierCode;
+        setFeedback({ type: 'success', text: `Đã thêm mới nhà cung cấp ${genCode} — ${payload.supplierName}.` });
       }
       setShowSupplierForm(false);
       setSupForm(EMPTY_SUPPLIER_FORM);
@@ -426,13 +427,12 @@ function SupplierMgmt() {
           {supFormTab === 'basic' && (
             <div className="input-group-grid">
               <div className="input-field">
-                <label>Mã nhà cung cấp *</label>
+                <label>Mã nhà cung cấp (để trống = Tự sinh NCC-00001)</label>
                 <input
-                  required
                   disabled={Boolean(supForm.supplierId)}
                   value={supForm.supplierCode}
                   onChange={(e) => setSupForm({ ...supForm, supplierCode: e.target.value.toUpperCase() })}
-                  placeholder={indCfg.supplier.codePlaceholder}
+                  placeholder="Để trống để tự sinh (VD: NCC-00001)"
                 />
               </div>
               <div className="input-field">

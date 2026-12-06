@@ -54,9 +54,9 @@ namespace CrmService.Services
             catch (SqlException ex) { throw MapSqlException(ex); }
         }
 
-        public async Task<Guid> CreateCustomerAsync(CreateCustomerRequest req, Guid? organizationId = null)
+        public async Task<(Guid CustomerId, string CustomerCode)> CreateCustomerAsync(CreateCustomerRequest req, Guid? organizationId = null)
         {
-            req.CustomerCode = MasterDataValidator.ValidateCode(req.CustomerCode, "Mã khách hàng");
+            req.CustomerCode = MasterDataValidator.ValidateOptionalCode(req.CustomerCode, "Mã khách hàng");
             if (string.IsNullOrWhiteSpace(req.FullName))
                 throw new BusinessException("Họ tên khách hàng không được để trống.");
             MasterDataValidator.ValidateOptionalTaxCode(req.TaxCode);

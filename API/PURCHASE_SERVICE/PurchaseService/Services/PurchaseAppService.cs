@@ -44,9 +44,9 @@ namespace PurchaseService.Services
         public Task<IEnumerable<dynamic>> GetSuppliersAsync(string? search = null, Guid? categoryId = null, Guid? organizationId = null, string? cooperationStatus = null) =>
             _repo.GetSuppliersAsync(search, categoryId, organizationId, cooperationStatus);
 
-        public async Task<Guid> CreateSupplierAsync(CreateSupplierRequest req, Guid? organizationId = null)
+        public async Task<(Guid SupplierId, string SupplierCode)> CreateSupplierAsync(CreateSupplierRequest req, Guid? organizationId = null)
         {
-            req.SupplierCode = MasterDataValidator.ValidateCode(req.SupplierCode, "Mã nhà cung cấp");
+            req.SupplierCode = MasterDataValidator.ValidateOptionalCode(req.SupplierCode, "Mã nhà cung cấp");
             if (string.IsNullOrWhiteSpace(req.SupplierName))
                 throw new BusinessException("Tên nhà cung cấp không được để trống.");
             MasterDataValidator.ValidateOptionalTaxCode(req.TaxCode);
