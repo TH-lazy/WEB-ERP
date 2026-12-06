@@ -52,7 +52,10 @@
     "SQL/Table/16_V8_PosGrid_PriceBoard_Formulas_Cccd.sql",
     "SQL/Table/17_V9_UatGovernance_Terminology_Lifecycle_AutoCode.sql",
     "SQL/Table/18_V10_StorefrontOrderWorkflow_And_AdminFulfillment.sql",
-    "SQL/Table/19_V10_1_LiveHardening_StorageLocations_And_Utf8Fix.sql"
+    "SQL/Table/19_V10_1_LiveHardening_StorageLocations_And_Utf8Fix.sql",
+    "SQL/Table/20_V11_PrintDb_Foundation.sql",
+    "SQL/Table/21_V11_Iam_PrintPermissions.sql",
+    "SQL/Func/10_Print.sql"
   ],
   "services": [
     {
@@ -110,6 +113,13 @@
       "dir": "API/ACCOUNTING_SERVICE/AccountingService",
       "port": 5108,
       "processName": "AccountingService"
+    },
+    {
+      "name": "PrintService",
+      "kind": "dotnet",
+      "dir": "API/PRINT_SERVICE/PrintService",
+      "port": 5109,
+      "processName": "PrintService"
     },
     {
       "name": "InventoryService",

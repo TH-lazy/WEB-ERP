@@ -1,0 +1,353 @@
+using System.Diagnostics;
+using System.Text.Json;
+using ERP.BuildingBlocks.Exceptions;
+using Microsoft.Data.SqlClient;
+using PrintService.Models;
+using PrintService.Repositories;
+
+namespace PrintService.Services
+{
+    public class PrintAppService
+    {
+        private readonly PrintRepository _repo;
+        private readonly PrintDocumentRenderer _renderer;
+        private readonly string _archiveRoot;
+
+        public PrintAppService(PrintRepository repo, PrintDocumentRenderer renderer, IWebHostEnvironment env)
+        {
+            _repo = repo;
+            _renderer = renderer;
+            _archiveRoot = Path.Combine(env.ContentRootPath, "Storage", "PrintArchives");
+            Directory.CreateDirectory(_archiveRoot);
+        }
+
+        public Task<IReadOnlyList<DatasetSchemaDto>> GetDatasetsAsync(string? documentType, string? templateKind)
+            => _repo.GetDatasetsAsync(documentType, templateKind);
+
+        public Task<IReadOnlyList<PrintTemplateSummaryDto>> GetEffectiveTemplatesAsync(
+            Guid organizationId, string? documentType, string? templateKind, string? industryCode)
+            => _repo.GetEffectiveTemplatesAsync(organizationId, documentType, templateKind, industryCode);
+
+        public async Task<PrintTemplateDetailDto> GetTemplateByIdAsync(Guid organizationId, Guid templateId)
+        {
+            return await _repo.GetTemplateByIdAsync(organizationId, templateId)
+                ?? throw new NotFoundException($"Không tìm thấy mẫu in '{templateId}'.");
+        }
+
+        public async Task<PrintTemplateDetailDto> CloneTemplateAsync(
+            Guid organizationId, Guid sourceTemplateId, CloneTemplateRequest req, string actorUsername)
+        {
+            try
+            {
+                return await _repo.CloneTemplateAsync(organizationId, sourceTemplateId, req, actorUsername)
+                    ?? throw new BusinessException("Không thể nhân bản mẫu in.");
+            }
+            catch (SqlException ex)
+            {
+                throw TranslateSqlException(ex);
+            }
+        }
+
+        public async Task<PrintTemplateVersionDto> CreateDraftVersionAsync(
+            Guid organizationId, Guid templateId, string? changeSummary, string actorUsername)
+        {
+            try
+            {
+                return await _repo.CreateDraftVersionAsync(organizationId, templateId, changeSummary, actorUsername)
+                    ?? throw new BusinessException("Không thể tạo phiên bản nháp.");
+            }
+            catch (SqlException ex)
+            {
+                throw TranslateSqlException(ex);
+            }
+        }
+
+        public async Task<PrintTemplateVersionDto> SaveDraftVersionAsync(
+            Guid organizationId, Guid templateId, Guid versionId, SaveDraftVersionRequest req, string actorUsername)
+        {
+            PrintDocumentRenderer.ValidateLayoutSafety(req.LayoutJson, req.PaperConfigJson);
+            try
+            {
+                return await _repo.SaveDraftVersionAsync(organizationId, templateId, versionId, req, actorUsername)
+                    ?? throw new BusinessException("Không thể lưu phiên bản nháp.");
+            }
+            catch (SqlException ex)
+            {
+                throw TranslateSqlException(ex);
+            }
+        }
+
+        public async Task<PrintTemplateDetailDto> PublishVersionAsync(
+            Guid organizationId, Guid templateId, Guid versionId, bool setAsDefault, string actorUsername)
+        {
+            try
+            {
+                return await _repo.PublishVersionAsync(organizationId, templateId, versionId, setAsDefault, actorUsername)
+                    ?? throw new BusinessException("Không thể xuất bản phiên bản mẫu in.");
+            }
+            catch (SqlException ex)
+            {
+                throw TranslateSqlException(ex);
+            }
+        }
+
+        public Task<IReadOnlyList<PrintPolicyDto>> GetPoliciesByOrgAsync(Guid organizationId)
+            => _repo.GetPoliciesByOrgAsync(organizationId);
+
+        public async Task<PrintPolicyDto> UpsertPolicyAsync(
+            Guid organizationId, string documentType, UpsertPrintPolicyRequest req, string actorUsername)
+        {
+            if (req.HardMaxPrints > 0 && req.MaxFreePrints > req.HardMaxPrints)
+                throw new BusinessException("Ngưỡng in miễn phí (MaxFreePrints) không được lớn hơn giới hạn cứng (HardMaxPrints).");
+
+            try
+            {
+                return await _repo.UpsertPolicyAsync(organizationId, documentType, req, actorUsername)
+                    ?? throw new BusinessException("Không thể lưu chính sách in ấn.");
+            }
+            catch (SqlException ex)
+            {
+                throw TranslateSqlException(ex);
+            }
+        }
+
+        public async Task<object> PreviewAsync(
+            Guid organizationId, PrintPreviewRequest req, string actorUsername, bool canViewCost)
+        {
+            string layoutJson;
+            string paperJson;
+
+            if (!string.IsNullOrWhiteSpace(req.LayoutJson))
+            {
+                layoutJson = req.LayoutJson;
+                paperJson = string.IsNullOrWhiteSpace(req.PaperConfigJson) ? "{}" : req.PaperConfigJson;
+            }
+            else if (req.TemplateId.HasValue)
+            {
+                var detail = await GetTemplateByIdAsync(organizationId, req.TemplateId.Value);
+                var activeVer = detail.Versions.FirstOrDefault(v => v.VersionId == detail.Template.ActiveVersionId)
+                    ?? detail.Versions.FirstOrDefault()
+                    ?? throw new NotFoundException("Mẫu in chưa có phiên bản khả dụng.");
+                layoutJson = activeVer.LayoutJson;
+                paperJson = activeVer.PaperConfigJson;
+            }
+            else
+            {
+                throw new BusinessException("Cần cung cấp TemplateId hoặc LayoutJson để xem trước.");
+            }
+
+            var sanitized = PrintDocumentRenderer.SanitizePayloadForPermissions(req.Payload, canViewCost);
+            var html = _renderer.RenderDocumentHtml(layoutJson, paperJson, sanitized, new PrintRenderContext
+            {
+                PrintJobNo = "PREVIEW",
+                PrintSequenceNo = 0,
+                ActorUsername = actorUsername,
+                IsPreview = true,
+                CanViewCost = canViewCost
+            });
+
+            return new { renderedHtml = html, watermarkApplied = "BẢN XEM TRƯỚC — KHÔNG CÓ GIÁ TRỊ CHỨNG TỪ" };
+        }
+
+        public async Task<ExecutePrintJobResponse> ExecutePrintJobAsync(
+            Guid organizationId,
+            ExecutePrintJobRequest req,
+            Guid? actorUserId,
+            string actorUsername,
+            string? actorRoleCode,
+            bool hasUnlimitedReprint,
+            bool canViewCost,
+            string? clientIp)
+        {
+            var sw = Stopwatch.StartNew();
+            var idempotencyKey = req.IdempotencyKey.HasValue && req.IdempotencyKey.Value != Guid.Empty
+                ? req.IdempotencyKey.Value
+                : Guid.NewGuid();
+
+            ReservedPrintJobRow reserved;
+            try
+            {
+                reserved = await _repo.ReserveAndEvaluatePrintJobAsync(
+                    organizationId, idempotencyKey, req, actorUserId, actorUsername, actorRoleCode, hasUnlimitedReprint, clientIp)
+                    ?? throw new BusinessException("Không thể khởi tạo lệnh in.");
+            }
+            catch (SqlException ex)
+            {
+                throw TranslateSqlException(ex);
+            }
+
+            if (string.Equals(reserved.JobStatus, "PENDING_APPROVAL", StringComparison.OrdinalIgnoreCase))
+            {
+                sw.Stop();
+                return new ExecutePrintJobResponse
+                {
+                    PrintJobId = reserved.PrintJobId,
+                    PrintJobNo = reserved.PrintJobNo,
+                    PrintSequenceNo = reserved.PrintSequenceNo,
+                    JobStatus = reserved.JobStatus,
+                    IsIdempotentReplay = reserved.IsIdempotentReplay,
+                    RequiresApproval = true,
+                    IsAnomalyTriggered = reserved.IsAnomalyTriggered,
+                    TemplateCode = reserved.TemplateCodeSnapshot,
+                    TemplateName = reserved.TemplateNameSnapshot,
+                    TemplateVersionNo = reserved.TemplateVersionNo,
+                    WatermarkApplied = reserved.WatermarkApplied,
+                    RenderDurationMs = (int)sw.ElapsedMilliseconds
+                };
+            }
+
+            var sanitized = PrintDocumentRenderer.SanitizePayloadForPermissions(req.Payload, canViewCost);
+            var canonicalPayload = sanitized.ToJsonString();
+            var payloadHash = reserved.PayloadHashSha256 ?? PrintDocumentRenderer.ComputePayloadHashSha256(canonicalPayload);
+            var verifyCode = reserved.VerificationCode ?? PrintDocumentRenderer.GenerateVerificationCode(reserved.PrintJobId, payloadHash);
+
+            string renderedHtml = string.Empty;
+            if (string.Equals(reserved.EngineType, "REPORT_IR", StringComparison.OrdinalIgnoreCase))
+            {
+                renderedHtml = _renderer.RenderDocumentHtml(
+                    reserved.LayoutJson,
+                    reserved.PaperConfigJson,
+                    sanitized,
+                    new PrintRenderContext
+                    {
+                        PrintJobNo = reserved.PrintJobNo,
+                        PrintSequenceNo = reserved.PrintSequenceNo,
+                        WatermarkText = reserved.WatermarkApplied,
+                        VerificationCode = verifyCode,
+                        PayloadHashSha256 = payloadHash,
+                        ActorUsername = actorUsername,
+                        IsPreview = false,
+                        CanViewCost = canViewCost
+                    });
+            }
+
+            Guid? snapshotFileId = null;
+            bool snapshotArchived = false;
+            if (reserved.ArchivePdfOnFirstPrint && !reserved.IsIdempotentReplay && !string.IsNullOrWhiteSpace(renderedHtml))
+            {
+                snapshotFileId = Guid.NewGuid();
+                var orgDir = Path.Combine(_archiveRoot, organizationId.ToString("N"));
+                Directory.CreateDirectory(orgDir);
+                var archivePath = Path.Combine(orgDir, $"{reserved.PrintJobNo}_{snapshotFileId:N}.html");
+                await File.WriteAllTextAsync(archivePath, renderedHtml);
+                snapshotArchived = true;
+            }
+
+            sw.Stop();
+            var durationMs = (int)sw.ElapsedMilliseconds;
+
+            if (!reserved.IsIdempotentReplay)
+            {
+                var finalStatus = string.Equals(reserved.EngineType, "BARTENDER_BTW", StringComparison.OrdinalIgnoreCase)
+                    ? "DISPATCHED"
+                    : "PRINTED_CONFIRMED";
+
+                await _repo.CompletePrintJobAsync(
+                    organizationId,
+                    reserved.PrintJobId,
+                    finalStatus,
+                    payloadHash,
+                    verifyCode,
+                    snapshotFileId,
+                    durationMs,
+                    null,
+                    actorUsername);
+                reserved.JobStatus = finalStatus;
+            }
+
+            return new ExecutePrintJobResponse
+            {
+                PrintJobId = reserved.PrintJobId,
+                PrintJobNo = reserved.PrintJobNo,
+                PrintSequenceNo = reserved.PrintSequenceNo,
+                JobStatus = reserved.JobStatus,
+                IsIdempotentReplay = reserved.IsIdempotentReplay,
+                RequiresApproval = false,
+                IsAnomalyTriggered = reserved.IsAnomalyTriggered,
+                SnapshotArchived = snapshotArchived,
+                TemplateCode = reserved.TemplateCodeSnapshot,
+                TemplateName = reserved.TemplateNameSnapshot,
+                TemplateVersionNo = reserved.TemplateVersionNo,
+                WatermarkApplied = reserved.WatermarkApplied,
+                VerificationCode = verifyCode,
+                PayloadHashSha256 = payloadHash,
+                RenderedHtml = renderedHtml,
+                RenderDurationMs = durationMs
+            };
+        }
+
+        public async Task<dynamic> DecideReprintAsync(
+            Guid organizationId, Guid printJobId, DecideReprintRequest req, Guid? approverUserId, string approverUsername)
+        {
+            try
+            {
+                return await _repo.DecideReprintAsync(organizationId, printJobId, req.Decision, approverUserId, approverUsername, req.Comment)
+                    ?? throw new NotFoundException($"Không tìm thấy lệnh in '{printJobId}'.");
+            }
+            catch (SqlException ex)
+            {
+                throw TranslateSqlException(ex);
+            }
+        }
+
+        public async Task<object> GetAuditPagedAsync(
+            Guid organizationId,
+            string? documentType,
+            string? documentNo,
+            string? actorUsername,
+            string? jobStatus,
+            bool onlyReprints,
+            int page,
+            int pageSize)
+        {
+            var (items, summary) = await _repo.GetAuditPagedAsync(
+                organizationId, documentType, documentNo, actorUsername, jobStatus, onlyReprints, page, pageSize);
+            return new { items, summary, page, pageSize };
+        }
+
+        public async Task<object> GetDocumentHistoryAsync(Guid organizationId, string documentType, string documentId)
+        {
+            var (counter, history) = await _repo.GetDocumentHistoryAsync(organizationId, documentType, documentId);
+            return new { counter, history };
+        }
+
+        public async Task<object> VerifyByCodeAsync(string verificationCode)
+        {
+            if (string.IsNullOrWhiteSpace(verificationCode))
+                throw new BusinessException("Mã xác thực không được để trống.");
+
+            var row = await _repo.VerifyByCodeAsync(verificationCode)
+                ?? throw new NotFoundException($"Không tìm thấy chứng từ in tương ứng với mã xác thực '{verificationCode}'.");
+
+            return row;
+        }
+
+        public Task<IReadOnlyList<PrinterDeviceDto>> GetPrintersByOrgAsync(Guid organizationId)
+            => _repo.GetPrintersByOrgAsync(organizationId);
+
+        public async Task<PrinterDeviceDto> UpsertPrinterAsync(Guid organizationId, UpsertPrinterRequest req)
+        {
+            try
+            {
+                return await _repo.UpsertPrinterAsync(organizationId, req)
+                    ?? throw new BusinessException("Không thể lưu cấu hình máy in.");
+            }
+            catch (SqlException ex)
+            {
+                throw TranslateSqlException(ex);
+            }
+        }
+
+        public static Exception TranslateSqlException(SqlException ex) => ex.Number switch
+        {
+            50001 => new NotFoundException(ex.Message),
+            50002 => new BusinessException(ex.Message, "ERR_PRINT_VALIDATION"),
+            50003 => new BusinessException(ex.Message, "ERR_CONFLICT"),
+            50011 => new BusinessException(ex.Message, "ERR_PRINT_STATUS_NOT_ALLOWED"),
+            50012 => new BusinessException(ex.Message, "ERR_REPRINT_REASON_REQUIRED"),
+            50013 => new BusinessException(ex.Message, "ERR_REPRINT_APPROVAL_REQUIRED"),
+            50014 => new BusinessException(ex.Message, "ERR_REPRINT_HARD_LIMIT"),
+            _ => new BusinessException($"Lỗi dữ liệu PrintService ({ex.Number}): {ex.Message}")
+        };
+    }
+}

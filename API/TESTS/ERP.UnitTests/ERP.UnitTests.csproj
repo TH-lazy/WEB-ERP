@@ -22,6 +22,7 @@
     <ProjectReference Include="..\..\IDENTITY_SERVICE\IdentityService\IdentityService\IdentityService.csproj" />
     <ProjectReference Include="..\..\PRODUCT_SERVICE\ProductService\ProductService.csproj" />
     <ProjectReference Include="..\..\INVENTORY_SERVICE\InventoryService\InventoryService.csproj" />
+    <ProjectReference Include="..\..\PRINT_SERVICE\PrintService\PrintService.csproj" />
   </ItemGroup>
 
 </Project>
