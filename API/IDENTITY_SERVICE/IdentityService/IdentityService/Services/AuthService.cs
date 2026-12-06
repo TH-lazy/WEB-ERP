@@ -21,6 +21,7 @@ namespace IdentityService.Services
         private readonly IWebHostEnvironment _env;
         private readonly IAppCacheService _cache;
         private readonly IHttpClientFactory? _httpFactory;
+        private readonly ILogger<AuthService>? _logger;
 
         public AuthService(
             AuthRepository repo,
@@ -29,7 +30,8 @@ namespace IdentityService.Services
             IConfiguration config,
             IWebHostEnvironment env,
             IAppCacheService cache,
-            IHttpClientFactory? httpFactory = null)
+            IHttpClientFactory? httpFactory = null,
+            ILogger<AuthService>? logger = null)
         {
             _repo = repo;
             _iamRepo = iamRepo;
@@ -38,6 +40,7 @@ namespace IdentityService.Services
             _env = env;
             _cache = cache;
             _httpFactory = httpFactory;
+            _logger = logger;
         }
 
         public static (string FullName, string Phone, string Username, string? Email) ValidateCustomerRegistrationInput(RegisterCustomerRequest request)
@@ -115,7 +118,7 @@ namespace IdentityService.Services
                 throw new BusinessException(ex.Message);
             }
 
-            // Best-effort đồng bộ hồ sơ khách hàng sang CrmService (tự sinh mã KH-000001, không làm fail đăng ký nếu CRM tạm gián đoạn)
+            // H3 (BUG-LIVE-003): Đồng bộ khách hàng Storefront sang CrmService qua S2S internal endpoint có xác thực X-Internal-Service-Key
             if (_httpFactory != null)
             {
                 try
@@ -123,20 +126,31 @@ namespace IdentityService.Services
                     var crmClient = _httpFactory.CreateClient("CrmInternalApi");
                     if (crmClient.BaseAddress != null)
                     {
-                        crmClient.DefaultRequestHeaders.Remove("X-Organization-Id");
-                        crmClient.DefaultRequestHeaders.TryAddWithoutValidation("X-Organization-Id", targetOrg.OrganizationId.ToString());
-                        await crmClient.PostAsJsonAsync("/api/customers", new
+                        using var syncReq = new HttpRequestMessage(HttpMethod.Post, "/api/customers/internal/sync-storefront");
+                        syncReq.Headers.TryAddWithoutValidation("X-Organization-Id", targetOrg.OrganizationId.ToString());
+                        syncReq.Headers.TryAddWithoutValidation(InternalServiceKeyGuard.HeaderName, InternalServiceKeyGuard.ResolveExpectedKey(_config));
+                        syncReq.Content = JsonContent.Create(new
                         {
-                            customerCode = string.Empty,
+                            organizationId = targetOrg.OrganizationId,
                             fullName,
                             phone,
                             email,
-                            customerType = "INDIVIDUAL",
-                            notes = $"Khách hàng tự đăng ký Storefront ({username})"
+                            username
                         });
+                        using var syncRes = await crmClient.SendAsync(syncReq);
+                        if (!syncRes.IsSuccessStatusCode)
+                        {
+                            var body = await syncRes.Content.ReadAsStringAsync();
+                            _logger?.LogWarning(
+                                "Đồng bộ khách hàng Storefront {Phone} (Org={OrgId}) sang CRM thất bại HTTP {Status}: {Body}",
+                                phone, targetOrg.OrganizationId, (int)syncRes.StatusCode, body);
+                        }
                     }
                 }
-                catch { /* Best-effort CRM sync */ }
+                catch (Exception ex)
+                {
+                    _logger?.LogWarning(ex, "Lỗi kết nối khi đồng bộ khách hàng Storefront {Phone} (Org={OrgId}) sang CrmService.", phone, targetOrg.OrganizationId);
+                }
             }
 
             // Cấp phiên & JWT ngay sau khi đăng ký thành công (AccountType = CUSTOMER, 0 quyền Staff!)

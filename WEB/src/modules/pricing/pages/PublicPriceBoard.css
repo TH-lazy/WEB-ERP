@@ -62,10 +62,21 @@
   display: flex;
   justify-content: space-between;
   align-items: center;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   gap: 1rem;
   border-bottom: 2px solid var(--pb-border);
   padding-bottom: 1rem;
+}
+
+.public-board-header > :last-child {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+@media (max-width: 1023px) {
+  .public-board-header {
+    flex-wrap: wrap;
+  }
 }
 
 .public-board-org {

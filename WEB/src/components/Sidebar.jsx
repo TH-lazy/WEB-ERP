@@ -9,6 +9,7 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   Search,
+  SlidersHorizontal,
   X,
 } from 'lucide-react';
 import { useTenantAuth } from '../context/TenantAuthContext';
@@ -22,6 +23,43 @@ import {
   findDomainIdByPath,
   normalizeVi,
 } from '../config/adminNavigation';
+import { getIndustryCapabilities } from '../config/industryCapabilities';
+
+// U4: Module-level TTL + in-flight dedupe cache (30s) khử gọi lặp dashboard-summary & pricing/matrix khi chuyển trang / StrictMode
+const BADGE_CACHE_TTL_MS = 30000;
+const badgeCacheMap = new Map();
+const badgeInFlightMap = new Map();
+
+function fetchOperationalBadgesDeduped(cacheKey, canViewAnalytics, canViewPricing) {
+  const now = Date.now();
+  const cached = badgeCacheMap.get(cacheKey);
+  if (cached && now - cached.ts < BADGE_CACHE_TTL_MS) {
+    return Promise.resolve(cached.data);
+  }
+  const existing = badgeInFlightMap.get(cacheKey);
+  if (existing) return existing;
+
+  const promise = Promise.allSettled([
+    canViewAnalytics ? inventoryService.getDashboardSummary({ lowThreshold: 10 }) : Promise.resolve(null),
+    canViewPricing ? catalogService.getPricingMatrix({ marginStatus: 'LOSS', page: 1, pageSize: 1 }) : Promise.resolve(null),
+  ])
+    .then(([invRes, priceRes]) => {
+      const invKpi = invRes.status === 'fulfilled' ? invRes.value?.kpi : null;
+      const priceSum = priceRes.status === 'fulfilled' ? priceRes.value?.summary : null;
+      const data = {
+        lowStockCount: Number(invKpi?.lowStockCount ?? invKpi?.LowStockCount ?? 0),
+        lossSkuCount: Number(priceSum?.lossSkuCount ?? priceSum?.LossSkuCount ?? 0),
+      };
+      badgeCacheMap.set(cacheKey, { ts: Date.now(), data });
+      return data;
+    })
+    .finally(() => {
+      badgeInFlightMap.delete(cacheKey);
+    });
+
+  badgeInFlightMap.set(cacheKey, promise);
+  return promise;
+}
 import './Sidebar.css';
 
 // Giữ export tương thích ngược nếu module khác từng import ADMIN_MENU_GROUPS
@@ -98,9 +136,10 @@ function Sidebar({ mobileOpen = false, onCloseMobile }) {
     };
   }, [flyoutGroupId]);
 
-  // DEF-V7-008: Chỉ gọi API Operational Badges khi user có đúng permission tương ứng (0 lỗi 403 trên Network/Console)
+  // DEF-V7-008 + U4: Chỉ gọi khi đủ quyền & khử gọi trùng bằng 30s TTL + in-flight cache
+  const adminUsernameKey = adminUser?.username || '';
   useEffect(() => {
-    if (!activeOrgId || !adminUser) return undefined;
+    if (!activeOrgId || !adminUsernameKey) return undefined;
     const canViewAnalytics = hasPermission('report.analytics.view');
     const canViewPricing = hasPermission('pricing.prices.view');
     if (!canViewAnalytics && !canViewPricing) {
@@ -108,28 +147,14 @@ function Sidebar({ mobileOpen = false, onCloseMobile }) {
     }
 
     let alive = true;
-    const tasks = [
-      canViewAnalytics
-        ? inventoryService.getDashboardSummary({ lowThreshold: 10 })
-        : Promise.resolve(null),
-      canViewPricing
-        ? catalogService.getPricingMatrix({ marginStatus: 'LOSS', page: 1, pageSize: 1 })
-        : Promise.resolve(null),
-    ];
-
-    Promise.allSettled(tasks).then(([invRes, priceRes]) => {
-      if (!alive) return;
-      const invKpi = invRes.status === 'fulfilled' ? invRes.value?.kpi : null;
-      const priceSum = priceRes.status === 'fulfilled' ? priceRes.value?.summary : null;
-      setBadges({
-        lowStockCount: Number(invKpi?.lowStockCount ?? invKpi?.LowStockCount ?? 0),
-        lossSkuCount: Number(priceSum?.lossSkuCount ?? priceSum?.LossSkuCount ?? 0),
-      });
+    const cacheKey = `${activeOrgId}:${adminUsernameKey}:${canViewAnalytics ? 1 : 0}:${canViewPricing ? 1 : 0}`;
+    fetchOperationalBadgesDeduped(cacheKey, canViewAnalytics, canViewPricing).then((data) => {
+      if (alive && data) setBadges(data);
     });
     return () => {
       alive = false;
     };
-  }, [activeOrgId, adminUser, hasPermission]);
+  }, [activeOrgId, adminUsernameKey, hasPermission]);
 
   const visiblePinned = useMemo(
     () => ADMIN_PINNED_ITEMS.filter((item) => canAccessNavItem(item, hasAdminGroup, hasPermission)),
@@ -139,7 +164,11 @@ function Sidebar({ mobileOpen = false, onCloseMobile }) {
   const normalizedQuery = normalizeVi(filterText);
 
   const visibleGroups = useMemo(() => {
-    return ADMIN_DOMAIN_GROUPS.map((group) => {
+    const industryCap = getIndustryCapabilities(activeOrg?.primaryIndustryCode);
+    const deferDailyPriceItems = !industryCap.hasDailyPriceBoard;
+    const advancedPricingItems = [];
+
+    const mainGroups = ADMIN_DOMAIN_GROUPS.map((group) => {
       const accessible = group.items
         .filter((item) => canAccessNavItem(item, hasAdminGroup, hasPermission))
         .map((item) => ({
@@ -147,15 +176,46 @@ function Sidebar({ mobileOpen = false, onCloseMobile }) {
           displayLabel: item.dynamicLabel ? item.dynamicLabel(activeOrg) : item.label,
         }));
 
+      const kept = [];
+      accessible.forEach((item) => {
+        if (deferDailyPriceItems && item.requiresDailyPriceBoard) {
+          advancedPricingItems.push(item);
+        } else {
+          kept.push(item);
+        }
+      });
+
       const matched = normalizedQuery
-        ? accessible.filter((item) => {
+        ? kept.filter((item) => {
             const hay = normalizeVi(`${item.displayLabel} ${item.keywords || ''} ${group.title} ${item.path}`);
             return hay.includes(normalizedQuery);
           })
-        : accessible;
+        : kept;
 
       return { ...group, items: matched };
     }).filter((group) => group.items.length > 0);
+
+    // U3: Gom gọn 3 mục giá phiên/công thức vào nhóm phụ cho các ngành giá cố định (IND-PC, IND-MOBILE, IND-FASHION...)
+    if (advancedPricingItems.length > 0) {
+      const matchedAdv = normalizedQuery
+        ? advancedPricingItems.filter((item) => {
+            const hay = normalizeVi(`${item.displayLabel} ${item.keywords || ''} cau hinh gia nang cao ${item.path}`);
+            return hay.includes(normalizedQuery);
+          })
+        : advancedPricingItems;
+      if (matchedAdv.length > 0) {
+        mainGroups.push({
+          id: 'ADVANCED_PRICING',
+          title: 'Cấu hình Giá nâng cao',
+          shortTitle: 'Giá nâng cao',
+          icon: SlidersHorizontal,
+          defaultOpen: false,
+          items: matchedAdv,
+        });
+      }
+    }
+
+    return mainGroups;
   }, [activeOrg, hasAdminGroup, hasPermission, normalizedQuery]);
 
   const toggleGroup = (groupId) => {

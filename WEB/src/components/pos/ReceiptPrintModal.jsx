@@ -215,7 +215,9 @@ export default function ReceiptPrintModal({
                 {activeTemplate.showFees && (
                   <th style={{ textAlign: 'right', padding: '5px 3px' }}>{activeTemplate.feeColumnLabel || t('pos.fee.primary.label', 'Phụ phí')}</th>
                 )}
-                <th style={{ textAlign: 'right', padding: '5px 3px' }}>{t('pos.lineTotal.label', 'Thành tiền')}</th>
+                <th style={{ textAlign: 'right', padding: '5px 3px' }}>
+                  {taxAmount > 0 ? `${t('pos.lineTotal.label', 'Thành tiền')} (gồm VAT)` : t('pos.lineTotal.label', 'Thành tiền')}
+                </th>
               </tr>
             </thead>
             <tbody>

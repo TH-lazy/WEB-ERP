@@ -8,6 +8,19 @@ import { UNIT_LABELS_VI } from '../industryStorefrontConfig';
 const FALLBACK_IMG =
   'https://images.unsplash.com/photo-1517336714731-489689fd1ca8?w=480&auto=format&fit=crop&q=70';
 
+function isTechnicalCategoryCode(raw) {
+  const s = String(raw || '').trim();
+  if (!s) return true;
+  // Nhận diện mã danh mục nội bộ dạng M04CMR.TN.WC(S), M03.Case.Nguon.Tan, 02a1.XYZ...
+  return /^M\d{2}/i.test(s) || /^\d{2}[a-z]\d\./i.test(s) || (s.includes('.') && !s.includes(' '));
+}
+
+function formatFriendlyCategoryLabel(rawCat, brandName, industryCode) {
+  if (rawCat && !isTechnicalCategoryCode(rawCat)) return rawCat;
+  if (brandName && !isTechnicalCategoryCode(brandName)) return brandName;
+  return INDUSTRY_CATALOG[industryCode]?.shortName || 'Sản phẩm chính hãng';
+}
+
 function extractSpecHighlights(product, industryCode) {
   const specs = product.specs || {};
   const attrs = product.attrs || {};
@@ -29,7 +42,6 @@ function extractSpecHighlights(product, industryCode) {
     if (cpu) out.push(String(cpu).slice(0, 18));
     if (ram) out.push(`RAM ${ram}`);
     if (gpu && gpu !== 'Tích hợp') out.push(String(gpu).slice(0, 16));
-    if (out.length === 0 && product.categoryName) out.push(product.categoryName);
     return out.slice(0, 3);
   }
 
@@ -50,7 +62,6 @@ function extractSpecHighlights(product, industryCode) {
     const tech = attrs.tech || specs['Loại TV'];
     if (power) out.push(String(power).slice(0, 18));
     if (tech) out.push(String(tech).slice(0, 18));
-    if (out.length === 0 && product.categoryName) out.push(product.categoryName);
     return out.slice(0, 2);
   }
 
@@ -154,7 +165,7 @@ function IndustryProductCard({ product, industryCode, onQuickAdd }) {
 
       <div className="sf-product-body">
         <div className="sf-product-meta">
-          {product.categoryName || product.brandName || INDUSTRY_CATALOG[code]?.shortName}
+          {formatFriendlyCategoryLabel(product.categoryName, product.brandName, code)}
         </div>
 
         <Link to={`/products/${product.productId}`}>

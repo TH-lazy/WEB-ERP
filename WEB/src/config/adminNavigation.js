@@ -114,6 +114,7 @@ export const ADMIN_DOMAIN_GROUPS = [
         icon: Scale,
         legacyGroup: 'SALES',
         permission: 'order.orders.create',
+        requiresDailyPriceBoard: true,
         keywords: 'vang can ky cong thuc thoi diem thu doi',
       },
       {
@@ -195,6 +196,7 @@ export const ADMIN_DOMAIN_GROUPS = [
         icon: Tv,
         legacyGroup: 'MANAGE',
         permission: 'pricing.prices.view',
+        requiresDailyPriceBoard: true,
         keywords: 'bang gia ngay phien vang tuoi song tv board carry forward',
       },
       {
@@ -205,6 +207,7 @@ export const ADMIN_DOMAIN_GROUPS = [
         icon: SlidersHorizontal,
         legacyGroup: 'MANAGE',
         permission: 'pricing.prices.view',
+        requiresDailyPriceBoard: true,
         keywords: 'cong thuc tinh gia vang tlt tlh tlv ly chi gram nhom hang',
       },
       {

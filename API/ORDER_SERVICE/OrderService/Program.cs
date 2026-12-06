@@ -1,3 +1,4 @@
+using ERP.BuildingBlocks.Common;
 using ERP.BuildingBlocks.Messaging;
 using ERP.BuildingBlocks.Middleware;
 using ERP.BuildingBlocks.Observability;
@@ -11,7 +12,11 @@ using OrderService.Workers;
 
 var builder = WebApplication.CreateBuilder(args);
 
-builder.Services.AddControllers();
+builder.Services.AddControllers().AddJsonOptions(options =>
+{
+    options.JsonSerializerOptions.Converters.Add(new UtcDateTimeJsonConverter());
+    options.JsonSerializerOptions.Converters.Add(new NullableUtcDateTimeJsonConverter());
+});
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
 builder.Services.AddTransient<CorrelationIdDelegatingHandler>();

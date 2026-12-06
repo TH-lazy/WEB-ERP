@@ -4,6 +4,9 @@ import { orderService } from '../../../services/orderService';
 import { useTenantAuth } from '../../../context/TenantAuthContext';
 import Pagination from '../../../components/Pagination';
 import { formatVnd } from '../../../data/multiIndustrySeed';
+import { formatDateTimeVN } from '../../../utils/dateFormat';
+
+const INELIGIBLE_INVOICE_STATUSES = new Set(['PENDING_CONFIRMATION', 'CANCELLED', 'EXPIRED']);
 
 function InvoicePage() {
   const { activeOrg } = useTenantAuth();
@@ -20,17 +23,30 @@ function InvoicePage() {
     try {
       const [invRes, ordRes] = await Promise.all([
         orderService.getInvoices(page, pageSize),
-        orderService.getOrdersPaged({ page: 1, pageSize: 30 }),
+        orderService.getOrdersPaged({ page: 1, pageSize: 50 }),
       ]);
-      setInvoices({ items: invRes?.items || [], totalCount: Number(invRes?.totalCount || 0) });
-      setOrders(ordRes?.items || []);
-      if (ordRes?.items?.[0] && !selectedOrderId) {
-        setSelectedOrderId(ordRes.items[0].orderId || ordRes.items[0].OrderId);
-      }
+      const invItems = invRes?.items || [];
+      setInvoices({ items: invItems, totalCount: Number(invRes?.totalCount || 0) });
+
+      // U1: Lọc bỏ đơn CANCELLED / PENDING_CONFIRMATION / EXPIRED và đơn đã phát hành hóa đơn
+      const issuedOrderNos = new Set(
+        invItems.map((inv) => String(inv.orderNo || inv.OrderNo || '').trim().toUpperCase()).filter(Boolean)
+      );
+      const eligibleOrders = (ordRes?.items || []).filter((o) => {
+        const st = String(o.orderStatus || o.OrderStatus || '').toUpperCase();
+        const no = String(o.orderNo || o.OrderNo || '').trim().toUpperCase();
+        return !INELIGIBLE_INVOICE_STATUSES.has(st) && (!no || !issuedOrderNos.has(no));
+      });
+      setOrders(eligibleOrders);
+      // U4: Dùng functional updater để không đưa selectedOrderId vào deps -> khử gọi API lặp 2 lần khi mount
+      setSelectedOrderId((prev) => {
+        if (prev && eligibleOrders.some((o) => (o.orderId || o.OrderId) === prev)) return prev;
+        return eligibleOrders[0] ? (eligibleOrders[0].orderId || eligibleOrders[0].OrderId) : '';
+      });
     } catch {
       // ignore offline
     }
-  }, [page, pageSize, selectedOrderId]);
+  }, [page, pageSize]);
 
   useEffect(() => {
     const t = setTimeout(() => { loadData(); }, 0);
@@ -119,7 +135,14 @@ function InvoicePage() {
             ) : (
               invoices.items.map((inv) => (
                 <tr key={inv.invoiceId || inv.InvoiceId}>
-                  <td><code>{inv.invoiceNo || inv.InvoiceNo}</code></td>
+                  <td>
+                    <code>{inv.invoiceNo || inv.InvoiceNo}</code>
+                    {(inv.issuedAtUtc || inv.IssuedAtUtc || inv.createdAtUtc || inv.CreatedAtUtc) && (
+                      <div className="text-muted" style={{ fontSize: '0.73rem' }}>
+                        {formatDateTimeVN(inv.issuedAtUtc || inv.IssuedAtUtc || inv.createdAtUtc || inv.CreatedAtUtc)}
+                      </div>
+                    )}
+                  </td>
                   <td><code>{inv.invoiceSeries || inv.InvoiceSeries}</code></td>
                   <td><code>{inv.orderNo || inv.OrderNo}</code></td>
                   <td>

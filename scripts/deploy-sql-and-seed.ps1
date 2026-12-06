@@ -103,7 +103,7 @@ function Invoke-SqlCmdFile {
 
 function Invoke-SqlCmdQuery {
     param([string]$Query)
-    $argsList = @("-S", $Server, "-I", "-b", "-Q", $Query)
+    $argsList = @("-S", $Server, "-I", "-b", "-f", "65001", "-Q", $Query)
     if ($useIntegrated) {
         $argsList += "-E"
     } else {

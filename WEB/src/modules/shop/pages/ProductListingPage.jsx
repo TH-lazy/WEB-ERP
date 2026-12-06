@@ -258,14 +258,28 @@ function ProductListingPage() {
   })();
 
   const brandOptions = (() => {
-    if (apiBrands.length > 0) {
-      return apiBrands.map((b) => ({ id: b.brandId || b.BrandId, name: b.brandName || b.BrandName }));
-    }
-    const map = new Map();
-    orgSeed.forEach((p) => {
-      if (p.brandName) map.set(p.brandId || p.brandName, p.brandName);
+    const rawList =
+      apiBrands.length > 0
+        ? apiBrands.map((b) => ({ id: b.brandId || b.BrandId, name: String(b.brandName || b.BrandName || '').trim() }))
+        : (() => {
+            const m = new Map();
+            orgSeed.forEach((p) => {
+              if (p.brandName) m.set(p.brandId || p.brandName, String(p.brandName).trim());
+            });
+            return [...m.entries()].map(([id, name]) => ({ id, name }));
+          })();
+
+    // H7 (BUG-LIVE-007): Khử trùng lặp thương hiệu (case-insensitive) và lọc mã nội bộ (vd 02a1.Kingmax)
+    const deduped = new Map();
+    rawList.forEach((b) => {
+      if (!b.name) return;
+      if (/^\d{2}[a-z]\d\./i.test(b.name) || /^M\d{2}/i.test(b.name)) return;
+      const key = b.name.toLowerCase();
+      if (!deduped.has(key)) {
+        deduped.set(key, b);
+      }
     });
-    return [...map.entries()].map(([id, name]) => ({ id, name }));
+    return [...deduped.values()].sort((a, b) => a.name.localeCompare(b.name, 'vi'));
   })();
 
   const { displayedProducts, totalCount, totalPages } = (() => {

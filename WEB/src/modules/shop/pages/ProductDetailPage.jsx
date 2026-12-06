@@ -73,14 +73,25 @@ function mapApiDetailToProduct(detail, activeOrg, seedMatch) {
 
   const variants =
     rawVariants.length > 0
-      ? rawVariants.map((v) => ({
-          variantId: v.productVariantId || v.ProductVariantId,
-          sku: v.sku || v.SKU || v.variantCode || v.VariantCode,
-          name: v.variantName || v.VariantName,
-          price: Number(v.currentPrice ?? v.CurrentPrice ?? 0),
-          originalPrice: Number(v.originalPrice ?? v.OriginalPrice ?? 0),
-          stock: 32,
-        }))
+      ? rawVariants
+          .map((v) => ({
+            variantId: v.productVariantId || v.ProductVariantId,
+            sku: v.sku || v.SKU || v.variantCode || v.VariantCode || '',
+            name: v.variantName || v.VariantName || '',
+            price: Number(v.currentPrice ?? v.CurrentPrice ?? 0),
+            originalPrice: Number(v.originalPrice ?? v.OriginalPrice ?? 0),
+            isDefault: Boolean(v.isDefault ?? v.IsDefault ?? false),
+            stock: 32,
+          }))
+          // H5 (BUG-LIVE-005): Sắp xếp ổn định theo giá bán tăng dần (giá > 0 trước), sau đó isDefault & sku
+          // để biến thể mặc định (variants[0]) luôn khớp chính xác với minPrice hiển thị ở đầu trang!
+          .sort((a, b) => {
+            const pa = a.price > 0 ? a.price : Number.MAX_SAFE_INTEGER;
+            const pb = b.price > 0 ? b.price : Number.MAX_SAFE_INTEGER;
+            if (pa !== pb) return pa - pb;
+            if (a.isDefault !== b.isDefault) return a.isDefault ? -1 : 1;
+            return String(a.sku).localeCompare(String(b.sku));
+          })
       : seedMatch?.variants || [
           {
             variantId: p.productId || p.ProductId,
@@ -250,6 +261,8 @@ function ProductDetailPage() {
 
     const hasCustomRich = hasRichProfileContent(extracted.richProfile);
     const fallbackTemplate = getRichProfileTemplate(industryCode, product.productName);
+    // H5 (BUG-LIVE-005): Tuyệt đối KHÔNG tự sinh bảng cấu hình phần cứng giả (Intel i3 / RTX 3050 / ảnh PC case)
+    // cho sản phẩm chưa có richProfile trong DB; chỉ dùng chính sách chung theo ngành & ảnh/thông số thật của sản phẩm!
     const finalRich = hasCustomRich
       ? {
           ...extracted.richProfile,
@@ -261,17 +274,21 @@ function ProductDetailPage() {
           },
         }
       : {
-          ...fallbackTemplate,
-          // Giữ nguyên ảnh chính sản phẩm thay vì ghi đè bằng ảnh mẫu nếu sản phẩm đã có ảnh thật
+          headline: '',
+          shortPitch: '',
+          highlights: [],
           galleryImages:
-            Array.isArray(product.images) && product.images.length > 1
-              ? product.images.map((url, idx) => ({ url, caption: '', tag: idx === 0 ? 'PRIMARY' : 'ANGLE' }))
-              : [
-                  ...(product.primaryImageUrl
-                    ? [{ url: product.primaryImageUrl, caption: 'Ảnh chính sản phẩm', tag: 'PRIMARY' }]
-                    : []),
-                  ...fallbackTemplate.galleryImages.filter((im) => im.url !== product.primaryImageUrl),
-                ],
+            Array.isArray(product.images) && product.images.length > 0
+              ? product.images.map((url, idx) => ({ url, caption: idx === 0 ? 'Ảnh chính sản phẩm' : '', tag: idx === 0 ? 'PRIMARY' : 'ANGLE' }))
+              : product.primaryImageUrl
+                ? [{ url: product.primaryImageUrl, caption: 'Ảnh chính sản phẩm', tag: 'PRIMARY' }]
+                : [],
+          storyBlocks: [],
+          specGroups: [],
+          repeatingTables: [],
+          policies: fallbackTemplate.policies,
+          sizeGuide: null,
+          faqs: [],
         };
 
     return {

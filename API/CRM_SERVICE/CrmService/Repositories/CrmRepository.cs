@@ -101,6 +101,24 @@ namespace CrmService.Repositories
             return ((Guid)row.CustomerId, (string)(row.CustomerCode ?? req.CustomerCode ?? string.Empty));
         }
 
+        public async Task<(Guid CustomerId, string CustomerCode, bool IsCreated)> UpsertFromStorefrontAsync(SyncStorefrontCustomerRequest req)
+        {
+            using var conn = _db.CreateConnection();
+            var row = await conn.QueryFirstAsync<dynamic>(
+                "crm.usp_Customer_UpsertFromStorefront",
+                new
+                {
+                    req.OrganizationId,
+                    req.FullName,
+                    req.Phone,
+                    req.Email,
+                    req.Username,
+                    req.AddressLine
+                },
+                commandType: CommandType.StoredProcedure);
+            return ((Guid)row.CustomerId, (string)(row.CustomerCode ?? string.Empty), (bool)(row.IsCreated ?? false));
+        }
+
         public async Task<dynamic?> LookupByIdentityAsync(Guid organizationId, string? identityNo, string? phone)
         {
             using var conn = _db.CreateConnection();

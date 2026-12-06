@@ -3,19 +3,23 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { AlertCircle, Check, Globe2, Lock, Mail, Phone, Shield, ShoppingBag, User, UserPlus } from 'lucide-react';
 import { useTenantAuth } from '../../../context/TenantAuthContext';
 
+const IS_DEV = import.meta.env.DEV;
+
 function CustomerLoginPage() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
-  const redirectTo = searchParams.get('redirect') || '/cart';
-  const { loginCustomer, registerCustomer, activeOrg } = useTenantAuth();
+  const { loginCustomer, registerCustomer, activeOrg, cart } = useTenantAuth();
+  const explicitRedirect = searchParams.get('redirect');
+  // U2: Nếu giỏ trống và không có redirect chỉ định -> điều hướng về /products thay vì /cart trống
+  const redirectTo = explicitRedirect || (Array.isArray(cart) && cart.length > 0 ? '/cart' : '/products');
 
   const defaultDemoUser = activeOrg?.demoCustomerUsername || 'vip_0909123456';
   const isEcosystem = activeOrg?.customerAuthMode === 'ECOSYSTEM_SSO';
 
   const [mode, setMode] = useState(searchParams.get('mode') === 'register' ? 'register' : 'login');
-  // Login state
-  const [username, setUsername] = useState(defaultDemoUser);
-  const [password, setPassword] = useState('Customer@123');
+  // U5 (Security): Chỉ điền sẵn tài khoản mẫu trong DEV; Production khởi tạo rỗng hoàn toàn
+  const [username, setUsername] = useState(() => (IS_DEV ? defaultDemoUser : ''));
+  const [password, setPassword] = useState(() => (IS_DEV ? 'Customer@123' : ''));
   // Register state
   const [regFullName, setRegFullName] = useState('');
   const [regPhone, setRegPhone] = useState('');
@@ -147,7 +151,7 @@ function CustomerLoginPage() {
               <label>Tài khoản / Số điện thoại</label>
               <div className="with-icon">
                 <User size={16} />
-                <input value={username} onChange={(e) => setUsername(e.target.value)} required />
+                <input autoComplete="username" value={username} onChange={(e) => setUsername(e.target.value)} required />
               </div>
             </div>
 
@@ -155,7 +159,7 @@ function CustomerLoginPage() {
               <label>Mật khẩu</label>
               <div className="with-icon">
                 <Lock size={16} />
-                <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} required />
+                <input type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required />
               </div>
             </div>
 
@@ -163,23 +167,25 @@ function CustomerLoginPage() {
               {loading ? 'Đang xác thực...' : 'Đăng nhập & Tiếp tục mua sắm'}
             </button>
 
-            <div className="surface-muted" style={{ fontSize: '0.8rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem', flexWrap: 'wrap' }}>
-              <span className="text-muted">
-                Tài khoản mẫu: <code>{defaultDemoUser}</code> / <code>Customer@123</code>
-              </span>
-              <button
-                type="button"
-                className="btn-text"
-                style={{ fontSize: '0.78rem', padding: 0 }}
-                onClick={() => {
-                  setUsername(defaultDemoUser);
-                  setPassword('Customer@123');
-                  setError('');
-                }}
-              >
-                <Check size={13} /> Điền sẵn
-              </button>
-            </div>
+            {IS_DEV && (
+              <div className="surface-muted" style={{ fontSize: '0.8rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem', flexWrap: 'wrap' }}>
+                <span className="text-muted">
+                  Tài khoản mẫu: <code>{defaultDemoUser}</code> / <code>Customer@123</code>
+                </span>
+                <button
+                  type="button"
+                  className="btn-text"
+                  style={{ fontSize: '0.78rem', padding: 0 }}
+                  onClick={() => {
+                    setUsername(defaultDemoUser);
+                    setPassword('Customer@123');
+                    setError('');
+                  }}
+                >
+                  <Check size={13} /> Điền sẵn
+                </button>
+              </div>
+            )}
           </form>
         ) : (
           <form onSubmit={handleRegisterSubmit} style={{ display: 'grid', gap: '0.9rem' }}>
@@ -188,6 +194,7 @@ function CustomerLoginPage() {
               <div className="with-icon">
                 <User size={16} />
                 <input
+                  autoComplete="name"
                   value={regFullName}
                   onChange={(e) => setRegFullName(e.target.value)}
                   placeholder="Ví dụ: Nguyễn Minh Quân"
@@ -202,6 +209,7 @@ function CustomerLoginPage() {
                 <div className="with-icon">
                   <Phone size={16} />
                   <input
+                    autoComplete="tel"
                     value={regPhone}
                     onChange={(e) => setRegPhone(e.target.value)}
                     placeholder="0909123456"
@@ -212,6 +220,7 @@ function CustomerLoginPage() {
               <div className="input-field">
                 <label>Tên đăng nhập (tùy chọn)</label>
                 <input
+                  autoComplete="username"
                   value={regUsername}
                   onChange={(e) => setRegUsername(e.target.value)}
                   placeholder="Mặc định theo SĐT"
@@ -225,6 +234,7 @@ function CustomerLoginPage() {
                 <Mail size={16} />
                 <input
                   type="email"
+                  autoComplete="email"
                   value={regEmail}
                   onChange={(e) => setRegEmail(e.target.value)}
                   placeholder="khachhang@example.com"
@@ -239,6 +249,7 @@ function CustomerLoginPage() {
                   <Lock size={16} />
                   <input
                     type="password"
+                    autoComplete="new-password"
                     value={regPassword}
                     onChange={(e) => setRegPassword(e.target.value)}
                     placeholder="Tối thiểu 8 ký tự (chữ + số)"
@@ -252,6 +263,7 @@ function CustomerLoginPage() {
                   <Lock size={16} />
                   <input
                     type="password"
+                    autoComplete="new-password"
                     value={regConfirmPassword}
                     onChange={(e) => setRegConfirmPassword(e.target.value)}
                     placeholder="Nhập lại mật khẩu"
