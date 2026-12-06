@@ -106,6 +106,7 @@ export default function PrintCenterPage() {
   const [routingForm, setRoutingForm] = useState({
     ruleName: '',
     documentType: 'SALES_ORDER',
+    userId: '',
     roleCode: '',
     workstationCode: '',
     branchCode: '',
@@ -374,14 +375,20 @@ export default function PrintCenterPage() {
       return;
     }
     try {
+      const trimmedUserId = routingForm.userId.trim();
+      if (trimmedUserId && !/^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/.test(trimmedUserId)) {
+        notify('error', 'UserId phải đúng định dạng GUID (VD: 11111111-2222-3333-4444-555555555555) hoặc để trống.');
+        return;
+      }
       await printService.upsertRoutingRule({
         ...routingForm,
+        userId: trimmedUserId || null,
         primaryPrinterId: routingForm.primaryPrinterId || null,
         defaultCopies: Number(routingForm.defaultCopies) || 1,
         priority: Number(routingForm.priority) || 10,
       });
       notify('success', 'Đã lưu quy tắc định tuyến mẫu in.');
-      setRoutingForm((p) => ({ ...p, ruleName: '', roleCode: '', workstationCode: '', branchCode: '', warehouseRef: '' }));
+      setRoutingForm((p) => ({ ...p, ruleName: '', userId: '', roleCode: '', workstationCode: '', branchCode: '', warehouseRef: '' }));
       await loadRoutingAndPrefs();
     } catch (err) {
       notify('error', err.message || 'Không thể lưu quy tắc định tuyến.');
@@ -710,6 +717,10 @@ export default function PrintCenterPage() {
                   </select>
                 </div>
                 <div className="input-field" style={{ margin: 0 }}>
+                  <label>UserId cụ thể (GUID, tùy chọn)</label>
+                  <input placeholder="Để trống nếu áp theo ngữ cảnh" value={routingForm.userId} onChange={(e) => setRoutingForm((p) => ({ ...p, userId: e.target.value }))} />
+                </div>
+                <div className="input-field" style={{ margin: 0 }}>
                   <label>Vai trò (RoleCode)</label>
                   <input placeholder="VD: CASHIER, WAREHOUSE" value={routingForm.roleCode} onChange={(e) => setRoutingForm((p) => ({ ...p, roleCode: e.target.value }))} />
                 </div>
@@ -718,7 +729,11 @@ export default function PrintCenterPage() {
                   <input placeholder="VD: POS-01" value={routingForm.workstationCode} onChange={(e) => setRoutingForm((p) => ({ ...p, workstationCode: e.target.value }))} />
                 </div>
                 <div className="input-field" style={{ margin: 0 }}>
-                  <label>Mã kho / Chi nhánh</label>
+                  <label>Mã chi nhánh (BranchCode)</label>
+                  <input placeholder="VD: HCM-MAIN" value={routingForm.branchCode} onChange={(e) => setRoutingForm((p) => ({ ...p, branchCode: e.target.value }))} />
+                </div>
+                <div className="input-field" style={{ margin: 0 }}>
+                  <label>Mã kho (WarehouseRef)</label>
                   <input placeholder="VD: WH-HCM-01" value={routingForm.warehouseRef} onChange={(e) => setRoutingForm((p) => ({ ...p, warehouseRef: e.target.value }))} />
                 </div>
                 <div className="input-field" style={{ margin: 0 }}>
@@ -750,7 +765,7 @@ export default function PrintCenterPage() {
                 <tr>
                   <th>Tên quy tắc / Ưu tiên</th>
                   <th>Chứng từ</th>
-                  <th>Điều kiện khớp (Role · Quầy · Kho · CN)</th>
+                  <th>Điều kiện khớp (User · Role · Quầy · Kho · CN)</th>
                   <th>Mẫu in &amp; Máy in đích</th>
                   <th>Thao tác</th>
                 </tr>
@@ -768,6 +783,7 @@ export default function PrintCenterPage() {
                       <td>{DOC_TYPE_LABELS[r.documentType] || r.documentType}</td>
                       <td style={{ fontSize: '0.8rem' }}>
                         {[
+                          r.userId && `User: ${String(r.userId).slice(0, 8)}…`,
                           r.roleCode && `Role: ${r.roleCode}`,
                           r.workstationCode && `Quầy: ${r.workstationCode}`,
                           r.warehouseRef && `Kho: ${r.warehouseRef}`,
