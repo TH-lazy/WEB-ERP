@@ -23,26 +23,42 @@ function StockTransfer() {
 
   const loadData = useCallback(async () => {
     try {
-      const [whs, bals, trfs] = await Promise.all([
+      const [whsRes, balsRes, trfsRes] = await Promise.allSettled([
         inventoryService.getWarehouses(),
         inventoryService.getBalancesPaged({ page: 1, pageSize: 50 }),
         inventoryService.getTransfers(page, pageSize),
       ]);
-      setWarehouses(Array.isArray(whs) ? whs : []);
-      setBalances(bals?.items || []);
-      setTransfers({ items: trfs?.items || [], totalCount: Number(trfs?.totalCount || 0) });
-      if (whs?.[0] && !fromWhId) setFromWhId(whs[0].warehouseId || whs[0].WarehouseId);
-      if (whs?.[1] && !toWhId) setToWhId(whs[1].warehouseId || whs[1].WarehouseId);
-      if (bals?.items?.[0] && !variantRef) setVariantRef(bals.items[0].variantRef || bals.items[0].VariantRef);
-    } catch {
-      // ignore offline
+      const errs = [];
+      if (whsRes.status === 'fulfilled') {
+        const whs = Array.isArray(whsRes.value) ? whsRes.value.filter(Boolean) : [];
+        setWarehouses(whs);
+        if (whs[0] && !fromWhId) setFromWhId(whs[0].warehouseId || whs[0].WarehouseId);
+        if (whs[1] && !toWhId) setToWhId(whs[1].warehouseId || whs[1].WarehouseId);
+      } else {
+        errs.push(whsRes.reason?.message || 'Không tải được danh sách kho');
+      }
+      if (balsRes.status === 'fulfilled') {
+        const items = Array.isArray(balsRes.value?.items) ? balsRes.value.items.filter(Boolean) : [];
+        setBalances(items);
+        if (items[0] && !variantRef) setVariantRef(items[0].variantRef || items[0].VariantRef);
+      } else {
+        errs.push(balsRes.reason?.message || 'Không tải được tồn kho');
+      }
+      if (trfsRes.status === 'fulfilled') {
+        setTransfers({ items: Array.isArray(trfsRes.value?.items) ? trfsRes.value.items.filter(Boolean) : [], totalCount: Number(trfsRes.value?.totalCount || 0) });
+      } else {
+        errs.push(trfsRes.reason?.message || 'Không tải được phiếu điều chuyển');
+      }
+      if (errs.length > 0) setFeedback({ type: 'error', text: errs.join(' · ') });
+    } catch (err) {
+      setFeedback({ type: 'error', text: err?.message || 'Không thể tải dữ liệu điều chuyển kho.' });
     }
   }, [page, pageSize, fromWhId, toWhId, variantRef]);
 
   useEffect(() => {
     const t = setTimeout(() => { loadData(); }, 0);
     return () => clearTimeout(t);
-  }, [loadData, activeOrg.organizationId]);
+  }, [loadData, activeOrg?.organizationId]);
 
   const handleCreateOut = async () => {
     if (!fromWhId || !toWhId || !variantRef) {

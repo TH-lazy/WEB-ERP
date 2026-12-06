@@ -115,13 +115,19 @@ function RolePermission() {
 
   const loadAll = useCallback(async () => {
     try {
-      const [ov, roleList, permList, scopeList] = await Promise.all([
+      const [ovRes, roleRes, permRes, scopeRes] = await Promise.allSettled([
         iamAdminService.getOverview(),
         iamAdminService.getRoles(),
         iamAdminService.getPermissionCatalog(),
         iamAdminService.getDataScopeCatalog(),
       ]);
-      setOverview(ov);
+      if (roleRes.status !== 'fulfilled') {
+        throw roleRes.reason || new Error('Không tải được danh sách vai trò.');
+      }
+      const roleList = Array.isArray(roleRes.value) ? roleRes.value : [];
+      const permList = permRes.status === 'fulfilled' && Array.isArray(permRes.value) ? permRes.value : [];
+      const scopeList = scopeRes.status === 'fulfilled' && Array.isArray(scopeRes.value) ? scopeRes.value : [];
+      if (ovRes.status === 'fulfilled' && ovRes.value) setOverview(ovRes.value);
       setRoles(roleList);
       const perms = permList.length > 0 ? permList : FALLBACK_PERMISSIONS;
       setCatalog(perms);
@@ -131,7 +137,8 @@ function RolePermission() {
         const first = roleList[0];
         await loadRoleMatrix(first.roleId, first.roleCode, perms);
       }
-    } catch {
+    } catch (err) {
+      console.warn('[RolePermission] Live IAM fetch failed, falling back to mock:', err?.message || err);
       setOverview({ totalStaffUsers: 4, activeStaffUsers: 4, totalRoles: 5, totalPermissions: FALLBACK_PERMISSIONS.length, totalBranches: 4, totalWarehouses: 5, totalAuditLogs: 12 });
       setRoles(FALLBACK_ROLES);
       setCatalog(FALLBACK_PERMISSIONS);

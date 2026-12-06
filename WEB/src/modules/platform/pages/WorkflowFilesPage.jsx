@@ -27,16 +27,33 @@ function WorkflowFilesPage() {
     setError('');
     try {
       const orgId = activeOrg?.organizationId;
-      const [defRes, reqRes, filRes] = await Promise.all([
+      const [defRes, reqRes, filRes] = await Promise.allSettled([
         platformService.getWorkflowDefinitions(),
         platformService.getApprovalRequests({ organizationId: orgId, page: 1, pageSize: 30 }),
         platformService.getFiles({ organizationId: orgId, page: 1, pageSize: 30 }),
       ]);
-      setDefinitions(defRes?.data || defRes || []);
-      setRequests((reqRes?.data || reqRes || {}).items || []);
-      setFiles((filRes?.data || filRes || {}).items || []);
+      const errs = [];
+      if (defRes.status === 'fulfilled') {
+        const d = defRes.value?.data ?? defRes.value;
+        setDefinitions(Array.isArray(d) ? d : []);
+      } else {
+        errs.push(`Quy trình: ${defRes.reason?.message || 'Lỗi tải'}`);
+      }
+      if (reqRes.status === 'fulfilled') {
+        const r = reqRes.value?.data ?? reqRes.value ?? {};
+        setRequests(Array.isArray(r.items) ? r.items : []);
+      } else {
+        errs.push(`Phiếu duyệt: ${reqRes.reason?.message || 'Lỗi tải'}`);
+      }
+      if (filRes.status === 'fulfilled') {
+        const f = filRes.value?.data ?? filRes.value ?? {};
+        setFiles(Array.isArray(f.items) ? f.items : []);
+      } else {
+        errs.push(`Kho tệp: ${filRes.reason?.message || 'Lỗi tải'}`);
+      }
+      if (errs.length > 0) setError(errs.join(' · '));
     } catch (err) {
-      setError(err.message || 'Không tải được dữ liệu PlatformService (:5107).');
+      setError(err?.message || 'Không tải được dữ liệu PlatformService (:5107).');
     } finally {
       setLoading(false);
     }

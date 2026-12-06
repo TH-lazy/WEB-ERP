@@ -1,3 +1,5 @@
+import { safeStorageGet, safeStorageRemove, safeStorageSet } from '../utils/safeStorage';
+
 const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || 'http://localhost:5100').replace(/\/$/, '');
 
 export function getApiBaseUrl() {
@@ -28,10 +30,9 @@ export class ApiError extends Error {
 let inFlightRefresh = null;
 
 async function tryRefreshAccessToken(isAdminPath) {
-  if (typeof localStorage === 'undefined') return null;
   const refreshKey = isAdminPath ? 'erp_elite_admin_refresh' : 'erp_elite_customer_refresh';
   const tokenKey = isAdminPath ? 'erp_elite_admin_token' : 'erp_elite_customer_token';
-  const refreshToken = localStorage.getItem(refreshKey);
+  const refreshToken = safeStorageGet(refreshKey);
   if (!refreshToken) return null;
 
   if (!inFlightRefresh) {
@@ -43,14 +44,14 @@ async function tryRefreshAccessToken(isAdminPath) {
           body: JSON.stringify({ refreshToken }),
         });
         if (!res.ok) {
-          localStorage.removeItem(refreshKey);
+          safeStorageRemove(refreshKey);
           return null;
         }
         const json = await res.json();
         const data = json?.data;
         if (data?.accessToken) {
-          localStorage.setItem(tokenKey, data.accessToken);
-          if (data.refreshToken) localStorage.setItem(refreshKey, data.refreshToken);
+          safeStorageSet(tokenKey, data.accessToken);
+          if (data.refreshToken) safeStorageSet(refreshKey, data.refreshToken);
           return data.accessToken;
         }
         return null;
@@ -74,26 +75,32 @@ export async function apiRequest(path, options = {}) {
     typeof window !== 'undefined' &&
     (window.location.pathname.startsWith('/admin') || (currentPort >= 6001 && currentPort <= 6008));
   const token =
-    typeof localStorage !== 'undefined'
-      ? localStorage.getItem(isAdminPath ? 'erp_elite_admin_token' : 'erp_elite_customer_token') ||
-        localStorage.getItem('erp_elite_access_token')
-      : null;
-  const orgId = typeof localStorage !== 'undefined' ? localStorage.getItem('erp_elite_active_org_id') : null;
-  const branchCode = typeof localStorage !== 'undefined' ? localStorage.getItem('erp_elite_active_branch_code') : null;
+    safeStorageGet(isAdminPath ? 'erp_elite_admin_token' : 'erp_elite_customer_token') ||
+    safeStorageGet('erp_elite_access_token');
+  const orgId = safeStorageGet('erp_elite_active_org_id');
+  const branchCode = safeStorageGet('erp_elite_active_branch_code');
 
   try {
-    const response = await fetch(`${API_BASE_URL}${path}`, {
-      method,
-      headers: {
-        'Content-Type': 'application/json',
-        ...(orgId ? { 'X-Organization-Id': orgId } : {}),
-        ...(branchCode ? { 'X-Branch-Code': branchCode } : {}),
-        ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        ...headers,
-      },
-      body: body !== undefined ? (typeof body === 'string' ? body : JSON.stringify(body)) : undefined,
-      signal: controller.signal,
-    });
+    let response;
+    try {
+      response = await fetch(`${API_BASE_URL}${path}`, {
+        method,
+        headers: {
+          'Content-Type': 'application/json',
+          ...(orgId ? { 'X-Organization-Id': orgId } : {}),
+          ...(branchCode ? { 'X-Branch-Code': branchCode } : {}),
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+          ...headers,
+        },
+        body: body !== undefined ? (typeof body === 'string' ? body : JSON.stringify(body)) : undefined,
+        signal: controller.signal,
+      });
+    } catch (fetchErr) {
+      if (fetchErr?.name === 'AbortError') {
+        throw new ApiError('Yêu cầu quá thời gian chờ phản hồi từ máy chủ.', 408, 'ERR_TIMEOUT');
+      }
+      throw new ApiError('Không thể kết nối tới máy chủ API. Vui lòng kiểm tra mạng hoặc dịch vụ.', 0, 'ERR_NETWORK');
+    }
 
     // Tự động gia hạn Access Token (15 phút) bằng Refresh Token Rotation khi gặp HTTP 401
     if (
@@ -113,7 +120,21 @@ export async function apiRequest(path, options = {}) {
     }
 
     const contentType = response.headers.get('content-type') || '';
-    const payload = contentType.includes('application/json') ? await response.json() : null;
+    let payload = null;
+    if (response.status !== 204 && contentType.includes('application/json')) {
+      const text = await response.text();
+      if (text) {
+        try {
+          payload = JSON.parse(text);
+        } catch {
+          throw new ApiError(
+            `Phản hồi JSON từ máy chủ không hợp lệ (HTTP ${response.status}).`,
+            response.status,
+            'ERR_INVALID_JSON'
+          );
+        }
+      }
+    }
 
     if (!response.ok || (payload && payload.success === false)) {
       throw new ApiError(

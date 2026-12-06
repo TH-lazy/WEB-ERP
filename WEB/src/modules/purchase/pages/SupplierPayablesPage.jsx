@@ -3,27 +3,33 @@ import { CreditCard, RefreshCw, Wallet } from 'lucide-react';
 import { purchaseService } from '../../../services/purchaseService';
 import { useTenantAuth } from '../../../context/TenantAuthContext';
 import { formatVnd } from '../../../data/multiIndustrySeed';
+import { toSafeArray } from '../../../utils/safeStorage';
 
 function SupplierPayablesPage() {
   const { activeOrg, hasPermission } = useTenantAuth();
   const [status, setStatus] = useState('');
   const [debts, setDebts] = useState({ items: [], totalCount: 0 });
   const [loading, setLoading] = useState(false);
+  const [loadError, setLoadError] = useState('');
   const [payingRow, setPayingRow] = useState(null);
   const [payAmount, setPayAmount] = useState('');
   const [paymentMethod, setPaymentMethod] = useState('BANK_TRANSFER');
   const [referenceNo, setReferenceNo] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const [modalError, setModalError] = useState('');
   const [notice, setNotice] = useState(null);
 
   const canPay = hasPermission('purchase.ap.pay');
 
   const loadDebts = useCallback(async () => {
     setLoading(true);
+    setLoadError('');
     try {
       const res = await purchaseService.getSupplierDebts(status, 1, 50);
-      setDebts({ items: Array.isArray(res?.items) ? res.items : [], totalCount: Number(res?.totalCount ?? 0) });
-    } catch {
-      setDebts({ items: [], totalCount: 0 });
+      const safeItems = toSafeArray(res?.items).filter((item) => typeof item === 'object');
+      setDebts({ items: safeItems, totalCount: Number(res?.totalCount ?? safeItems.length) });
+    } catch (err) {
+      setLoadError(err?.message || 'Không thể tải danh sách công nợ phải trả NCC.');
     } finally {
       setLoading(false);
     }
@@ -34,17 +40,19 @@ function SupplierPayablesPage() {
     return () => clearTimeout(t);
   }, [loadDebts, activeOrg?.organizationId]);
 
-  const totalRemaining = (debts.items || []).reduce((s, d) => s + Number(d.remainingAmount ?? d.RemainingAmount ?? 0), 0);
-  const totalOriginal = (debts.items || []).reduce((s, d) => s + Number(d.originalAmount ?? d.OriginalAmount ?? 0), 0);
+  const totalRemaining = (debts.items || []).reduce((s, d) => s + Number(d?.remainingAmount ?? d?.RemainingAmount ?? 0), 0);
+  const totalOriginal = (debts.items || []).reduce((s, d) => s + Number(d?.originalAmount ?? d?.OriginalAmount ?? 0), 0);
 
   const handleConfirmPay = async (e) => {
     e.preventDefault();
-    if (!payingRow) return;
+    if (!payingRow || submitting) return;
     const amt = Number(payAmount);
     if (!amt || amt <= 0) {
-      setNotice({ type: 'error', text: 'Số tiền thanh toán phải lớn hơn 0.' });
+      setModalError('Số tiền thanh toán phải lớn hơn 0.');
       return;
     }
+    setSubmitting(true);
+    setModalError('');
     try {
       await purchaseService.paySupplierDebt(
         payingRow.supplierDebtId ?? payingRow.SupplierDebtId,
@@ -58,7 +66,9 @@ function SupplierPayablesPage() {
       setReferenceNo('');
       loadDebts();
     } catch (err) {
-      setNotice({ type: 'error', text: err?.message || 'Thanh toán công nợ NCC thất bại.' });
+      setModalError(err?.message || 'Thanh toán công nợ NCC thất bại.');
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -84,6 +94,12 @@ function SupplierPayablesPage() {
           </button>
         </div>
       </div>
+
+      {loadError && (
+        <div className="card" style={{ marginBottom: '1rem', padding: '0.75rem 1rem', borderLeft: '4px solid var(--error)', color: 'var(--error)' }}>
+          {loadError}
+        </div>
+      )}
 
       {notice && (
         <div
@@ -164,6 +180,7 @@ function SupplierPayablesPage() {
                           onClick={() => {
                             setPayingRow(d);
                             setPayAmount(String(rem));
+                            setModalError('');
                           }}
                         >
                           Thanh toán
@@ -187,6 +204,11 @@ function SupplierPayablesPage() {
             <p className="text-muted" style={{ fontSize: '0.84rem', marginBottom: '1rem' }}>
               NCC: <strong>{payingRow.supplierName ?? payingRow.SupplierName}</strong> · PO: <code>{payingRow.poNo ?? payingRow.PoNo}</code>
             </p>
+            {modalError && (
+              <div className="alert alert-danger" style={{ marginBottom: '0.75rem', padding: '0.6rem 0.75rem', fontSize: '0.84rem' }}>
+                {modalError}
+              </div>
+            )}
             <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
               <label>
                 <span style={{ display: 'block', fontSize: '0.82rem', marginBottom: 4 }}>Số tiền thanh toán (₫)</span>
@@ -204,8 +226,8 @@ function SupplierPayablesPage() {
                 <input type="text" className="table-input" style={{ width: '100%' }} value={referenceNo} onChange={(e) => setReferenceNo(e.target.value)} placeholder="VD: UNC-20261205-01" />
               </label>
               <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem', marginTop: '0.5rem' }}>
-                <button type="button" className="btn-outline" onClick={() => setPayingRow(null)}>Hủy</button>
-                <button type="submit" className="btn-primary">Xác nhận chi trả</button>
+                <button type="button" className="btn-outline" disabled={submitting} onClick={() => { setPayingRow(null); setModalError(''); }}>Hủy</button>
+                <button type="submit" className="btn-primary" disabled={submitting}>{submitting ? 'Đang xử lý...' : 'Xác nhận chi trả'}</button>
               </div>
             </div>
           </form>

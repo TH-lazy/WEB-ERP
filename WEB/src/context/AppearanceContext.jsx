@@ -188,7 +188,12 @@ export function AppearanceProvider({ children }) {
   }, [preferences]);
 
   const importPreferencesJson = useCallback((jsonText) => {
-    const parsed = JSON.parse(jsonText);
+    let parsed;
+    try {
+      parsed = JSON.parse(jsonText);
+    } catch {
+      throw new Error('Chuỗi JSON cấu hình giao diện không đúng cú pháp.');
+    }
     if (!parsed || typeof parsed !== 'object') {
       throw new Error('Định dạng JSON cấu hình không hợp lệ.');
     }

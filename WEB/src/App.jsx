@@ -7,6 +7,7 @@ import { AdminRoute, CustomerRoute } from './components/RouteGuards';
 import StorefrontLayout from './components/StorefrontLayout';
 import Layout from './components/Layout';
 import AppearanceDrawer from './components/AppearanceDrawer';
+import ErrorBoundary from './components/ErrorBoundary';
 import { ADMIN_ROUTE_DEFINITIONS } from './config/adminNavigation';
 
 import HomePage from './modules/shop/pages/HomePage';
@@ -135,30 +136,36 @@ function AdminShell() {
   return (
     <AdminRoute>
       <Layout>
-        <Suspense fallback={<RouteFallback />}>
-          <Routes>
-            <Route index element={<Navigate to="/admin/dashboard" replace />} />
-            {adminRoutes.map(({ path, group, permission, element }) => (
+        <ErrorBoundary>
+          <Suspense fallback={<RouteFallback />}>
+            <Routes>
+              <Route index element={<Navigate to="/admin/dashboard" replace />} />
+              {adminRoutes.map(({ path, group, permission, element }) => (
+                <Route
+                  key={path}
+                  path={path}
+                  element={
+                    <AdminRoute requiredGroup={group} requiredPermission={permission}>
+                      <ErrorBoundary>{element}</ErrorBoundary>
+                    </AdminRoute>
+                  }
+                />
+              ))}
               <Route
-                key={path}
-                path={path}
-                element={<AdminRoute requiredGroup={group} requiredPermission={permission}>{element}</AdminRoute>}
+                path="*"
+                element={(
+                  <div className="card empty-state" style={{ maxWidth: 520, margin: '2rem auto' }}>
+                    <h2>404 — Trang quản trị không tồn tại</h2>
+                    <p className="text-muted">Đường dẫn bạn vừa mở không nằm trong danh mục phân hệ quản trị.</p>
+                    <Link to="/admin/dashboard" className="btn-primary">
+                      Về Tổng quan Quản trị
+                    </Link>
+                  </div>
+                )}
               />
-            ))}
-            <Route
-              path="*"
-              element={(
-                <div className="card empty-state" style={{ maxWidth: 520, margin: '2rem auto' }}>
-                  <h2>404 — Trang quản trị không tồn tại</h2>
-                  <p className="text-muted">Đường dẫn bạn vừa mở không nằm trong danh mục phân hệ quản trị.</p>
-                  <Link to="/admin/dashboard" className="btn-primary">
-                    Về Tổng quan Quản trị
-                  </Link>
-                </div>
-              )}
-            />
-          </Routes>
-        </Suspense>
+            </Routes>
+          </Suspense>
+        </ErrorBoundary>
       </Layout>
     </AdminRoute>
   );
@@ -167,45 +174,47 @@ function AdminShell() {
 function StorefrontShell() {
   return (
     <StorefrontLayout>
-      <Suspense fallback={<RouteFallback />}>
-        <Routes>
-          <Route path="/" element={<HomePage />} />
-          <Route path="/products" element={<ProductListingPage />} />
-          <Route path="/products/:productId" element={<ProductDetailPage />} />
-          <Route path="/account/login" element={<CustomerLoginPage />} />
+      <ErrorBoundary>
+        <Suspense fallback={<RouteFallback />}>
+          <Routes>
+            <Route path="/" element={<HomePage />} />
+            <Route path="/products" element={<ProductListingPage />} />
+            <Route path="/products/:productId" element={<ProductDetailPage />} />
+            <Route path="/account/login" element={<CustomerLoginPage />} />
 
-          {/* Các tuyến bắt buộc Khách hàng đăng nhập */}
-          <Route path="/cart" element={<CustomerRoute><CartPage /></CustomerRoute>} />
-          <Route path="/checkout" element={<CustomerRoute><CheckoutPage /></CustomerRoute>} />
-          <Route path="/account" element={<CustomerRoute><CustomerPortalPage /></CustomerRoute>} />
+            {/* Các tuyến bắt buộc Khách hàng đăng nhập */}
+            <Route path="/cart" element={<CustomerRoute><CartPage /></CustomerRoute>} />
+            <Route path="/checkout" element={<CustomerRoute><CheckoutPage /></CustomerRoute>} />
+            <Route path="/account" element={<CustomerRoute><CustomerPortalPage /></CustomerRoute>} />
 
-          {/* Redirect tương thích đường dẫn cũ */}
-          <Route path="/shop/home" element={<Navigate to="/" replace />} />
-          <Route path="/shop/products" element={<Navigate to="/products" replace />} />
-          <Route path="/shop/cart" element={<Navigate to="/cart" replace />} />
-          <Route path="/shop/checkout" element={<Navigate to="/checkout" replace />} />
-          <Route path="/login" element={<Navigate to="/admin/login" replace />} />
-          <Route path="/reports/dashboard" element={<Navigate to="/admin/dashboard" replace />} />
-          <Route path="/orders/list" element={<Navigate to="/admin/orders/list" replace />} />
-          <Route path="/orders/create" element={<Navigate to="/admin/orders/create" replace />} />
-          <Route path="/inventory/stock" element={<Navigate to="/admin/inventory/stock" replace />} />
-          <Route path="/inventory/receipt" element={<Navigate to="/admin/inventory/receipt" replace />} />
-          <Route path="/master/products" element={<Navigate to="/admin/master/products" replace />} />
+            {/* Redirect tương thích đường dẫn cũ */}
+            <Route path="/shop/home" element={<Navigate to="/" replace />} />
+            <Route path="/shop/products" element={<Navigate to="/products" replace />} />
+            <Route path="/shop/cart" element={<Navigate to="/cart" replace />} />
+            <Route path="/shop/checkout" element={<Navigate to="/checkout" replace />} />
+            <Route path="/login" element={<Navigate to="/admin/login" replace />} />
+            <Route path="/reports/dashboard" element={<Navigate to="/admin/dashboard" replace />} />
+            <Route path="/orders/list" element={<Navigate to="/admin/orders/list" replace />} />
+            <Route path="/orders/create" element={<Navigate to="/admin/orders/create" replace />} />
+            <Route path="/inventory/stock" element={<Navigate to="/admin/inventory/stock" replace />} />
+            <Route path="/inventory/receipt" element={<Navigate to="/admin/inventory/receipt" replace />} />
+            <Route path="/master/products" element={<Navigate to="/admin/master/products" replace />} />
 
-          <Route
-            path="*"
-            element={(
-              <div className="card empty-state" style={{ maxWidth: 520, margin: '2.5rem auto' }}>
-                <h2>404 — Không tìm thấy trang</h2>
-                <p className="text-muted">Trang sản phẩm hoặc liên kết bạn truy cập hiện không tồn tại.</p>
-                <Link to="/" className="btn-primary">
-                  Quay về Trang chủ mua sắm
-                </Link>
-              </div>
-            )}
-          />
-        </Routes>
-      </Suspense>
+            <Route
+              path="*"
+              element={(
+                <div className="card empty-state" style={{ maxWidth: 520, margin: '2.5rem auto' }}>
+                  <h2>404 — Không tìm thấy trang</h2>
+                  <p className="text-muted">Trang sản phẩm hoặc liên kết bạn truy cập hiện không tồn tại.</p>
+                  <Link to="/" className="btn-primary">
+                    Quay về Trang chủ mua sắm
+                  </Link>
+                </div>
+              )}
+            />
+          </Routes>
+        </Suspense>
+      </ErrorBoundary>
     </StorefrontLayout>
   );
 }

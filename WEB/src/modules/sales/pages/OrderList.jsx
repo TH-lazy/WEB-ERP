@@ -136,26 +136,30 @@ function OrderList() {
     Promise.all([
       inventoryService.getWarehouses(false).catch(() => []),
       settingsService.getEffective().catch(() => []),
-    ]).then(([whList, effectiveSettings]) => {
-      if (!alive) return;
-      const normalizedWh = (Array.isArray(whList) ? whList : []).map((w) => ({
-        code: w.warehouseCode || w.WarehouseCode || w.code,
-        name: w.warehouseName || w.WarehouseName || w.name || w.warehouseCode || w.WarehouseCode,
-      })).filter((w) => w.code);
-      setWarehouses(normalizedWh);
+    ])
+      .then(([whList, effectiveSettings]) => {
+        if (!alive) return;
+        const normalizedWh = (Array.isArray(whList) ? whList.filter(Boolean) : []).map((w) => ({
+          code: w.warehouseCode || w.WarehouseCode || w.code,
+          name: w.warehouseName || w.WarehouseName || w.name || w.warehouseCode || w.WarehouseCode,
+        })).filter((w) => w.code);
+        setWarehouses(normalizedWh);
 
-      const map = {};
-      (Array.isArray(effectiveSettings) ? effectiveSettings : []).forEach((s) => {
-        const k = String(s.settingKey ?? s.SettingKey ?? '').toLowerCase();
-        const v = s.value ?? s.Value ?? s.effectiveValue ?? '';
-        if (k) map[k] = String(v);
+        const map = {};
+        (Array.isArray(effectiveSettings) ? effectiveSettings.filter(Boolean) : []).forEach((s) => {
+          const k = String(s.settingKey ?? s.SettingKey ?? '').toLowerCase();
+          const v = s.value ?? s.Value ?? s.effectiveValue ?? '';
+          if (k) map[k] = String(v);
+        });
+        setBankSettings({
+          bankBin: map['payment.bankbin'] || '970436',
+          bankAccountNo: map['payment.bankaccountno'] || '',
+          bankAccountName: map['payment.bankaccountname'] || '',
+        });
+      })
+      .catch((err) => {
+        console.warn('[OrderList] Failed to initialize warehouses/bank settings:', err?.message || err);
       });
-      setBankSettings({
-        bankBin: map['payment.bankbin'] || '970436',
-        bankAccountNo: map['payment.bankaccountno'] || '',
-        bankAccountName: map['payment.bankaccountname'] || '',
-      });
-    });
     return () => {
       alive = false;
     };
@@ -222,8 +226,8 @@ function OrderList() {
       try {
         const fresh = await orderService.getOrderById(orderId);
         setSelectedOrder(fresh);
-      } catch {
-        // Keep current panel if detail fetch fails
+      } catch (err) {
+        setFeedback({ type: 'error', text: err?.message || 'Không thể tải lại chi tiết đơn hàng sau khi cập nhật.' });
       }
     }
   };

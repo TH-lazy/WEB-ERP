@@ -821,6 +821,9 @@ function CreateOrder() {
       });
 
       const created = orderRes?.data;
+      if (!created?.orderId) {
+        throw new Error(orderRes?.message || 'Máy chủ không trả về mã đơn hàng (orderId) hợp lệ.');
+      }
       const orderGrandTotal = Number(created?.grandTotal ?? grandTotal);
 
       let chg = 0;
@@ -831,7 +834,7 @@ function CreateOrder() {
         const leg1 = Math.round(Number(splitFirstAmount) || 0);
         const leg2 = Math.max(0, orderGrandTotal - leg1);
         if (leg1 <= 0 || leg2 <= 0) {
-          throw new Error('Split Payment cần số tiền Đợt 1 lớn hơn 0 và nhỏ hơn tổng đơn.');
+          throw new Error(`Đơn ${created.orderNo} đã tạo nhưng Split Payment cần số tiền Đợt 1 lớn hơn 0 và nhỏ hơn tổng đơn. Vui lòng hoàn tất thu tiền tại Danh sách đơn hàng.`);
         }
         await orderService.recordPayment({
           orderId: created.orderId,
@@ -843,16 +846,23 @@ function CreateOrder() {
           gatewayFee: 0,
           createdBy: adminUser?.username || 'cashier-pos',
         });
-        const pay2 = await orderService.recordPayment({
-          orderId: created.orderId,
-          paymentMethod: splitSecondMethod,
-          providerName: splitSecondMethod,
-          expectedAmount: leg2,
-          actualReceivedAmount: leg2,
-          gatewayFee: 0,
-          createdBy: adminUser?.username || 'cashier-pos',
-        });
-        autoIssueWarn = pay2?.data?.autoIssueWarning || '';
+        try {
+          const pay2 = await orderService.recordPayment({
+            orderId: created.orderId,
+            paymentMethod: splitSecondMethod,
+            providerName: splitSecondMethod,
+            expectedAmount: leg2,
+            actualReceivedAmount: leg2,
+            gatewayFee: 0,
+            createdBy: adminUser?.username || 'cashier-pos',
+          });
+          autoIssueWarn = pay2?.data?.autoIssueWarning || '';
+        } catch (leg2Err) {
+          setCart([]);
+          throw new Error(
+            `Đơn ${created.orderNo} đã tạo và thu Đợt 1 (${formatVnd(leg1)} tiền mặt), nhưng Đợt 2 (${splitSecondMethod} ${formatVnd(leg2)}) thất bại: ${leg2Err?.message || 'Lỗi kết nối'}. Giỏ hàng đã được dọn để tránh tạo trùng đơn — vui lòng thu nốt phần còn lại tại Danh sách đơn hàng.`
+          );
+        }
         recordedPayments.push({ method: 'CASH', amount: leg1 }, { method: splitSecondMethod, amount: leg2 });
       } else {
         const payRes = await orderService.recordPayment({
