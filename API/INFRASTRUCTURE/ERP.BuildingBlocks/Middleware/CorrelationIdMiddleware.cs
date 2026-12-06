@@ -20,11 +20,27 @@ namespace ERP.BuildingBlocks.Middleware
             _logger = logger;
         }
 
+        public static string SanitizeOrCreate(string? raw)
+        {
+            if (string.IsNullOrWhiteSpace(raw))
+                return Guid.NewGuid().ToString("N");
+
+            var trimmed = raw.Trim();
+            if (trimmed.Length > 64)
+                return Guid.NewGuid().ToString("N");
+
+            foreach (var ch in trimmed)
+            {
+                if (!((ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') || ch is '-' or '_' or '.'))
+                    return Guid.NewGuid().ToString("N");
+            }
+            return trimmed;
+        }
+
         public async Task InvokeAsync(HttpContext context)
         {
-            var correlationId = context.Request.Headers.TryGetValue(HeaderName, out var existing) && !string.IsNullOrWhiteSpace(existing)
-                ? existing.ToString().Trim()
-                : Guid.NewGuid().ToString("N");
+            var raw = context.Request.Headers.TryGetValue(HeaderName, out var existing) ? existing.ToString() : null;
+            var correlationId = SanitizeOrCreate(raw);
 
             context.Items[HeaderName] = correlationId;
             context.TraceIdentifier = correlationId;

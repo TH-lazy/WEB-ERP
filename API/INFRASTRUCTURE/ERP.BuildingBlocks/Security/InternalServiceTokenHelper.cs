@@ -46,9 +46,14 @@ public static class InternalServiceTokenHelper
         string serviceName = "erp-internal-worker",
         string? targetAudience = null)
     {
-        var secret = configuration["Jwt:SecretKey"]
-            ?? Environment.GetEnvironmentVariable("ERP_JWT_SECRET")
-            ?? "ERP_ELITE_DEV_SECRET_KEY_CHANGE_IN_PRODUCTION_32CHARS_MIN!";
+        const string fallbackSecret = "ERP_ELITE_DEV_SECRET_KEY_CHANGE_IN_PRODUCTION_32CHARS_MIN!";
+        var configuredSecret = configuration["Jwt:SecretKey"];
+        var envSecret = Environment.GetEnvironmentVariable("ERP_JWT_SECRET");
+        var secret = !string.IsNullOrWhiteSpace(configuredSecret)
+            ? configuredSecret.Trim()
+            : (!string.IsNullOrWhiteSpace(envSecret) ? envSecret.Trim() : fallbackSecret);
+        if (Encoding.UTF8.GetByteCount(secret) < 16)
+            secret = fallbackSecret;
         var issuer = configuration["Jwt:Issuer"] ?? "ERP.ELITE.Identity";
         var audience = targetAudience ?? InternalAudience;
 

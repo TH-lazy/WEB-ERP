@@ -29,7 +29,7 @@ public sealed class RabbitMqEventPublisher : IEventBusPublisher
 
     public async Task<bool> PublishAsync(string routingKey, string payloadJson, Guid messageId, CancellationToken ct = default)
     {
-        var enabled = _config.GetValue("RabbitMq:Enabled", false);
+        var enabled = bool.TryParse(_config["RabbitMq:Enabled"], out var parsedEnabled) && parsedEnabled;
         var mgmtUrl = _config["RabbitMq:ManagementUrl"] ?? "http://localhost:15672";
         var user = _config["RabbitMq:Username"] ?? "guest";
         var pass = _config["RabbitMq:Password"] ?? "guest";
@@ -64,6 +64,10 @@ public sealed class RabbitMqEventPublisher : IEventBusPublisher
                 return false;
             }
             return true;
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
         }
         catch (Exception ex)
         {

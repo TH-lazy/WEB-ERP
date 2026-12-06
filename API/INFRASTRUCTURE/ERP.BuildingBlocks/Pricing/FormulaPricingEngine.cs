@@ -40,7 +40,14 @@ public static class FormulaPricingEngine
 
         if (WeightUnitToGram.TryGetValue(f, out var fromGram) && WeightUnitToGram.TryGetValue(t, out var toGram))
         {
-            return (weight * fromGram) / toGram;
+            try
+            {
+                return (weight * fromGram) / toGram;
+            }
+            catch (OverflowException)
+            {
+                throw new ArgumentOutOfRangeException(nameof(weight), "Trọng lượng quy đổi vượt quá giới hạn tính toán cho phép.");
+            }
         }
 
         return weight;
@@ -233,16 +240,24 @@ public static class FormulaPricingEngine
             ? ConvertGoldWeight(effectiveWeight, input.UnitCode, input.ScheduleUnitCode)
             : effectiveWeight;
 
-        var baseMaterial = Math.Round(pricingWeight * effectiveUnitPrice, 0, MidpointRounding.AwayFromZero);
-        var wastage = Math.Round(baseMaterial * (input.WastagePercent / 100m), 0, MidpointRounding.AwayFromZero);
-        var totalFees = Math.Round(input.LaborFee + input.StoneFee + input.CraftFee + input.PrepFee, 0, MidpointRounding.AwayFromZero);
-        var subTotal = baseMaterial + wastage + totalFees;
+        decimal baseMaterial, wastage, totalFees, subTotal, effectiveDiscount, taxable, taxAmount, grandTotal, baseQty;
+        try
+        {
+            baseMaterial = Math.Round(pricingWeight * effectiveUnitPrice, 0, MidpointRounding.AwayFromZero);
+            wastage = Math.Round(baseMaterial * (input.WastagePercent / 100m), 0, MidpointRounding.AwayFromZero);
+            totalFees = Math.Round(input.LaborFee + input.StoneFee + input.CraftFee + input.PrepFee, 0, MidpointRounding.AwayFromZero);
+            subTotal = baseMaterial + wastage + totalFees;
 
-        var effectiveDiscount = Math.Min(Math.Round(input.DiscountAmount, 0, MidpointRounding.AwayFromZero), subTotal);
-        var taxable = Math.Max(0m, subTotal - effectiveDiscount);
-        var taxAmount = Math.Round(taxable * normalizedTaxRate, 0, MidpointRounding.AwayFromZero);
-        var grandTotal = taxable + taxAmount;
-        var baseQty = Math.Round(effectiveWeight * input.ConversionFactor, 6, MidpointRounding.AwayFromZero);
+            effectiveDiscount = Math.Min(Math.Round(input.DiscountAmount, 0, MidpointRounding.AwayFromZero), subTotal);
+            taxable = Math.Max(0m, subTotal - effectiveDiscount);
+            taxAmount = Math.Round(taxable * normalizedTaxRate, 0, MidpointRounding.AwayFromZero);
+            grandTotal = taxable + taxAmount;
+            baseQty = Math.Round(effectiveWeight * input.ConversionFactor, 6, MidpointRounding.AwayFromZero);
+        }
+        catch (OverflowException)
+        {
+            throw new ArgumentOutOfRangeException(nameof(input), "Giá trị đầu vào vượt quá giới hạn tính toán tiền tệ.");
+        }
         var baseUnit = string.IsNullOrWhiteSpace(input.BaseUnitCode) ? input.UnitCode : input.BaseUnitCode.Trim().ToUpperInvariant();
 
         var purityPart = input.GoldPurityPercent.HasValue
@@ -344,9 +359,17 @@ public static class FormulaPricingEngine
             ? ConvertGoldWeight(effectiveWeight, input.UnitCode, input.ScheduleUnitCode)
             : effectiveWeight;
 
-        var gross = Math.Round(pricingWeight * effectiveBuyPrice, 0, MidpointRounding.AwayFromZero);
-        var deduction = Math.Min(Math.Round(input.DeductionAmount, 0, MidpointRounding.AwayFromZero), gross);
-        var net = Math.Max(0m, gross - deduction);
+        decimal gross, deduction, net;
+        try
+        {
+            gross = Math.Round(pricingWeight * effectiveBuyPrice, 0, MidpointRounding.AwayFromZero);
+            deduction = Math.Min(Math.Round(input.DeductionAmount, 0, MidpointRounding.AwayFromZero), gross);
+            net = Math.Max(0m, gross - deduction);
+        }
+        catch (OverflowException)
+        {
+            throw new ArgumentOutOfRangeException(nameof(input), "Giá trị đầu vào thu mua vượt quá giới hạn tính toán tiền tệ.");
+        }
 
         var purityPart = input.GoldPurityPercent.HasValue
             ? $" [Tuổi {input.GoldAgeLabel ?? $"{input.GoldPurityPercent.Value:0.##}%"}]"
@@ -383,7 +406,15 @@ public static class FormulaPricingEngine
     {
         var sale = Calculate(saleItem);
         var buyback = CalculateBuyback(tradeInItem);
-        var net = sale.GrandTotal - buyback.NetBuybackAmount;
+        decimal net;
+        try
+        {
+            net = sale.GrandTotal - buyback.NetBuybackAmount;
+        }
+        catch (OverflowException)
+        {
+            throw new ArgumentOutOfRangeException(nameof(saleItem), "Chênh lệch thu đổi vượt quá giới hạn tính toán.");
+        }
         var dir = net > 0 ? "CUSTOMER_PAYS" : (net < 0 ? "STORE_PAYS" : "EVEN_EXCHANGE");
         var dirLabel = net > 0
             ? $"Khách bù thêm {net:N0}đ"

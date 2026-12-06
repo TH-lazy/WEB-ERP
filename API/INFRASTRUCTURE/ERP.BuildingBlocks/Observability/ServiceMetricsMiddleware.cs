@@ -56,9 +56,24 @@ public static class ServiceMetricsExtensions
                 return;
             }
             var sw = Stopwatch.StartNew();
-            await next();
-            sw.Stop();
-            registry.Record(ctx.Response.StatusCode, sw.ElapsedMilliseconds);
+            var statusCode = StatusCodes.Status500InternalServerError;
+            try
+            {
+                await next();
+                statusCode = ctx.Response.StatusCode;
+            }
+            catch
+            {
+                statusCode = ctx.Response.HasStarted && ctx.Response.StatusCode >= 400
+                    ? ctx.Response.StatusCode
+                    : StatusCodes.Status500InternalServerError;
+                throw;
+            }
+            finally
+            {
+                sw.Stop();
+                registry.Record(statusCode, sw.ElapsedMilliseconds);
+            }
         });
         return app;
     }
