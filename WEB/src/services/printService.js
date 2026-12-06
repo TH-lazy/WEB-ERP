@@ -43,6 +43,34 @@ export const printService = {
       }
     ),
 
+  resolveTemplate: (params = {}) => apiRequest(`/api/print/resolve${qs(params)}`),
+
+  getMyPreferences: () => apiRequest('/api/print/preferences/me'),
+
+  upsertMyPreference: (documentType, payload) =>
+    apiRequest(`/api/print/preferences/me/${encodeURIComponent(documentType)}`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
+
+  deleteMyPreference: (documentType) =>
+    apiRequest(`/api/print/preferences/me/${encodeURIComponent(documentType)}`, {
+      method: 'DELETE',
+    }),
+
+  getRoutingRules: () => apiRequest('/api/print/routing-rules'),
+
+  upsertRoutingRule: (payload) =>
+    apiRequest('/api/print/routing-rules', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  deleteRoutingRule: (ruleId) =>
+    apiRequest(`/api/print/routing-rules/${encodeURIComponent(ruleId)}`, {
+      method: 'DELETE',
+    }),
+
   getPolicies: () => apiRequest('/api/print/policies'),
 
   upsertPolicy: (documentType, payload) =>
@@ -70,6 +98,11 @@ export const printService = {
     apiRequest(`/api/print/jobs/${encodeURIComponent(printJobId)}/decide-reprint`, {
       method: 'POST',
       body: JSON.stringify({ decision, comment }),
+    }),
+
+  releaseApprovedJob: (printJobId) =>
+    apiRequest(`/api/print/jobs/${encodeURIComponent(printJobId)}/release`, {
+      method: 'POST',
     }),
 
   getAuditLogs: (params = {}) => apiRequest(`/api/print/audit-logs${qs(params)}`),

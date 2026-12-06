@@ -23,6 +23,7 @@ namespace PrintService.Models
         public Guid? OrganizationId { get; set; }
         public string ScopeLevel { get; set; } = "SYSTEM";
         public string? ScopeTargetCode { get; set; }
+        public Guid? OwnerUserId { get; set; }
         public string TemplateCode { get; set; } = string.Empty;
         public string TemplateName { get; set; } = string.Empty;
         public string? Description { get; set; }
@@ -74,6 +75,115 @@ namespace PrintService.Models
     {
         public PrintTemplateSummaryDto Template { get; set; } = new();
         public List<PrintTemplateVersionDto> Versions { get; set; } = new();
+    }
+
+    public sealed class ResolvedTemplateDto
+    {
+        public string? ResolvedByScope { get; set; }
+        public Guid? MatchedRuleId { get; set; }
+        public Guid? ResolvedPrinterId { get; set; }
+        public string? ResolvedPrinterName { get; set; }
+        public int DefaultCopies { get; set; } = 1;
+        public bool AutoPrint { get; set; }
+        public Guid TemplateId { get; set; }
+        public Guid? OrganizationId { get; set; }
+        public string ScopeLevel { get; set; } = "SYSTEM";
+        public Guid? OwnerUserId { get; set; }
+        public string TemplateCode { get; set; } = string.Empty;
+        public string TemplateName { get; set; } = string.Empty;
+        public string DatasetCode { get; set; } = string.Empty;
+        public string DocumentType { get; set; } = string.Empty;
+        public string TemplateKind { get; set; } = "DOCUMENT";
+        public string EngineType { get; set; } = "REPORT_IR";
+        public string IndustryCode { get; set; } = "*";
+        public string PaperSize { get; set; } = "A5";
+        public Guid VersionId { get; set; }
+        public int VersionNo { get; set; }
+        public string VersionStatus { get; set; } = "PUBLISHED";
+        public string PaperConfigJson { get; set; } = "{}";
+        public string LayoutJson { get; set; } = "{}";
+    }
+
+    public sealed class UserPrintPreferenceDto
+    {
+        public Guid PreferenceId { get; set; }
+        public Guid OrganizationId { get; set; }
+        public Guid UserId { get; set; }
+        public string DocumentType { get; set; } = string.Empty;
+        public Guid TemplateId { get; set; }
+        public string TemplateCode { get; set; } = string.Empty;
+        public string TemplateName { get; set; } = string.Empty;
+        public string ScopeLevel { get; set; } = string.Empty;
+        public string PaperSize { get; set; } = string.Empty;
+        public Guid? PreferredPrinterId { get; set; }
+        public string? PreferredPrinterName { get; set; }
+        public int DefaultCopies { get; set; } = 1;
+        public bool AutoPrint { get; set; }
+        public string UpdatedBy { get; set; } = string.Empty;
+        public DateTime UpdatedAtUtc { get; set; }
+    }
+
+    public sealed class UpsertUserPreferenceRequest
+    {
+        [Required]
+        public Guid TemplateId { get; set; }
+        public Guid? PreferredPrinterId { get; set; }
+        [Range(1, 50)]
+        public int DefaultCopies { get; set; } = 1;
+        public bool AutoPrint { get; set; }
+    }
+
+    public sealed class PrintRoutingRuleDto
+    {
+        public Guid RuleId { get; set; }
+        public Guid OrganizationId { get; set; }
+        public string? RuleName { get; set; }
+        public string DocumentType { get; set; } = string.Empty;
+        public Guid? UserId { get; set; }
+        public string? RoleCode { get; set; }
+        public string? BranchCode { get; set; }
+        public string? WarehouseRef { get; set; }
+        public string? WorkstationCode { get; set; }
+        public Guid TemplateId { get; set; }
+        public string TemplateCode { get; set; } = string.Empty;
+        public string TemplateName { get; set; } = string.Empty;
+        public string PaperSize { get; set; } = string.Empty;
+        public Guid? PrimaryPrinterId { get; set; }
+        public string? PrimaryPrinterName { get; set; }
+        public Guid? FallbackPrinterId { get; set; }
+        public int DefaultCopies { get; set; } = 1;
+        public bool AutoPrintOnComplete { get; set; }
+        public int Priority { get; set; } = 10;
+        public bool IsActive { get; set; }
+        public DateTime UpdatedAtUtc { get; set; }
+    }
+
+    public sealed class UpsertRoutingRuleRequest
+    {
+        public Guid? RuleId { get; set; }
+        [StringLength(160)]
+        public string? RuleName { get; set; }
+        [Required]
+        [StringLength(50)]
+        public string DocumentType { get; set; } = "SALES_ORDER";
+        public Guid? UserId { get; set; }
+        [StringLength(60)]
+        public string? RoleCode { get; set; }
+        [StringLength(50)]
+        public string? BranchCode { get; set; }
+        [StringLength(50)]
+        public string? WarehouseRef { get; set; }
+        [StringLength(60)]
+        public string? WorkstationCode { get; set; }
+        [Required]
+        public Guid TemplateId { get; set; }
+        public Guid? PrimaryPrinterId { get; set; }
+        public Guid? FallbackPrinterId { get; set; }
+        [Range(1, 50)]
+        public int DefaultCopies { get; set; } = 1;
+        public bool AutoPrintOnComplete { get; set; }
+        [Range(1, 1000)]
+        public int Priority { get; set; } = 10;
     }
 
     public sealed class CloneTemplateRequest
@@ -212,6 +322,9 @@ namespace PrintService.Models
         [StringLength(40)]
         public string? DocumentStatus { get; set; }
 
+        [StringLength(40)]
+        public string? IndustryCode { get; set; }
+
         public Guid? TemplateId { get; set; }
 
         [StringLength(80)]
@@ -269,6 +382,27 @@ namespace PrintService.Models
         public bool IsAnomalyTriggered { get; set; }
         public string? VerificationCode { get; set; }
         public string? PayloadHashSha256 { get; set; }
+        public DateTime CreatedAtUtc { get; set; }
+    }
+
+    public sealed class ReleasedApprovedJobRow
+    {
+        public Guid PrintJobId { get; set; }
+        public string PrintJobNo { get; set; } = string.Empty;
+        public int PrintSequenceNo { get; set; }
+        public string JobStatus { get; set; } = string.Empty;
+        public string? WatermarkApplied { get; set; }
+        public Guid TemplateId { get; set; }
+        public string TemplateCodeSnapshot { get; set; } = string.Empty;
+        public string TemplateNameSnapshot { get; set; } = string.Empty;
+        public Guid VersionId { get; set; }
+        public int TemplateVersionNo { get; set; }
+        public string ActorUsername { get; set; } = string.Empty;
+        public string? ApprovedByUsername { get; set; }
+        public string? PayloadSnapshotJson { get; set; }
+        public string PaperConfigJson { get; set; } = "{}";
+        public string LayoutJson { get; set; } = "{}";
+        public string EngineType { get; set; } = "REPORT_IR";
         public DateTime CreatedAtUtc { get; set; }
     }
 

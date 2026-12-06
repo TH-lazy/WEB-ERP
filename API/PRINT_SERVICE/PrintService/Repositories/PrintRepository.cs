@@ -25,7 +25,13 @@ namespace PrintService.Repositories
         }
 
         public async Task<IReadOnlyList<PrintTemplateSummaryDto>> GetEffectiveTemplatesAsync(
-            Guid organizationId, string? documentType, string? templateKind, string? industryCode)
+            Guid organizationId,
+            string? documentType,
+            string? templateKind,
+            string? industryCode,
+            Guid? actorUserId,
+            bool onlyPublished,
+            bool canViewAllPersonal)
         {
             using var conn = _db.CreateConnection();
             var rows = await conn.QueryAsync<PrintTemplateSummaryDto>(
@@ -35,18 +41,28 @@ namespace PrintService.Repositories
                     OrganizationId = organizationId,
                     DocumentType = documentType,
                     TemplateKind = templateKind,
-                    IndustryCode = industryCode
+                    IndustryCode = industryCode,
+                    ActorUserId = actorUserId,
+                    OnlyPublished = onlyPublished,
+                    CanViewAllPersonal = canViewAllPersonal
                 },
                 commandType: CommandType.StoredProcedure);
             return rows.ToList();
         }
 
-        public async Task<PrintTemplateDetailDto?> GetTemplateByIdAsync(Guid organizationId, Guid templateId)
+        public async Task<PrintTemplateDetailDto?> GetTemplateByIdAsync(
+            Guid organizationId, Guid templateId, Guid? actorUserId, bool canViewAllPersonal)
         {
             using var conn = _db.CreateConnection();
             using var multi = await conn.QueryMultipleAsync(
                 "prt.usp_Template_GetById",
-                new { OrganizationId = organizationId, TemplateId = templateId },
+                new
+                {
+                    OrganizationId = organizationId,
+                    TemplateId = templateId,
+                    ActorUserId = actorUserId,
+                    CanViewAllPersonal = canViewAllPersonal
+                },
                 commandType: CommandType.StoredProcedure);
 
             var tpl = await multi.ReadFirstOrDefaultAsync<PrintTemplateSummaryDto>();
@@ -56,7 +72,7 @@ namespace PrintService.Repositories
         }
 
         public async Task<PrintTemplateDetailDto?> CloneTemplateAsync(
-            Guid organizationId, Guid sourceTemplateId, CloneTemplateRequest req, string actorUsername)
+            Guid organizationId, Guid sourceTemplateId, CloneTemplateRequest req, Guid? ownerUserId, string actorUsername)
         {
             using var conn = _db.CreateConnection();
             using var multi = await conn.QueryMultipleAsync(
@@ -69,6 +85,7 @@ namespace PrintService.Repositories
                     NewTemplateName = req.NewTemplateName.Trim(),
                     ScopeLevel = string.IsNullOrWhiteSpace(req.ScopeLevel) ? "TENANT" : req.ScopeLevel.Trim().ToUpperInvariant(),
                     ScopeTargetCode = req.ScopeTargetCode,
+                    OwnerUserId = ownerUserId,
                     ActorUsername = actorUsername
                 },
                 commandType: CommandType.StoredProcedure);
@@ -80,7 +97,7 @@ namespace PrintService.Repositories
         }
 
         public async Task<PrintTemplateVersionDto?> CreateDraftVersionAsync(
-            Guid organizationId, Guid templateId, string? changeSummary, string actorUsername)
+            Guid organizationId, Guid templateId, string? changeSummary, Guid? actorUserId, bool canManageTenant, string actorUsername)
         {
             using var conn = _db.CreateConnection();
             return await conn.QueryFirstOrDefaultAsync<PrintTemplateVersionDto>(
@@ -90,13 +107,15 @@ namespace PrintService.Repositories
                     OrganizationId = organizationId,
                     TemplateId = templateId,
                     ChangeSummary = changeSummary,
+                    ActorUserId = actorUserId,
+                    CanManageTenant = canManageTenant,
                     ActorUsername = actorUsername
                 },
                 commandType: CommandType.StoredProcedure);
         }
 
         public async Task<PrintTemplateVersionDto?> SaveDraftVersionAsync(
-            Guid organizationId, Guid templateId, Guid versionId, SaveDraftVersionRequest req, string actorUsername)
+            Guid organizationId, Guid templateId, Guid versionId, SaveDraftVersionRequest req, Guid? actorUserId, bool canManageTenant, string actorUsername)
         {
             using var conn = _db.CreateConnection();
             return await conn.QueryFirstOrDefaultAsync<PrintTemplateVersionDto>(
@@ -113,13 +132,15 @@ namespace PrintService.Repositories
                     BtwFileId = req.BtwFileId,
                     BtwFileName = req.BtwFileName,
                     ChangeSummary = req.ChangeSummary,
+                    ActorUserId = actorUserId,
+                    CanManageTenant = canManageTenant,
                     ActorUsername = actorUsername
                 },
                 commandType: CommandType.StoredProcedure);
         }
 
         public async Task<PrintTemplateDetailDto?> PublishVersionAsync(
-            Guid organizationId, Guid templateId, Guid versionId, bool setAsDefault, string actorUsername)
+            Guid organizationId, Guid templateId, Guid versionId, bool setAsDefault, Guid? actorUserId, bool canPublishTenant, string actorUsername)
         {
             using var conn = _db.CreateConnection();
             using var multi = await conn.QueryMultipleAsync(
@@ -130,6 +151,8 @@ namespace PrintService.Repositories
                     TemplateId = templateId,
                     VersionId = versionId,
                     SetAsDefault = setAsDefault,
+                    ActorUserId = actorUserId,
+                    CanPublishTenant = canPublishTenant,
                     ActorUsername = actorUsername
                 },
                 commandType: CommandType.StoredProcedure);
@@ -138,6 +161,118 @@ namespace PrintService.Repositories
             if (tpl == null) return null;
             var versions = (await multi.ReadAsync<PrintTemplateVersionDto>()).ToList();
             return new PrintTemplateDetailDto { Template = tpl, Versions = versions };
+        }
+
+        public async Task<ResolvedTemplateDto?> ResolveTemplateForActorAsync(
+            Guid organizationId,
+            Guid? actorUserId,
+            string? actorRoleCode,
+            string documentType,
+            string? industryCode,
+            string? workstationCode,
+            string? branchCode,
+            string? warehouseRef)
+        {
+            using var conn = _db.CreateConnection();
+            return await conn.QueryFirstOrDefaultAsync<ResolvedTemplateDto>(
+                "prt.usp_Template_ResolveForActor",
+                new
+                {
+                    OrganizationId = organizationId,
+                    ActorUserId = actorUserId,
+                    ActorRoleCode = actorRoleCode,
+                    DocumentType = documentType.Trim().ToUpperInvariant(),
+                    IndustryCode = industryCode,
+                    WorkstationCode = workstationCode,
+                    BranchCode = branchCode,
+                    WarehouseRef = warehouseRef
+                },
+                commandType: CommandType.StoredProcedure);
+        }
+
+        public async Task<IReadOnlyList<UserPrintPreferenceDto>> GetUserPreferencesAsync(Guid organizationId, Guid userId)
+        {
+            using var conn = _db.CreateConnection();
+            var rows = await conn.QueryAsync<UserPrintPreferenceDto>(
+                "prt.usp_UserPreference_GetByUser",
+                new { OrganizationId = organizationId, UserId = userId },
+                commandType: CommandType.StoredProcedure);
+            return rows.ToList();
+        }
+
+        public async Task<IReadOnlyList<UserPrintPreferenceDto>> UpsertUserPreferenceAsync(
+            Guid organizationId, Guid userId, string documentType, UpsertUserPreferenceRequest req, string actorUsername)
+        {
+            using var conn = _db.CreateConnection();
+            var rows = await conn.QueryAsync<UserPrintPreferenceDto>(
+                "prt.usp_UserPreference_Upsert",
+                new
+                {
+                    OrganizationId = organizationId,
+                    UserId = userId,
+                    DocumentType = documentType.Trim().ToUpperInvariant(),
+                    req.TemplateId,
+                    req.PreferredPrinterId,
+                    req.DefaultCopies,
+                    req.AutoPrint,
+                    ActorUsername = actorUsername
+                },
+                commandType: CommandType.StoredProcedure);
+            return rows.ToList();
+        }
+
+        public async Task<int> DeleteUserPreferenceAsync(Guid organizationId, Guid userId, string documentType)
+        {
+            using var conn = _db.CreateConnection();
+            return await conn.ExecuteScalarAsync<int>(
+                "prt.usp_UserPreference_Delete",
+                new { OrganizationId = organizationId, UserId = userId, DocumentType = documentType.Trim().ToUpperInvariant() },
+                commandType: CommandType.StoredProcedure);
+        }
+
+        public async Task<IReadOnlyList<PrintRoutingRuleDto>> GetRoutingRulesAsync(Guid organizationId)
+        {
+            using var conn = _db.CreateConnection();
+            var rows = await conn.QueryAsync<PrintRoutingRuleDto>(
+                "prt.usp_RoutingRule_GetByOrg",
+                new { OrganizationId = organizationId },
+                commandType: CommandType.StoredProcedure);
+            return rows.ToList();
+        }
+
+        public async Task<PrintRoutingRuleDto?> UpsertRoutingRuleAsync(Guid organizationId, UpsertRoutingRuleRequest req)
+        {
+            using var conn = _db.CreateConnection();
+            return await conn.QueryFirstOrDefaultAsync<PrintRoutingRuleDto>(
+                "prt.usp_RoutingRule_Upsert",
+                new
+                {
+                    OrganizationId = organizationId,
+                    req.RuleId,
+                    req.RuleName,
+                    DocumentType = req.DocumentType.Trim().ToUpperInvariant(),
+                    req.UserId,
+                    req.RoleCode,
+                    req.BranchCode,
+                    req.WarehouseRef,
+                    req.WorkstationCode,
+                    req.TemplateId,
+                    req.PrimaryPrinterId,
+                    req.FallbackPrinterId,
+                    req.DefaultCopies,
+                    req.AutoPrintOnComplete,
+                    req.Priority
+                },
+                commandType: CommandType.StoredProcedure);
+        }
+
+        public async Task DeleteRoutingRuleAsync(Guid organizationId, Guid ruleId)
+        {
+            using var conn = _db.CreateConnection();
+            await conn.QueryFirstOrDefaultAsync<dynamic>(
+                "prt.usp_RoutingRule_SoftDelete",
+                new { OrganizationId = organizationId, RuleId = ruleId },
+                commandType: CommandType.StoredProcedure);
         }
 
         public async Task<IReadOnlyList<PrintPolicyDto>> GetPoliciesByOrgAsync(Guid organizationId)
@@ -185,6 +320,7 @@ namespace PrintService.Repositories
             string actorUsername,
             string? actorRoleCode,
             bool hasUnlimitedReprint,
+            string? payloadSnapshotJson,
             string? clientIp)
         {
             using var conn = _db.CreateConnection();
@@ -196,6 +332,7 @@ namespace PrintService.Repositories
                     IdempotencyKey = idempotencyKey,
                     req.BranchCode,
                     req.WarehouseRef,
+                    req.IndustryCode,
                     DocumentType = req.DocumentType.Trim().ToUpperInvariant(),
                     DocumentId = req.DocumentId.Trim(),
                     req.DocumentNo,
@@ -214,6 +351,7 @@ namespace PrintService.Repositories
                     HasUnlimitedReprint = hasUnlimitedReprint,
                     req.ReprintReasonCode,
                     req.ReprintNote,
+                    PayloadSnapshotJson = payloadSnapshotJson,
                     ClientIpAddress = clientIp
                 },
                 commandType: CommandType.StoredProcedure);
@@ -268,6 +406,23 @@ namespace PrintService.Repositories
                 commandType: CommandType.StoredProcedure);
         }
 
+        public async Task<ReleasedApprovedJobRow?> ReleaseApprovedPrintJobAsync(
+            Guid organizationId, Guid printJobId, Guid? callerUserId, string callerUsername, bool canApproveReprint)
+        {
+            using var conn = _db.CreateConnection();
+            return await conn.QueryFirstOrDefaultAsync<ReleasedApprovedJobRow>(
+                "prt.usp_PrintJob_ReleaseApproved",
+                new
+                {
+                    OrganizationId = organizationId,
+                    PrintJobId = printJobId,
+                    CallerUserId = callerUserId,
+                    CallerUsername = callerUsername,
+                    CanApproveReprint = canApproveReprint
+                },
+                commandType: CommandType.StoredProcedure);
+        }
+
         public async Task<(IReadOnlyList<dynamic> Items, dynamic Summary)> GetAuditPagedAsync(
             Guid organizationId,
             string? documentType,
@@ -296,7 +451,7 @@ namespace PrintService.Repositories
 
             var items = (await multi.ReadAsync<dynamic>()).ToList();
             var summary = await multi.ReadFirstOrDefaultAsync<dynamic>();
-            return (items, summary ?? new { TotalCount = 0, ReprintJobsCount = 0, PendingApprovalCount = 0, TotalCopiesPrinted = 0, TotalLabelsPrinted = 0 });
+            return (items, summary ?? new { TotalCount = 0, ReprintJobsCount = 0, PendingApprovalCount = 0, ApprovedReadyCount = 0, TotalCopiesPrinted = 0, TotalLabelsPrinted = 0 });
         }
 
         public async Task<(dynamic? Counter, IReadOnlyList<dynamic> History)> GetDocumentHistoryAsync(
@@ -313,12 +468,12 @@ namespace PrintService.Repositories
             return (counter, history);
         }
 
-        public async Task<dynamic?> VerifyByCodeAsync(string verificationCode)
+        public async Task<dynamic?> VerifyByCodeAsync(Guid organizationId, string verificationCode)
         {
             using var conn = _db.CreateConnection();
             return await conn.QueryFirstOrDefaultAsync<dynamic>(
                 "prt.usp_PrintJob_VerifyByCode",
-                new { VerificationCode = verificationCode.Trim().ToUpperInvariant() },
+                new { OrganizationId = organizationId, VerificationCode = verificationCode.Trim().ToUpperInvariant() },
                 commandType: CommandType.StoredProcedure);
         }
 

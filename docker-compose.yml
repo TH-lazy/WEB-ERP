@@ -147,6 +147,18 @@ services:
     ports: ["5108:8080"]
     depends_on: [sqlserver, rabbitmq]
 
+  print-service:
+    build:
+      context: ./API
+      dockerfile: Dockerfile.service
+      args:
+        PROJECT_PATH: PRINT_SERVICE/PrintService/PrintService.csproj
+        DLL_NAME: PrintService.dll
+    environment:
+      ConnectionStrings__DefaultConnection: "Server=sqlserver;Database=Shop_PrintDb;User Id=sa;Password=${ERP_SQL_PASSWORD:?ERP_SQL_PASSWORD environment variable is required};TrustServerCertificate=True"
+    ports: ["5109:8080"]
+    depends_on: [sqlserver, redis]
+
   api-gateway:
     build:
       context: ./API
@@ -164,8 +176,9 @@ services:
       Clusters__Crm__Destinations__0: "http://crm-service:8080"
       Clusters__Platform__Destinations__0: "http://platform-service:8080"
       Clusters__Accounting__Destinations__0: "http://accounting-service:8080"
+      Clusters__Print__Destinations__0: "http://print-service:8080"
     ports: ["5100:8080"]
-    depends_on: [identity-service, settings-service, product-service, inventory-service, order-service, purchase-service, crm-service, platform-service, accounting-service]
+    depends_on: [identity-service, settings-service, product-service, inventory-service, order-service, purchase-service, crm-service, platform-service, accounting-service, print-service]
 
   web:
     build:

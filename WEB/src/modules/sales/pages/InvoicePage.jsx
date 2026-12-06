@@ -5,6 +5,7 @@ import { useTenantAuth } from '../../../context/TenantAuthContext';
 import Pagination from '../../../components/Pagination';
 import { formatVnd } from '../../../data/multiIndustrySeed';
 import { formatDateTimeVN } from '../../../utils/dateFormat';
+import ReceiptPrintModal from '../../../components/pos/ReceiptPrintModal';
 
 const INELIGIBLE_INVOICE_STATUSES = new Set(['PENDING_CONFIRMATION', 'CANCELLED', 'EXPIRED']);
 
@@ -18,6 +19,7 @@ function InvoicePage() {
   const [pageSize, setPageSize] = useState(10);
   const [feedback, setFeedback] = useState(null);
   const [busy, setBusy] = useState(false);
+  const [printInvoiceTarget, setPrintInvoiceTarget] = useState(null);
 
   const loadData = useCallback(async () => {
     try {
@@ -127,11 +129,12 @@ function InvoicePage() {
               <th className="num-cell">Thuế GTGT</th>
               <th className="num-cell">Tổng thanh toán</th>
               <th>Trạng thái</th>
+              <th>In chứng từ</th>
             </tr>
           </thead>
           <tbody>
             {invoices.items.length === 0 ? (
-              <tr><td colSpan={8} className="text-muted" style={{ textAlign: 'center', padding: '1.5rem' }}>Chưa có hóa đơn GTGT nào được phát hành.</td></tr>
+              <tr><td colSpan={9} className="text-muted" style={{ textAlign: 'center', padding: '1.5rem' }}>Chưa có hóa đơn GTGT nào được phát hành.</td></tr>
             ) : (
               invoices.items.map((inv) => (
                 <tr key={inv.invoiceId || inv.InvoiceId}>
@@ -155,6 +158,43 @@ function InvoicePage() {
                   <td className="num-cell tabular">{formatVnd(inv.taxAmount ?? inv.TaxAmount ?? 0)}</td>
                   <td className="num-cell tabular"><strong>{formatVnd(inv.grandTotal ?? inv.GrandTotal ?? 0)}</strong></td>
                   <td><span className="badge badge-success">{inv.invoiceStatus || inv.InvoiceStatus}</span></td>
+                  <td>
+                    <button
+                      type="button"
+                      className="btn-outline"
+                      style={{ padding: '0.28rem 0.55rem', fontSize: '0.78rem' }}
+                      onClick={() => {
+                        const invId = inv.invoiceId || inv.InvoiceId;
+                        const invNo = inv.invoiceNo || inv.InvoiceNo;
+                        const sub = Number(inv.subTotal ?? inv.SubTotal ?? 0);
+                        const tax = Number(inv.taxAmount ?? inv.TaxAmount ?? 0);
+                        const grand = Number(inv.grandTotal ?? inv.GrandTotal ?? 0);
+                        setPrintInvoiceTarget({
+                          documentId: String(invId || invNo),
+                          documentNo: String(invNo || 'HDDT'),
+                          orderId: String(invId || invNo),
+                          orderNo: String(invNo || 'HDDT'),
+                          documentStatus: inv.invoiceStatus || inv.InvoiceStatus || 'COMPLETED',
+                          orgName: activeOrg?.organizationName || activeOrg?.organizationCode || 'ERP ELITE',
+                          Company: { Name: activeOrg?.organizationName || activeOrg?.organizationCode || 'ERP ELITE' },
+                          Invoice: {
+                            InvoiceNo: invNo,
+                            InvoiceSeries: inv.invoiceSeries || inv.InvoiceSeries || '',
+                            OrderNo: inv.orderNo || inv.OrderNo || '',
+                            IssuedAt: formatDateTimeVN(inv.issuedAtUtc || inv.IssuedAtUtc || inv.createdAtUtc || inv.CreatedAtUtc),
+                            BuyerName: inv.buyerName || inv.BuyerName || 'Khách lẻ',
+                            BuyerTaxCode: inv.buyerTaxCode || inv.BuyerTaxCode || '',
+                          },
+                          Summary: { SubTotal: sub, TaxAmount: tax, GrandTotal: grand },
+                          subTotal: sub,
+                          taxAmount: tax,
+                          grandTotal: grand,
+                        });
+                      }}
+                    >
+                      <Printer size={13} /> In HĐ GTGT
+                    </button>
+                  </td>
                 </tr>
               ))
             )}
@@ -162,6 +202,13 @@ function InvoicePage() {
         </table>
         <Pagination page={page} pageSize={pageSize} totalCount={invoices.totalCount} onPageChange={setPage} onPageSizeChange={(n) => { setPageSize(n); setPage(1); }} itemLabel="hóa đơn" />
       </div>
+
+      <ReceiptPrintModal
+        isOpen={Boolean(printInvoiceTarget)}
+        onClose={() => setPrintInvoiceTarget(null)}
+        documentType="VAT_INVOICE"
+        receiptData={printInvoiceTarget}
+      />
     </div>
   );
 }

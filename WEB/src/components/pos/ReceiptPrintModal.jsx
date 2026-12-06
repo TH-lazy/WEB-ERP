@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { AlertCircle, CheckCircle2, Printer, ShieldCheck, X } from 'lucide-react';
+import { AlertCircle, CheckCircle2, Printer, ShieldCheck, Star, WifiOff, X } from 'lucide-react';
 import {
   RECEIPT_TEMPLATES,
   getAllowedReceiptTemplates,
@@ -12,11 +12,20 @@ const fmt = (n) => `${Math.round(Number(n) || 0).toLocaleString('vi-VN')}đ`;
 
 const REPRINT_REASONS = [
   { code: 'DAMAGED', label: 'Bản in bị rách / mờ / kẹt mực' },
-  { code: 'LOST', label: 'Khách làm mất hóa đơn' },
+  { code: 'LOST', label: 'Khách làm mất chứng từ' },
   { code: 'CUSTOMER_REQ', label: 'Khách yêu cầu thêm liên' },
   { code: 'PRINTER_JAM', label: 'Máy in kẹt giấy / hết giấy' },
   { code: 'OTHER', label: 'Lý do khác' },
 ];
+
+const RESOLVED_SCOPE_BADGES = {
+  USER_PREF: 'Mẫu mặc định cá nhân của bạn',
+  ROUTING_USER: 'Định tuyến riêng cho tài khoản',
+  ROUTING_CONTEXT: 'Định tuyến theo Quầy / Kho / Vai trò',
+  USER_DEFAULT: 'Mẫu cá nhân mặc định',
+  TENANT_DEFAULT: 'Mẫu mặc định của cửa hàng',
+  SYSTEM_DEFAULT: 'Mẫu chuẩn hệ thống',
+};
 
 function openPrintWindowWithHtml(html) {
   const iframe = document.createElement('iframe');
@@ -49,14 +58,17 @@ function openPrintWindowWithHtml(html) {
 }
 
 /**
- * Modal in Hóa đơn & Chứng từ theo Ngành hàng (V11 PrintService Integration + DEF-UAT-004).
- * - Lọc danh sách mẫu in 100% theo industryCode qua PrintService + fallback receiptTemplateRegistry.
- * - Tích hợp đếm số lần in, bắt buộc lý do in lại theo chính sách động, Watermark bản sao và mã xác thực từ Server.
+ * Modal in Hóa đơn & Chứng từ Thống nhất (ERP-SPEC-006 V11.1 · DEF-V11-003/004/007 · DEF-UAT-004).
+ * - Tự động gọi GET /api/print/resolve để chọn đúng mẫu theo 6 cấp ưu tiên (User > Routing > Tenant > System).
+ * - Chỉ hiển thị mẫu đã xuất bản (PUBLISHED); hỗ trợ nút "Đặt làm mẫu mặc định của tôi".
+ * - Hỗ trợ in ngay lệnh đã được Manager duyệt (APPROVED_READY -> /release).
+ * - Tuyệt đối không bypass window.print() khi gặp lỗi 400/401/403/409/500.
  */
 export default function ReceiptPrintModal({
   isOpen,
   onClose,
   receiptData,
+  documentType = 'SALES_ORDER',
   industryCode: propIndustryCode,
   defaultTemplate,
 }) {
@@ -64,46 +76,81 @@ export default function ReceiptPrintModal({
   const effectiveIndustry = propIndustryCode || receiptData?.industryCode || ctxIndustryCode || '';
 
   const fallbackTemplates = useMemo(
-    () => getAllowedReceiptTemplates(effectiveIndustry),
-    [effectiveIndustry]
+    () => (documentType === 'SALES_ORDER' ? getAllowedReceiptTemplates(effectiveIndustry) : []),
+    [effectiveIndustry, documentType]
   );
 
   const [serverTemplates, setServerTemplates] = useState([]);
+  const [resolvedScope, setResolvedScope] = useState('');
+  const [selectedTemplateId, setSelectedTemplateId] = useState(null);
   const [templateCode, setTemplateCode] = useState(() =>
     resolveDefaultReceiptTemplate(effectiveIndustry, defaultTemplate)
   );
   const [printCount, setPrintCount] = useState(0);
+  const [approvedReadyJob, setApprovedReadyJob] = useState(null);
   const [reprintReasonCode, setReprintReasonCode] = useState('');
   const [reprintNote, setReprintNote] = useState('');
   const [printing, setPrinting] = useState(false);
+  const [savingPref, setSavingPref] = useState(false);
+  const [networkOffline, setNetworkOffline] = useState(false);
+  const [offlineWatermarkActive, setOfflineWatermarkActive] = useState(false);
   const [printNotice, setPrintNotice] = useState(null);
 
-  const documentId = String(receiptData?.orderId || receiptData?.orderNo || '');
-  const documentNo = String(receiptData?.orderNo || 'N/A');
+  const documentId = String(receiptData?.documentId || receiptData?.orderId || receiptData?.invoiceId || receiptData?.orderNo || '');
+  const documentNo = String(receiptData?.documentNo || receiptData?.orderNo || receiptData?.invoiceNo || 'N/A');
 
   useEffect(() => {
     if (!isOpen) return;
     setTemplateCode(resolveDefaultReceiptTemplate(effectiveIndustry, defaultTemplate));
+    setSelectedTemplateId(null);
+    setResolvedScope('');
     setReprintReasonCode('');
     setReprintNote('');
+    setApprovedReadyJob(null);
+    setNetworkOffline(false);
+    setOfflineWatermarkActive(false);
     setPrintNotice(null);
 
     let active = true;
     (async () => {
       try {
-        const [tplRes, histRes] = await Promise.all([
-          printService.getTemplates({ documentType: 'SALES_ORDER', industryCode: effectiveIndustry || undefined }),
-          documentId ? printService.getDocumentHistory('SALES_ORDER', documentId) : Promise.resolve(null),
+        const [resolveRes, histRes] = await Promise.all([
+          printService.resolveTemplate({
+            documentType,
+            industryCode: effectiveIndustry || undefined,
+          }),
+          documentId ? printService.getDocumentHistory(documentType, documentId) : Promise.resolve(null),
         ]);
         if (!active) return;
-        const rows = Array.isArray(tplRes?.data) ? tplRes.data : Array.isArray(tplRes) ? tplRes : [];
-        setServerTemplates(rows);
-        const cnt = Number(histRes?.data?.counter?.TotalPrintCount ?? histRes?.data?.counter?.totalPrintCount ?? histRes?.counter?.TotalPrintCount ?? 0);
+
+        const rData = resolveRes?.data || resolveRes || {};
+        const avail = Array.isArray(rData.availableTemplates) ? rData.availableTemplates : [];
+        const resolved = rData.resolved || null;
+        setServerTemplates(avail);
+
+        if (resolved?.templateId) {
+          setSelectedTemplateId(resolved.templateId);
+          setTemplateCode(resolved.templateCode);
+          setResolvedScope(resolved.resolvedByScope || '');
+        } else if (avail.length > 0) {
+          const def = avail.find((x) => x.isDefault) || avail[0];
+          setSelectedTemplateId(def.templateId);
+          setTemplateCode(def.templateCode);
+        }
+
+        const hData = histRes?.data || histRes || {};
+        const cnt = Number(hData?.counter?.TotalPrintCount ?? hData?.counter?.totalPrintCount ?? 0);
         setPrintCount(cnt);
-      } catch {
-        if (active) {
-          setServerTemplates([]);
-          setPrintCount(0);
+
+        const histList = Array.isArray(hData?.history) ? hData.history : [];
+        const ready = histList.find((j) => (j.JobStatus || j.jobStatus) === 'APPROVED_READY') || null;
+        setApprovedReadyJob(ready);
+      } catch (err) {
+        if (!active) return;
+        setServerTemplates([]);
+        setPrintCount(0);
+        if (!err?.status) {
+          setNetworkOffline(true);
         }
       }
     })();
@@ -111,17 +158,17 @@ export default function ReceiptPrintModal({
     return () => {
       active = false;
     };
-  }, [isOpen, effectiveIndustry, defaultTemplate, documentId]);
+  }, [isOpen, documentType, effectiveIndustry, defaultTemplate, documentId]);
 
   const selectableTemplates = useMemo(() => {
     if (serverTemplates.length > 0) {
       return serverTemplates.map((st) => ({
         templateId: st.templateId,
         code: st.templateCode,
-        label: `${st.templateName}${st.organizationId ? ' ★' : ''}`,
+        label: `${st.templateName}${st.scopeLevel === 'USER' ? ' (Cá nhân)' : st.organizationId ? ' ★' : ''}`,
         paperSize: st.paperSize || 'A5',
         printWidthMm: st.paperSize === 'K80' ? '80mm' : st.paperSize === 'A4' ? '210mm' : '148mm',
-        modalMaxWidth: st.paperSize === 'K80' ? 460 : 760,
+        modalMaxWidth: st.paperSize === 'K80' ? 480 : 780,
         legacyMeta: RECEIPT_TEMPLATES[st.templateCode] || null,
       }));
     }
@@ -139,44 +186,92 @@ export default function ReceiptPrintModal({
   if (!isOpen || !receiptData) return null;
 
   const selectedEntry =
-    selectableTemplates.find((item) => item.code === templateCode) || selectableTemplates[0];
+    selectableTemplates.find((item) => (selectedTemplateId ? item.templateId === selectedTemplateId : item.code === templateCode)) ||
+    selectableTemplates[0];
   const activeTemplate = selectedEntry?.legacyMeta || RECEIPT_TEMPLATES.K80_RETAIL;
 
   const {
-    orgName = 'ERP ELITE STORE',
-    orgAddress = '',
-    orgHotline = '',
-    orderNo = '',
-    createdAt = new Date().toLocaleString('vi-VN'),
-    cashier = '',
+    orgName = receiptData?.Company?.Name || 'ERP ELITE STORE',
+    orgAddress = receiptData?.Company?.Address || '',
+    orgHotline = receiptData?.Company?.Hotline || '',
+    orderNo = documentNo,
+    createdAt = receiptData?.Order?.CreatedAt || receiptData?.Invoice?.IssuedAt || new Date().toLocaleString('vi-VN'),
+    cashier = receiptData?.Order?.CashierName || '',
     customer = null,
-    lines = [],
-    subTotal = 0,
-    discountTotal = 0,
-    taxAmount = 0,
-    grandTotal = 0,
-    buybackTotal = 0,
+    lines = receiptData?.Lines || [],
+    subTotal = receiptData?.Summary?.SubTotal ?? 0,
+    discountTotal = receiptData?.Summary?.DiscountTotal ?? 0,
+    taxAmount = receiptData?.Summary?.TaxAmount ?? 0,
+    grandTotal = receiptData?.Summary?.GrandTotal ?? 0,
+    buybackTotal = receiptData?.Summary?.BuybackTotal ?? 0,
     netSettlementAmount = grandTotal,
     payments = [],
     changeAmount = 0,
   } = receiptData;
 
   const isA5 = (selectedEntry?.paperSize || activeTemplate.paperSize) !== 'K80';
-  const documentTitle = isA5
-    ? t('receipt.warranty.title', activeTemplate.headerTitleFallback)
-    : t('receipt.header.title', activeTemplate.headerTitleFallback);
+  const documentTitle =
+    documentType === 'VAT_INVOICE'
+      ? 'HÓA ĐƠN GIÁ TRỊ GIA TĂNG (BẢN THỂ HIỆN)'
+      : documentType === 'GOODS_RECEIPT'
+      ? 'PHIẾU NHẬP KHO HÀNG HÓA (GRN)'
+      : isA5
+      ? t('receipt.warranty.title', activeTemplate.headerTitleFallback)
+      : t('receipt.header.title', activeTemplate.headerTitleFallback);
+
+  const handleSetMyDefault = async () => {
+    if (!selectedEntry?.templateId) return;
+    setSavingPref(true);
+    try {
+      await printService.upsertMyPreference(documentType, {
+        templateId: selectedEntry.templateId,
+        defaultCopies: 1,
+        autoPrint: false,
+      });
+      setResolvedScope('USER_PREF');
+      setPrintNotice({ type: 'success', text: `Đã đặt "${selectedEntry.label}" làm mẫu mặc định cá nhân của bạn.` });
+    } catch (err) {
+      setPrintNotice({ type: 'error', text: err.message || 'Không thể lưu mẫu mặc định cá nhân.' });
+    } finally {
+      setSavingPref(false);
+    }
+  };
+
+  const handleReleaseApproved = async () => {
+    const jobId = approvedReadyJob?.PrintJobId || approvedReadyJob?.printJobId;
+    if (!jobId) return;
+    setPrinting(true);
+    setPrintNotice(null);
+    try {
+      const res = await printService.releaseApprovedJob(jobId);
+      const data = res?.data || res;
+      setApprovedReadyJob(null);
+      setPrintCount(Number(data?.printSequenceNo || printCount));
+      setPrintNotice({
+        type: 'success',
+        text: `Đã phát hành lệnh được duyệt ${data?.printJobNo} (Lần #${data?.printSequenceNo}) · Mã xác thực: ${data?.verificationCode || 'N/A'}.`,
+      });
+      if (data?.renderedHtml) openPrintWindowWithHtml(data.renderedHtml);
+    } catch (err) {
+      setPrintNotice({ type: 'error', text: err.message || 'Không thể phát hành lệnh in đã duyệt.' });
+    } finally {
+      setPrinting(false);
+    }
+  };
 
   const handleManagedPrint = async () => {
     setPrinting(true);
     setPrintNotice(null);
+    setNetworkOffline(false);
     try {
       const res = await printService.executePrintJob({
-        documentType: 'SALES_ORDER',
+        documentType,
         documentId: documentId || `TEMP-${Date.now()}`,
         documentNo,
-        documentStatus: receiptData?.orderStatus || 'COMPLETED',
+        documentStatus: receiptData?.orderStatus || receiptData?.documentStatus || 'COMPLETED',
+        industryCode: effectiveIndustry || undefined,
         templateId: selectedEntry?.templateId || null,
-        templateCode: selectedEntry?.code || activeTemplate.code,
+        templateCode: selectedEntry?.templateId ? null : selectedEntry?.code || null,
         copyCount: 1,
         outputFormat: 'HTML_VECTOR',
         deliveryChannel: 'BROWSER_PRINT',
@@ -189,7 +284,7 @@ export default function ReceiptPrintModal({
       if (data?.requiresApproval) {
         setPrintNotice({
           type: 'warning',
-          text: `Lệnh in ${data.printJobNo} vượt ngưỡng in miễn phí và đã chuyển Quản lý phê duyệt tại Trung tâm In ấn.`,
+          text: `Lệnh in ${data.printJobNo} vượt ngưỡng in không cần duyệt và đã chuyển Quản lý phê duyệt tại Trung tâm In ấn.`,
         });
         return;
       }
@@ -202,31 +297,36 @@ export default function ReceiptPrintModal({
 
       if (data?.renderedHtml) {
         openPrintWindowWithHtml(data.renderedHtml);
-      } else {
-        window.print();
       }
     } catch (err) {
-      const msg = err?.message || '';
-      if (err?.status === 400 || err?.status === 403 || err?.status === 409) {
-        setPrintNotice({ type: 'error', text: msg });
+      // DEF-V11-007: Tuyet doi KHONG bypass window.print() khi loi Auth/Policy/Server (400/401/403/404/409/500)
+      if (err?.status) {
+        setPrintNotice({ type: 'error', text: err.message || `Không thể tạo lệnh in (HTTP ${err.status}).` });
       } else {
-        // Fallback an toan khi PrintService (:5109) tam thoi offline de khong gian doan quay POS
+        setNetworkOffline(true);
         setPrintNotice({
-          type: 'warning',
-          text: `PrintService tạm ngoại tuyến (${msg || 'offline'}) — đang in dự phòng trực tiếp từ trình duyệt.`,
+          type: 'error',
+          text: 'Mất kết nối mạng tới PrintService. Bạn chỉ có thể dùng nút "In dự phòng ngoại tuyến" (có đóng dấu cảnh báo chưa ghi sổ kiểm toán).',
         });
-        window.print();
       }
     } finally {
       setPrinting(false);
     }
   };
 
+  const handleOfflineEmergencyPrint = () => {
+    setOfflineWatermarkActive(true);
+    setTimeout(() => {
+      window.print();
+      setTimeout(() => setOfflineWatermarkActive(false), 1200);
+    }, 80);
+  };
+
   return (
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="In hóa đơn bán hàng"
+      aria-label="In chứng từ"
       style={{
         position: 'fixed',
         inset: 0,
@@ -269,22 +369,39 @@ export default function ReceiptPrintModal({
           border: '1px solid var(--border-subtle)',
         }}
       >
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: '0.65rem', flexWrap: 'wrap' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: '0.6rem', flexWrap: 'wrap' }}>
           <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
-            {selectableTemplates.map((tpl) => (
+            {selectableTemplates.map((tpl) => {
+              const isSelected = selectedEntry?.templateId
+                ? tpl.templateId === selectedEntry.templateId
+                : tpl.code === selectedEntry?.code;
+              return (
+                <button
+                  key={tpl.templateId || tpl.code}
+                  type="button"
+                  className={isSelected ? 'btn-primary' : 'btn-secondary'}
+                  onClick={() => {
+                    setSelectedTemplateId(tpl.templateId);
+                    setTemplateCode(tpl.code);
+                  }}
+                  style={{ fontSize: '0.78rem' }}
+                >
+                  {tpl.label}
+                </button>
+              );
+            })}
+            {selectedEntry?.templateId && (
               <button
-                key={tpl.code}
                 type="button"
-                className={selectedEntry?.code === tpl.code ? 'btn-primary' : 'btn-secondary'}
-                onClick={() => setTemplateCode(tpl.code)}
-                style={{ fontSize: '0.78rem' }}
+                className="btn-outline"
+                disabled={savingPref}
+                onClick={handleSetMyDefault}
+                style={{ fontSize: '0.75rem', padding: '0.28rem 0.5rem' }}
+                title="Lần sau bấm nút In sẽ tự chọn mẫu này cho riêng bạn"
               >
-                {tpl.label}
+                <Star size={12} /> {savingPref ? 'Đang lưu...' : 'Đặt mặc định của tôi'}
               </button>
-            ))}
-            <span className={`badge ${printCount > 0 ? 'badge-warning' : 'badge-success'}`} style={{ fontSize: '0.74rem' }}>
-              <ShieldCheck size={12} /> {printCount > 0 ? `Đã in ${printCount} lần` : 'Chưa in (Bản gốc)'}
-            </span>
+            )}
           </div>
           <div style={{ display: 'flex', gap: 6 }}>
             <button
@@ -301,6 +418,28 @@ export default function ReceiptPrintModal({
             </button>
           </div>
         </div>
+
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', marginBottom: '0.6rem', fontSize: '0.76rem' }}>
+          <span className={`badge ${printCount > 0 ? 'badge-warning' : 'badge-success'}`}>
+            <ShieldCheck size={12} /> {printCount > 0 ? `Đã in ${printCount} lần` : 'Chưa in (Bản gốc)'}
+          </span>
+          {resolvedScope && (
+            <span className="badge badge-info">
+              Đang áp dụng: {RESOLVED_SCOPE_BADGES[resolvedScope] || resolvedScope}
+            </span>
+          )}
+        </div>
+
+        {approvedReadyJob && (
+          <div className="alert-banner success" style={{ marginBottom: '0.65rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+            <span>
+              Quản lý đã phê duyệt lệnh in lại <code>{approvedReadyJob.PrintJobNo || approvedReadyJob.printJobNo}</code> (Lần #{approvedReadyJob.PrintSequenceNo || approvedReadyJob.printSequenceNo}).
+            </span>
+            <button type="button" className="btn-primary" disabled={printing} onClick={handleReleaseApproved} style={{ fontSize: '0.78rem' }}>
+              <Printer size={13} /> In ngay lệnh đã duyệt
+            </button>
+          </div>
+        )}
 
         {printCount > 0 && (
           <div
@@ -338,16 +477,24 @@ export default function ReceiptPrintModal({
         {printNotice && (
           <div
             className={`alert-banner ${printNotice.type === 'warning' ? 'error' : printNotice.type}`}
-            style={{ marginBottom: '0.65rem', fontSize: '0.82rem' }}
+            style={{ marginBottom: '0.65rem', fontSize: '0.82rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}
           >
-            {printNotice.type === 'success' ? <CheckCircle2 size={15} /> : <AlertCircle size={15} />}
-            <span>{printNotice.text}</span>
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+              {printNotice.type === 'success' ? <CheckCircle2 size={15} /> : <AlertCircle size={15} />}
+              {printNotice.text}
+            </span>
+            {networkOffline && (
+              <button type="button" className="btn-outline" style={{ fontSize: '0.76rem' }} onClick={handleOfflineEmergencyPrint}>
+                <WifiOff size={13} /> In dự phòng ngoại tuyến (có đóng dấu cảnh báo)
+              </button>
+            )}
           </div>
         )}
 
         <div
           id="erp-print-area"
           style={{
+            position: 'relative',
             background: '#ffffff',
             color: '#111827',
             border: '1px solid #cbd5e1',
@@ -358,6 +505,34 @@ export default function ReceiptPrintModal({
             lineHeight: 1.45,
           }}
         >
+          {offlineWatermarkActive && (
+            <div
+              style={{
+                position: 'absolute',
+                inset: 0,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                pointerEvents: 'none',
+                zIndex: 50,
+              }}
+            >
+              <div
+                style={{
+                  transform: 'rotate(-24deg)',
+                  fontSize: '1.15rem',
+                  fontWeight: 800,
+                  color: 'rgba(220, 38, 38, 0.35)',
+                  border: '2px solid rgba(220, 38, 38, 0.35)',
+                  padding: '8px 14px',
+                  textAlign: 'center',
+                }}
+              >
+                BẢN IN DỰ PHÒNG NGOẠI TUYẾN — CHƯA GHI SỔ KIỂM TOÁN
+              </div>
+            </div>
+          )}
+
           <div style={{ textAlign: 'center', borderBottom: '1px dashed #94a3b8', paddingBottom: 8, marginBottom: 10 }}>
             <div style={{ fontWeight: 800, fontSize: isA5 ? '1.15rem' : '0.98rem', textTransform: 'uppercase' }}>
               {orgName}
@@ -374,101 +549,51 @@ export default function ReceiptPrintModal({
 
           <div style={{ marginBottom: 10, fontSize: '0.78rem' }}>
             <div>
-              <strong>{t('crm.customer.singular', 'Khách hàng')}:</strong>{' '}
-              {customer?.fullName || customer?.FullName || t('pos.customer.walkIn', 'Khách lẻ')}
+              <strong>{t('crm.customer.singular', 'Khách hàng / Đối tác')}:</strong>{' '}
+              {customer?.fullName || customer?.FullName || receiptData?.Invoice?.BuyerName || receiptData?.Receipt?.SupplierName || t('pos.customer.walkIn', 'Khách lẻ')}
               {customer?.phone || customer?.Phone ? ` — SĐT: ${customer.phone || customer.Phone}` : ''}
             </div>
-            {(customer?.companyName || customer?.CompanyName || customer?.taxCode || customer?.TaxCode) && (
+            {(customer?.taxCode || customer?.TaxCode || receiptData?.Invoice?.BuyerTaxCode) && (
               <div>
-                <strong>Đơn vị / MST:</strong>{' '}
-                {[customer?.companyName || customer?.CompanyName, (customer?.taxCode || customer?.TaxCode) ? `MST: ${customer.taxCode || customer.TaxCode}` : '']
-                  .filter(Boolean)
-                  .join(' · ')}
+                <strong>MST:</strong> {customer?.taxCode || customer?.TaxCode || receiptData?.Invoice?.BuyerTaxCode}
               </div>
             )}
-            {(customer?.identityNo || customer?.IdentityNo) && (
-              <div>
-                <strong>CCCD/CMND:</strong> {customer.identityNo || customer.IdentityNo}
-                {customer?.identityIssuedDate || customer?.IdentityIssuedDate
-                  ? ` (Cấp: ${String(customer.identityIssuedDate || customer.IdentityIssuedDate).slice(0, 10)})`
-                  : ''}
-              </div>
-            )}
-            {(customer?.permanentAddress || customer?.PermanentAddress || customer?.addressLine || customer?.AddressLine) && (
-              <div>
-                <strong>Địa chỉ:</strong>{' '}
-                {customer.permanentAddress || customer.PermanentAddress || customer.addressLine || customer.AddressLine}
-              </div>
-            )}
-            {cashier && <div><strong>Thu ngân:</strong> {cashier}</div>}
+            {cashier && <div><strong>Người lập / Thu ngân:</strong> {cashier}</div>}
           </div>
 
-          <table style={{ width: '100%', borderCollapse: 'collapse', marginBottom: 10, fontSize: '0.76rem' }}>
-            <thead>
-              <tr style={{ borderTop: '1px solid #334155', borderBottom: '1px solid #334155' }}>
-                <th style={{ textAlign: 'left', padding: '5px 3px' }}>{t('pos.item.label', 'Hàng hóa')}</th>
-                {activeTemplate.showWeights && <th style={{ textAlign: 'right', padding: '5px 3px' }}>Trọng lượng</th>}
-                {activeTemplate.showWarrantyInfo && <th style={{ textAlign: 'center', padding: '5px 3px' }}>Bảo hành</th>}
-                <th style={{ textAlign: 'right', padding: '5px 3px' }}>{t('pos.qty.label', 'SL')}</th>
-                <th style={{ textAlign: 'right', padding: '5px 3px' }}>{t('pos.unitPrice.label', 'Đơn giá')}</th>
-                {activeTemplate.showFees && (
-                  <th style={{ textAlign: 'right', padding: '5px 3px' }}>{activeTemplate.feeColumnLabel || t('pos.fee.primary.label', 'Phụ phí')}</th>
-                )}
-                <th style={{ textAlign: 'right', padding: '5px 3px' }}>
-                  {taxAmount > 0 ? `${t('pos.lineTotal.label', 'Thành tiền')} (gồm VAT)` : t('pos.lineTotal.label', 'Thành tiền')}
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {lines.map((ln, idx) => {
-                const totalFee =
-                  (Number(ln.laborFee) || 0) +
-                  (Number(ln.stoneFee) || 0) +
-                  (Number(ln.craftFee) || 0) +
-                  (Number(ln.prepFee) || 0);
-                return (
+          {Array.isArray(lines) && lines.length > 0 && (
+            <table style={{ width: '100%', borderCollapse: 'collapse', marginBottom: 10, fontSize: '0.76rem' }}>
+              <thead>
+                <tr style={{ borderTop: '1px solid #334155', borderBottom: '1px solid #334155' }}>
+                  <th style={{ textAlign: 'left', padding: '5px 3px' }}>{t('pos.item.label', 'Hàng hóa')}</th>
+                  <th style={{ textAlign: 'right', padding: '5px 3px' }}>{t('pos.qty.label', 'SL')}</th>
+                  <th style={{ textAlign: 'right', padding: '5px 3px' }}>{t('pos.unitPrice.label', 'Đơn giá')}</th>
+                  <th style={{ textAlign: 'right', padding: '5px 3px' }}>{t('pos.lineTotal.label', 'Thành tiền')}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {lines.map((ln, idx) => (
                   <tr key={ln.id || idx} style={{ borderBottom: '1px dashed #cbd5e1' }}>
                     <td style={{ padding: '5px 3px' }}>
-                      <strong>{ln.lineType === 'BUYBACK' ? '[THU ĐỔI] ' : ''}{ln.productName}</strong>
-                      {ln.skuCode && <div style={{ fontSize: '0.7rem', color: '#475569' }}>Mã: {ln.skuCode}</div>}
-                      {activeTemplate.showWarrantyInfo && ln.serialNo && (
-                        <div style={{ fontSize: '0.7rem', color: '#334155' }}>S/N: {ln.serialNo}</div>
+                      <strong>{ln.productName || ln.ProductName || ln.name}</strong>
+                      {(ln.skuCode || ln.SkuCode || ln.sku) && (
+                        <div style={{ fontSize: '0.7rem', color: '#475569' }}>Mã: {ln.skuCode || ln.SkuCode || ln.sku}</div>
                       )}
-                      {activeTemplate.showWeights && ln.goldPurityPercent ? (
-                        <div style={{ fontSize: '0.7rem' }}>Hàm lượng: {ln.goldPurityPercent}%</div>
-                      ) : null}
                     </td>
-                    {activeTemplate.showWeights && (
-                      <td style={{ textAlign: 'right', padding: '5px 3px' }}>
-                        {ln.totalWeight != null
-                          ? `${ln.totalWeight} / ${ln.stoneWeight ?? 0} / ${ln.goldWeight ?? ln.qty} ${ln.unitCode}`
-                          : `${ln.qty} ${ln.unitCode}`}
-                      </td>
-                    )}
-                    {activeTemplate.showWarrantyInfo && (
-                      <td style={{ textAlign: 'center', padding: '5px 3px' }}>
-                        {ln.warrantyMonths ? `${ln.warrantyMonths} tháng` : 'Theo tem'}
-                      </td>
-                    )}
                     <td style={{ textAlign: 'right', padding: '5px 3px' }}>
-                      {ln.qty} {ln.unitCode}
+                      {ln.qty ?? ln.Qty ?? 0} {ln.unitCode || ln.UnitCode || ln.unit || ''}
                     </td>
-                    <td style={{ textAlign: 'right', padding: '5px 3px' }}>{fmt(ln.unitPrice)}</td>
-                    {activeTemplate.showFees && (
-                      <td style={{ textAlign: 'right', padding: '5px 3px' }}>{fmt(totalFee)}</td>
-                    )}
-                    <td style={{ textAlign: 'right', padding: '5px 3px', fontWeight: 700 }}>
-                      {ln.lineType === 'BUYBACK' ? `-${fmt(ln.lineTotal)}` : fmt(ln.lineTotal)}
-                    </td>
+                    <td style={{ textAlign: 'right', padding: '5px 3px' }}>{fmt(ln.unitPrice ?? ln.UnitPrice ?? ln.unitCost ?? ln.UnitCost ?? 0)}</td>
+                    <td style={{ textAlign: 'right', padding: '5px 3px', fontWeight: 700 }}>{fmt(ln.lineTotal ?? ln.LineTotal ?? 0)}</td>
                   </tr>
-                );
-              })}
-            </tbody>
-          </table>
+                ))}
+              </tbody>
+            </table>
+          )}
 
           <div style={{ borderTop: '1px solid #334155', paddingTop: 6, fontSize: '0.8rem', display: 'flex', flexDirection: 'column', gap: 3 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-              <span>Tổng tiền hàng bán:</span>
+              <span>Cộng tiền hàng:</span>
               <strong>{fmt(subTotal || grandTotal)}</strong>
             </div>
             {discountTotal > 0 && (
@@ -490,7 +615,7 @@ export default function ReceiptPrintModal({
               </div>
             )}
             <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.95rem', fontWeight: 800, marginTop: 4 }}>
-              <span>{netSettlementAmount < 0 ? 'CỬA HÀNG CHI TRẢ KHÁCH:' : 'KHÁCH THANH TOÁN:'}</span>
+              <span>{netSettlementAmount < 0 ? 'CỬA HÀNG CHI TRẢ KHÁCH:' : 'TỔNG THANH TOÁN:'}</span>
               <span>{fmt(Math.abs(netSettlementAmount))}</span>
             </div>
             {payments.length > 0 && (
@@ -510,21 +635,6 @@ export default function ReceiptPrintModal({
               </div>
             )}
           </div>
-
-          {activeTemplate.showSignatures && (
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16, marginTop: 22, textAlign: 'center', fontSize: '0.78rem' }}>
-              <div>
-                <strong>{t('receipt.signature.buyer', 'KHÁCH HÀNG').toUpperCase()}</strong>
-                <div style={{ fontSize: '0.7rem', color: '#64748b' }}>{activeTemplate.buyerSignNote || '(Ký, ghi rõ họ tên)'}</div>
-                <div style={{ height: 48 }} />
-              </div>
-              <div>
-                <strong>{t('receipt.signature.seller', 'ĐẠI DIỆN CỬA HÀNG').toUpperCase()}</strong>
-                <div style={{ fontSize: '0.7rem', color: '#64748b' }}>{activeTemplate.sellerSignNote || '(Ký, đóng dấu)'}</div>
-                <div style={{ height: 48 }} />
-              </div>
-            </div>
-          )}
 
           <div style={{ textAlign: 'center', marginTop: 14, fontSize: '0.73rem', color: '#475569' }}>
             {t('receipt.footer.note', 'Cảm ơn Quý khách đã tin tưởng mua sắm!')}

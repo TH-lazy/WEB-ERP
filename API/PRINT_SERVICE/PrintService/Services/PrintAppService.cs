@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using System.Text.Json;
 using ERP.BuildingBlocks.Exceptions;
 using Microsoft.Data.SqlClient;
 using PrintService.Models;
@@ -25,21 +24,28 @@ namespace PrintService.Services
             => _repo.GetDatasetsAsync(documentType, templateKind);
 
         public Task<IReadOnlyList<PrintTemplateSummaryDto>> GetEffectiveTemplatesAsync(
-            Guid organizationId, string? documentType, string? templateKind, string? industryCode)
-            => _repo.GetEffectiveTemplatesAsync(organizationId, documentType, templateKind, industryCode);
+            Guid organizationId,
+            string? documentType,
+            string? templateKind,
+            string? industryCode,
+            Guid? actorUserId,
+            bool onlyPublished,
+            bool canViewAllPersonal)
+            => _repo.GetEffectiveTemplatesAsync(organizationId, documentType, templateKind, industryCode, actorUserId, onlyPublished, canViewAllPersonal);
 
-        public async Task<PrintTemplateDetailDto> GetTemplateByIdAsync(Guid organizationId, Guid templateId)
+        public async Task<PrintTemplateDetailDto> GetTemplateByIdAsync(
+            Guid organizationId, Guid templateId, Guid? actorUserId, bool canViewAllPersonal)
         {
-            return await _repo.GetTemplateByIdAsync(organizationId, templateId)
+            return await _repo.GetTemplateByIdAsync(organizationId, templateId, actorUserId, canViewAllPersonal)
                 ?? throw new NotFoundException($"Không tìm thấy mẫu in '{templateId}'.");
         }
 
         public async Task<PrintTemplateDetailDto> CloneTemplateAsync(
-            Guid organizationId, Guid sourceTemplateId, CloneTemplateRequest req, string actorUsername)
+            Guid organizationId, Guid sourceTemplateId, CloneTemplateRequest req, Guid? ownerUserId, string actorUsername)
         {
             try
             {
-                return await _repo.CloneTemplateAsync(organizationId, sourceTemplateId, req, actorUsername)
+                return await _repo.CloneTemplateAsync(organizationId, sourceTemplateId, req, ownerUserId, actorUsername)
                     ?? throw new BusinessException("Không thể nhân bản mẫu in.");
             }
             catch (SqlException ex)
@@ -49,11 +55,11 @@ namespace PrintService.Services
         }
 
         public async Task<PrintTemplateVersionDto> CreateDraftVersionAsync(
-            Guid organizationId, Guid templateId, string? changeSummary, string actorUsername)
+            Guid organizationId, Guid templateId, string? changeSummary, Guid? actorUserId, bool canManageTenant, string actorUsername)
         {
             try
             {
-                return await _repo.CreateDraftVersionAsync(organizationId, templateId, changeSummary, actorUsername)
+                return await _repo.CreateDraftVersionAsync(organizationId, templateId, changeSummary, actorUserId, canManageTenant, actorUsername)
                     ?? throw new BusinessException("Không thể tạo phiên bản nháp.");
             }
             catch (SqlException ex)
@@ -63,12 +69,12 @@ namespace PrintService.Services
         }
 
         public async Task<PrintTemplateVersionDto> SaveDraftVersionAsync(
-            Guid organizationId, Guid templateId, Guid versionId, SaveDraftVersionRequest req, string actorUsername)
+            Guid organizationId, Guid templateId, Guid versionId, SaveDraftVersionRequest req, Guid? actorUserId, bool canManageTenant, string actorUsername)
         {
             PrintDocumentRenderer.ValidateLayoutSafety(req.LayoutJson, req.PaperConfigJson);
             try
             {
-                return await _repo.SaveDraftVersionAsync(organizationId, templateId, versionId, req, actorUsername)
+                return await _repo.SaveDraftVersionAsync(organizationId, templateId, versionId, req, actorUserId, canManageTenant, actorUsername)
                     ?? throw new BusinessException("Không thể lưu phiên bản nháp.");
             }
             catch (SqlException ex)
@@ -78,12 +84,76 @@ namespace PrintService.Services
         }
 
         public async Task<PrintTemplateDetailDto> PublishVersionAsync(
-            Guid organizationId, Guid templateId, Guid versionId, bool setAsDefault, string actorUsername)
+            Guid organizationId, Guid templateId, Guid versionId, bool setAsDefault, Guid? actorUserId, bool canPublishTenant, string actorUsername)
         {
             try
             {
-                return await _repo.PublishVersionAsync(organizationId, templateId, versionId, setAsDefault, actorUsername)
+                return await _repo.PublishVersionAsync(organizationId, templateId, versionId, setAsDefault, actorUserId, canPublishTenant, actorUsername)
                     ?? throw new BusinessException("Không thể xuất bản phiên bản mẫu in.");
+            }
+            catch (SqlException ex)
+            {
+                throw TranslateSqlException(ex);
+            }
+        }
+
+        public async Task<object> ResolveForActorAsync(
+            Guid organizationId,
+            Guid? actorUserId,
+            string? actorRoleCode,
+            string documentType,
+            string? industryCode,
+            string? workstationCode,
+            string? branchCode,
+            string? warehouseRef)
+        {
+            var resolved = await _repo.ResolveTemplateForActorAsync(
+                organizationId, actorUserId, actorRoleCode, documentType, industryCode, workstationCode, branchCode, warehouseRef);
+            var available = await _repo.GetEffectiveTemplatesAsync(
+                organizationId, documentType, null, industryCode, actorUserId, onlyPublished: true, canViewAllPersonal: false);
+            return new { resolved, availableTemplates = available };
+        }
+
+        public Task<IReadOnlyList<UserPrintPreferenceDto>> GetUserPreferencesAsync(Guid organizationId, Guid userId)
+            => _repo.GetUserPreferencesAsync(organizationId, userId);
+
+        public async Task<IReadOnlyList<UserPrintPreferenceDto>> UpsertUserPreferenceAsync(
+            Guid organizationId, Guid userId, string documentType, UpsertUserPreferenceRequest req, string actorUsername)
+        {
+            try
+            {
+                return await _repo.UpsertUserPreferenceAsync(organizationId, userId, documentType, req, actorUsername);
+            }
+            catch (SqlException ex)
+            {
+                throw TranslateSqlException(ex);
+            }
+        }
+
+        public Task<int> DeleteUserPreferenceAsync(Guid organizationId, Guid userId, string documentType)
+            => _repo.DeleteUserPreferenceAsync(organizationId, userId, documentType);
+
+        public Task<IReadOnlyList<PrintRoutingRuleDto>> GetRoutingRulesAsync(Guid organizationId)
+            => _repo.GetRoutingRulesAsync(organizationId);
+
+        public async Task<PrintRoutingRuleDto> UpsertRoutingRuleAsync(Guid organizationId, UpsertRoutingRuleRequest req)
+        {
+            try
+            {
+                return await _repo.UpsertRoutingRuleAsync(organizationId, req)
+                    ?? throw new BusinessException("Không thể lưu quy tắc định tuyến in.");
+            }
+            catch (SqlException ex)
+            {
+                throw TranslateSqlException(ex);
+            }
+        }
+
+        public async Task DeleteRoutingRuleAsync(Guid organizationId, Guid ruleId)
+        {
+            try
+            {
+                await _repo.DeleteRoutingRuleAsync(organizationId, ruleId);
             }
             catch (SqlException ex)
             {
@@ -112,7 +182,7 @@ namespace PrintService.Services
         }
 
         public async Task<object> PreviewAsync(
-            Guid organizationId, PrintPreviewRequest req, string actorUsername, bool canViewCost)
+            Guid organizationId, PrintPreviewRequest req, Guid? actorUserId, string actorUsername, bool canViewCost, bool canViewAllPersonal)
         {
             string layoutJson;
             string paperJson;
@@ -124,7 +194,7 @@ namespace PrintService.Services
             }
             else if (req.TemplateId.HasValue)
             {
-                var detail = await GetTemplateByIdAsync(organizationId, req.TemplateId.Value);
+                var detail = await GetTemplateByIdAsync(organizationId, req.TemplateId.Value, actorUserId, canViewAllPersonal);
                 var activeVer = detail.Versions.FirstOrDefault(v => v.VersionId == detail.Template.ActiveVersionId)
                     ?? detail.Versions.FirstOrDefault()
                     ?? throw new NotFoundException("Mẫu in chưa có phiên bản khả dụng.");
@@ -164,11 +234,16 @@ namespace PrintService.Services
                 ? req.IdempotencyKey.Value
                 : Guid.NewGuid();
 
+            // Sanitize payload truoc khi goi SP de luu an toan vao PayloadSnapshotJson neu roi vao PENDING_APPROVAL (DEF-V11-003)
+            var sanitized = PrintDocumentRenderer.SanitizePayloadForPermissions(req.Payload, canViewCost);
+            var canonicalPayload = sanitized.ToJsonString();
+
             ReservedPrintJobRow reserved;
             try
             {
                 reserved = await _repo.ReserveAndEvaluatePrintJobAsync(
-                    organizationId, idempotencyKey, req, actorUserId, actorUsername, actorRoleCode, hasUnlimitedReprint, clientIp)
+                    organizationId, idempotencyKey, req, actorUserId, actorUsername, actorRoleCode,
+                    hasUnlimitedReprint, canonicalPayload, clientIp)
                     ?? throw new BusinessException("Không thể khởi tạo lệnh in.");
             }
             catch (SqlException ex)
@@ -196,8 +271,6 @@ namespace PrintService.Services
                 };
             }
 
-            var sanitized = PrintDocumentRenderer.SanitizePayloadForPermissions(req.Payload, canViewCost);
-            var canonicalPayload = sanitized.ToJsonString();
             var payloadHash = reserved.PayloadHashSha256 ?? PrintDocumentRenderer.ComputePayloadHashSha256(canonicalPayload);
             var verifyCode = reserved.VerificationCode ?? PrintDocumentRenderer.GenerateVerificationCode(reserved.PrintJobId, payloadHash);
 
@@ -290,6 +363,89 @@ namespace PrintService.Services
             }
         }
 
+        // DEF-V11-003: Dong kin luong in ban da duoc Manager phe duyet (APPROVED_READY -> PRINTED_CONFIRMED)
+        public async Task<ExecutePrintJobResponse> ReleaseApprovedPrintJobAsync(
+            Guid organizationId,
+            Guid printJobId,
+            Guid? callerUserId,
+            string callerUsername,
+            bool canApproveReprint,
+            bool canViewCost)
+        {
+            var sw = Stopwatch.StartNew();
+            ReleasedApprovedJobRow released;
+            try
+            {
+                released = await _repo.ReleaseApprovedPrintJobAsync(
+                    organizationId, printJobId, callerUserId, callerUsername, canApproveReprint)
+                    ?? throw new NotFoundException($"Không tìm thấy lệnh in '{printJobId}'.");
+            }
+            catch (SqlException ex)
+            {
+                throw TranslateSqlException(ex);
+            }
+
+            var sanitized = PrintDocumentRenderer.SanitizeJsonStringForPermissions(released.PayloadSnapshotJson, canViewCost);
+            var canonicalPayload = sanitized.ToJsonString();
+            var payloadHash = PrintDocumentRenderer.ComputePayloadHashSha256(canonicalPayload);
+            var verifyCode = PrintDocumentRenderer.GenerateVerificationCode(released.PrintJobId, payloadHash);
+
+            var renderedHtml = string.Empty;
+            if (string.Equals(released.EngineType, "REPORT_IR", StringComparison.OrdinalIgnoreCase))
+            {
+                renderedHtml = _renderer.RenderDocumentHtml(
+                    released.LayoutJson,
+                    released.PaperConfigJson,
+                    sanitized,
+                    new PrintRenderContext
+                    {
+                        PrintJobNo = released.PrintJobNo,
+                        PrintSequenceNo = released.PrintSequenceNo,
+                        WatermarkText = released.WatermarkApplied,
+                        VerificationCode = verifyCode,
+                        PayloadHashSha256 = payloadHash,
+                        ActorUsername = callerUsername,
+                        IsPreview = false,
+                        CanViewCost = canViewCost
+                    });
+            }
+
+            sw.Stop();
+            var durationMs = (int)sw.ElapsedMilliseconds;
+            var finalStatus = string.Equals(released.EngineType, "BARTENDER_BTW", StringComparison.OrdinalIgnoreCase)
+                ? "DISPATCHED"
+                : "PRINTED_CONFIRMED";
+
+            await _repo.CompletePrintJobAsync(
+                organizationId,
+                released.PrintJobId,
+                finalStatus,
+                payloadHash,
+                verifyCode,
+                null,
+                durationMs,
+                null,
+                callerUsername);
+
+            return new ExecutePrintJobResponse
+            {
+                PrintJobId = released.PrintJobId,
+                PrintJobNo = released.PrintJobNo,
+                PrintSequenceNo = released.PrintSequenceNo,
+                JobStatus = finalStatus,
+                IsIdempotentReplay = false,
+                RequiresApproval = false,
+                TemplateCode = released.TemplateCodeSnapshot,
+                TemplateName = released.TemplateNameSnapshot,
+                TemplateVersionNo = released.TemplateVersionNo,
+                WatermarkApplied = released.WatermarkApplied,
+                VerificationCode = verifyCode,
+                PayloadHashSha256 = payloadHash,
+                RenderedHtml = renderedHtml,
+                RenderDurationMs = durationMs
+            };
+        }
+
         public async Task<object> GetAuditPagedAsync(
             Guid organizationId,
             string? documentType,
@@ -311,13 +467,13 @@ namespace PrintService.Services
             return new { counter, history };
         }
 
-        public async Task<object> VerifyByCodeAsync(string verificationCode)
+        public async Task<object> VerifyByCodeAsync(Guid organizationId, string verificationCode)
         {
             if (string.IsNullOrWhiteSpace(verificationCode))
                 throw new BusinessException("Mã xác thực không được để trống.");
 
-            var row = await _repo.VerifyByCodeAsync(verificationCode)
-                ?? throw new NotFoundException($"Không tìm thấy chứng từ in tương ứng với mã xác thực '{verificationCode}'.");
+            var row = await _repo.VerifyByCodeAsync(organizationId, verificationCode)
+                ?? throw new NotFoundException($"Không tìm thấy chứng từ in thuộc doanh nghiệp hiện hành cho mã xác thực '{verificationCode}'.");
 
             return row;
         }

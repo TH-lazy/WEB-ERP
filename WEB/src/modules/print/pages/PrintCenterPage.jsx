@@ -6,15 +6,18 @@ import {
   Copy,
   Eye,
   FileText,
+  GitBranch,
   Printer,
   RefreshCw,
+  RotateCcw,
   Save,
   Search,
   Settings,
   ShieldCheck,
   Sliders,
+  Star,
   Tag,
-  UploadCloud,
+  Trash2,
   X,
   XCircle,
 } from 'lucide-react';
@@ -22,6 +25,7 @@ import { printService } from '../../../services/printService';
 import { useTenantAuth } from '../../../context/TenantAuthContext';
 import Pagination from '../../../components/Pagination';
 import { formatDateTimeVN } from '../../../utils/dateFormat';
+import TemplateVisualDesigner from '../components/TemplateVisualDesigner';
 
 const DOC_TYPE_LABELS = {
   SALES_ORDER: 'Hóa đơn bán hàng / POS',
@@ -29,6 +33,15 @@ const DOC_TYPE_LABELS = {
   GOODS_RECEIPT: 'Phiếu Kho (GRN / Xuất)',
   PRODUCT_LABEL: 'Tem nhãn sản phẩm (BarTender)',
   SALES_REPORT: 'Báo cáo Doanh thu',
+};
+
+const SCOPE_LABELS = {
+  USER: 'CÁ NHÂN (Của bạn)',
+  WAREHOUSE: 'KHO HÀNG',
+  BRANCH: 'CHI NHÁNH',
+  ROLE: 'VAI TRÒ',
+  TENANT: 'CỬA HÀNG',
+  SYSTEM: 'HỆ THỐNG',
 };
 
 const REPRINT_REASON_LABELS = {
@@ -40,35 +53,74 @@ const REPRINT_REASON_LABELS = {
   OTHER: 'Lý do khác',
 };
 
-function safeParseJson(str, fallback = {}) {
-  try {
-    return str ? JSON.parse(str) : fallback;
-  } catch {
-    return fallback;
+function openPrintIframeWithHtml(html) {
+  const iframe = document.createElement('iframe');
+  iframe.style.position = 'fixed';
+  iframe.style.right = '0';
+  iframe.style.bottom = '0';
+  iframe.style.width = '0';
+  iframe.style.height = '0';
+  iframe.style.border = '0';
+  document.body.appendChild(iframe);
+  const doc = iframe.contentWindow?.document;
+  if (!doc) {
+    document.body.removeChild(iframe);
+    return;
   }
+  doc.open();
+  doc.write(html);
+  doc.close();
+  setTimeout(() => {
+    try {
+      iframe.contentWindow?.focus();
+      iframe.contentWindow?.print();
+    } finally {
+      setTimeout(() => {
+        if (document.body.contains(iframe)) document.body.removeChild(iframe);
+      }, 1500);
+    }
+  }, 180);
 }
 
 export default function PrintCenterPage() {
-  const { activeOrg, hasPermission } = useTenantAuth();
+  const { activeOrg, adminUser, hasPermission } = useTenantAuth();
   const [activeTab, setActiveTab] = useState('templates');
   const [feedback, setFeedback] = useState(null);
   const [loading, setLoading] = useState(false);
 
-  // Tab 1: Templates & Quick Customizer
+  // Tab 1: Templates & Visual Designer
   const [datasets, setDatasets] = useState([]);
   const [templates, setTemplates] = useState([]);
   const [tplFilterKind, setTplFilterKind] = useState('');
   const [cloneModal, setCloneModal] = useState(null);
   const [cloneCode, setCloneCode] = useState('');
   const [cloneName, setCloneName] = useState('');
-  const [editorState, setEditorState] = useState(null);
-  const [previewHtml, setPreviewHtml] = useState('');
+  const [cloneScope, setCloneScope] = useState('USER');
+  const [cloneTargetCode, setCloneTargetCode] = useState('');
+  const [designerTarget, setDesignerTarget] = useState(null);
 
-  // Tab 2: Dynamic Policies
+  // Tab 2: My Preferences & Routing Rules
+  const [myPrefs, setMyPrefs] = useState([]);
+  const [routingRules, setRoutingRules] = useState([]);
+  const [printers, setPrinters] = useState([]);
+  const [routingForm, setRoutingForm] = useState({
+    ruleName: '',
+    documentType: 'SALES_ORDER',
+    roleCode: '',
+    workstationCode: '',
+    branchCode: '',
+    warehouseRef: '',
+    templateId: '',
+    primaryPrinterId: '',
+    defaultCopies: 1,
+    priority: 10,
+  });
+
+  // Tab 3: Dynamic Policies
   const [policies, setPolicies] = useState([]);
   const [savingPolicy, setSavingPolicy] = useState('');
 
-  // Tab 3: Audit Logs & Verify
+  // Tab 4: Audit Logs, Approval & Release
   const [auditData, setAuditData] = useState({ items: [], summary: {} });
   const [auditFilters, setAuditFilters] = useState({
     documentType: '',
@@ -82,8 +134,7 @@ export default function PrintCenterPage() {
   const [verifyCodeInput, setVerifyCodeInput] = useState('');
   const [verifyResult, setVerifyResult] = useState(null);
 
-  // Tab 4: Printers (BarTender 2021 Enterprise & POS)
-  const [printers, setPrinters] = useState([]);
+  // Tab 5: Printers
   const [printerForm, setPrinterForm] = useState({
     printerName: '',
     printerType: 'BARCODE_LABEL',
@@ -98,9 +149,13 @@ export default function PrintCenterPage() {
     printSpeed: 4,
   });
 
-  const canManageTemplates = hasPermission('print.template.update') || hasPermission('print.template.create');
-  const canPublishTemplates = hasPermission('print.template.publish');
+  const canCreateTenantTpl = hasPermission('print.template.create');
+  const canUpdateTenantTpl = hasPermission('print.template.update');
+  const canPublishTenantTpl = hasPermission('print.template.publish');
+  const canCustomizePersonal = hasPermission('print.template.customize_personal') || canCreateTenantTpl;
+  const canManageRouting = hasPermission('print.routing.manage');
   const canManagePolicies = hasPermission('print.policy.manage');
+  const canViewAudit = hasPermission('print.audit.view');
   const canApproveReprint = hasPermission('print.reprint.approve');
   const canManagePrinters = hasPermission('print.printer.manage');
 
@@ -109,15 +164,18 @@ export default function PrintCenterPage() {
   const loadTemplatesAndDatasets = useCallback(async () => {
     setLoading(true);
     try {
-      const [dsRes, tplRes] = await Promise.all([
+      const [dsRes, tplRes, prefRes] = await Promise.all([
         printService.getDatasets(),
         printService.getTemplates({
           templateKind: tplFilterKind || undefined,
           industryCode: activeOrg?.industryCode || undefined,
+          onlyPublished: false,
         }),
+        printService.getMyPreferences().catch(() => ({ data: [] })),
       ]);
       setDatasets(Array.isArray(dsRes?.data) ? dsRes.data : Array.isArray(dsRes) ? dsRes : []);
       setTemplates(Array.isArray(tplRes?.data) ? tplRes.data : Array.isArray(tplRes) ? tplRes : []);
+      setMyPrefs(Array.isArray(prefRes?.data) ? prefRes.data : Array.isArray(prefRes) ? prefRes : []);
     } catch (err) {
       notify('error', err.message || 'Không thể tải danh mục mẫu in từ PrintService (:5109).');
     } finally {
@@ -125,12 +183,31 @@ export default function PrintCenterPage() {
     }
   }, [tplFilterKind, activeOrg?.industryCode]);
 
+  const loadRoutingAndPrefs = useCallback(async () => {
+    setLoading(true);
+    try {
+      const [prefRes, rulesRes, tplRes, prRes] = await Promise.all([
+        printService.getMyPreferences(),
+        printService.getRoutingRules(),
+        printService.getTemplates({ industryCode: activeOrg?.industryCode || undefined, onlyPublished: true }),
+        printService.getPrinters(),
+      ]);
+      setMyPrefs(Array.isArray(prefRes?.data) ? prefRes.data : Array.isArray(prefRes) ? prefRes : []);
+      setRoutingRules(Array.isArray(rulesRes?.data) ? rulesRes.data : Array.isArray(rulesRes) ? rulesRes : []);
+      setTemplates(Array.isArray(tplRes?.data) ? tplRes.data : Array.isArray(tplRes) ? tplRes : []);
+      setPrinters(Array.isArray(prRes?.data) ? prRes.data : Array.isArray(prRes) ? prRes : []);
+    } catch (err) {
+      notify('error', err.message || 'Không thể tải dữ liệu định tuyến và sở thích in cá nhân.');
+    } finally {
+      setLoading(false);
+    }
+  }, [activeOrg?.industryCode]);
+
   const loadPolicies = useCallback(async () => {
     setLoading(true);
     try {
       const res = await printService.getPolicies();
-      const rows = Array.isArray(res?.data) ? res.data : Array.isArray(res) ? res : [];
-      setPolicies(rows);
+      setPolicies(Array.isArray(res?.data) ? res.data : Array.isArray(res) ? res : []);
     } catch (err) {
       notify('error', err.message || 'Không thể tải cấu hình chính sách in ấn.');
     } finally {
@@ -139,6 +216,7 @@ export default function PrintCenterPage() {
   }, []);
 
   const loadAuditLogs = useCallback(async () => {
+    if (!canViewAudit) return;
     setLoading(true);
     try {
       const res = await printService.getAuditLogs(auditFilters);
@@ -152,7 +230,7 @@ export default function PrintCenterPage() {
     } finally {
       setLoading(false);
     }
-  }, [auditFilters]);
+  }, [auditFilters, canViewAudit]);
 
   const loadPrinters = useCallback(async () => {
     setLoading(true);
@@ -168,10 +246,11 @@ export default function PrintCenterPage() {
 
   useEffect(() => {
     if (activeTab === 'templates') loadTemplatesAndDatasets();
+    else if (activeTab === 'routing') loadRoutingAndPrefs();
     else if (activeTab === 'policies') loadPolicies();
-    else if (activeTab === 'audit') loadAuditLogs();
+    else if (activeTab === 'audit' && canViewAudit) loadAuditLogs();
     else if (activeTab === 'printers') loadPrinters();
-  }, [activeTab, activeOrg?.organizationId, loadTemplatesAndDatasets, loadPolicies, loadAuditLogs, loadPrinters]);
+  }, [activeTab, activeOrg?.organizationId, canViewAudit, loadTemplatesAndDatasets, loadRoutingAndPrefs, loadPolicies, loadAuditLogs, loadPrinters]);
 
   const datasetMap = useMemo(() => {
     const m = {};
@@ -181,10 +260,31 @@ export default function PrintCenterPage() {
     return m;
   }, [datasets]);
 
+  const myPrefByDocType = useMemo(() => {
+    const m = {};
+    myPrefs.forEach((p) => {
+      m[p.documentType] = p;
+    });
+    return m;
+  }, [myPrefs]);
+
+  const publishedTemplatesByDocType = useMemo(() => {
+    const m = {};
+    templates
+      .filter((t) => t.activeVersionId && t.activeVersionStatus === 'PUBLISHED')
+      .forEach((t) => {
+        if (!m[t.documentType]) m[t.documentType] = [];
+        m[t.documentType].push(t);
+      });
+    return m;
+  }, [templates]);
+
   const handleOpenClone = (tpl) => {
     setCloneModal(tpl);
-    setCloneCode(`${tpl.templateCode}_CUSTOM`);
-    setCloneName(`${tpl.templateName} (Tùy biến)`);
+    setCloneScope(canCreateTenantTpl ? 'TENANT' : 'USER');
+    setCloneCode(`${tpl.templateCode}_${canCreateTenantTpl ? 'CUSTOM' : 'MY'}`);
+    setCloneName(`${tpl.templateName} (${canCreateTenantTpl ? 'Tùy biến' : 'Cá nhân'})`);
+    setCloneTargetCode('');
   };
 
   const handleConfirmClone = async (e) => {
@@ -194,9 +294,10 @@ export default function PrintCenterPage() {
       const res = await printService.cloneTemplate(cloneModal.templateId, {
         newTemplateCode: cloneCode.trim(),
         newTemplateName: cloneName.trim(),
-        scopeLevel: 'TENANT',
+        scopeLevel: cloneScope,
+        scopeTargetCode: cloneTargetCode.trim() || null,
       });
-      notify('success', res?.message || 'Đã nhân bản mẫu in thành công. Bạn có thể tùy chỉnh và xuất bản ngay.');
+      notify('success', res?.message || 'Đã nhân bản mẫu in thành bản nháp (DRAFT). Hãy mở Thiết kế để tùy chỉnh và Xuất bản.');
       setCloneModal(null);
       await loadTemplatesAndDatasets();
     } catch (err) {
@@ -204,122 +305,101 @@ export default function PrintCenterPage() {
     }
   };
 
-  const handleOpenEditor = async (tpl) => {
+  const handleOpenDesigner = async (tpl) => {
     try {
       const res = await printService.getTemplateById(tpl.templateId);
       const detail = res?.data || res;
+      const isPersonalOwned =
+        detail?.template?.scopeLevel === 'USER' &&
+        detail?.template?.ownerUserId &&
+        adminUser?.userId &&
+        String(detail.template.ownerUserId).toLowerCase() === String(adminUser.userId).toLowerCase();
+
+      const canEditThisTemplate =
+        Boolean(detail?.template?.organizationId) &&
+        ((detail.template.scopeLevel === 'USER' && (isPersonalOwned || canUpdateTenantTpl)) ||
+          (detail.template.scopeLevel !== 'USER' && canUpdateTenantTpl));
+
+      const canPublishThisTemplate =
+        Boolean(detail?.template?.organizationId) &&
+        ((detail.template.scopeLevel === 'USER' && (isPersonalOwned || canPublishTenantTpl)) ||
+          (detail.template.scopeLevel !== 'USER' && canPublishTenantTpl));
+
       let targetVer = (detail?.versions || []).find((v) => v.status === 'DRAFT');
-      if (!targetVer && detail?.template?.organizationId) {
-        const draftRes = await printService.createDraftVersion(tpl.templateId, 'Mở phiên bản nháp chỉnh sửa giao diện');
+      if (!targetVer && canEditThisTemplate) {
+        const draftRes = await printService.createDraftVersion(tpl.templateId, 'Mở phiên bản nháp Visual Designer v2.0');
         targetVer = draftRes?.data || draftRes;
       }
       if (!targetVer) {
         targetVer = (detail?.versions || [])[0];
       }
 
-      const layout = safeParseJson(targetVer?.layoutJson, {});
-      const paper = safeParseJson(targetVer?.paperConfigJson, { size: tpl.paperSize || 'A5', widthMm: 148 });
-      setEditorState({
+      setDesignerTarget({
         template: detail.template,
         version: targetVer,
-        isReadOnly: !detail.template.organizationId || targetVer.status !== 'DRAFT',
-        templateName: detail.template.templateName,
-        paperSize: detail.template.paperSize || paper.size || 'A5',
-        paperWidthMm: paper.widthMm || (detail.template.paperSize === 'K80' ? 80 : detail.template.paperSize === 'A4' ? 210 : 148),
-        title: layout.title || '',
-        subtitle: layout.subtitle || '',
-        footerNote: layout.footerNote || '',
-        showCustomer: layout.showCustomer !== false,
-        showTaxCode: layout.showTaxCode !== false,
-        showSignatures: Boolean(layout.showSignatures),
-        showQrVerify: layout.showQrVerify !== false,
-        columns: Array.isArray(layout.columns)
-          ? layout.columns
-          : [
-              { key: 'ProductName', label: 'Hàng hóa', align: 'left', visible: true },
-              { key: 'Qty', label: 'SL', align: 'right', visible: true },
-              { key: 'UnitPrice', label: 'Đơn giá', align: 'right', visible: true },
-              { key: 'LineTotal', label: 'Thành tiền', align: 'right', visible: true },
-            ],
-        rawLayout: layout,
-        rawPaper: paper,
+        dataset: datasetMap[detail.template.datasetCode] || null,
+        isReadOnly: !canEditThisTemplate || targetVer?.status !== 'DRAFT',
+        canSave: canEditThisTemplate,
+        canPublish: canPublishThisTemplate,
       });
-      setPreviewHtml('');
     } catch (err) {
-      notify('error', err.message || 'Không thể mở trình tùy biến mẫu in.');
+      notify('error', err.message || 'Không thể mở Trình thiết kế mẫu in.');
     }
   };
 
-  const buildEditorJsons = () => {
-    if (!editorState) return { layoutJson: '{}', paperConfigJson: '{}' };
-    const nextLayout = {
-      ...editorState.rawLayout,
-      title: editorState.title,
-      subtitle: editorState.subtitle,
-      footerNote: editorState.footerNote,
-      showCustomer: editorState.showCustomer,
-      showTaxCode: editorState.showTaxCode,
-      showSignatures: editorState.showSignatures,
-      showQrVerify: editorState.showQrVerify,
-      columns: editorState.columns,
-    };
-    const nextPaper = {
-      ...editorState.rawPaper,
-      size: editorState.paperSize,
-      widthMm: Number(editorState.paperWidthMm) || 148,
-    };
-    return {
-      layoutJson: JSON.stringify(nextLayout),
-      paperConfigJson: JSON.stringify(nextPaper),
-    };
-  };
-
-  const handlePreviewEditor = async () => {
-    if (!editorState) return;
+  const handleSetMyDefaultTemplate = async (docType, templateId) => {
     try {
-      const { layoutJson, paperConfigJson } = buildEditorJsons();
-      const ds = datasetMap[editorState.template.datasetCode];
-      const samplePayload = safeParseJson(ds?.samplePayloadJson, {});
-      const res = await printService.previewTemplate({
-        templateId: editorState.template.templateId,
-        layoutJson,
-        paperConfigJson,
-        payload: samplePayload,
-      });
-      setPreviewHtml(res?.data?.renderedHtml || res?.renderedHtml || '');
+      const res = await printService.upsertMyPreference(docType, { templateId, defaultCopies: 1, autoPrint: false });
+      setMyPrefs(Array.isArray(res?.data) ? res.data : myPrefs);
+      notify('success', res?.message || `Đã đặt mẫu mặc định cá nhân cho ${DOC_TYPE_LABELS[docType] || docType}.`);
     } catch (err) {
-      notify('error', err.message || 'Không thể xem trước mẫu in.');
+      notify('error', err.message || 'Không thể lưu mẫu mặc định cá nhân.');
     }
   };
 
-  const handleSaveEditorDraft = async (andPublish = false) => {
-    if (!editorState) return;
+  const handleResetMyPreference = async (docType) => {
     try {
-      const { layoutJson, paperConfigJson } = buildEditorJsons();
-      await printService.saveDraftVersion(editorState.template.templateId, editorState.version.versionId, {
-        templateName: editorState.templateName,
-        paperSize: editorState.paperSize,
-        paperConfigJson,
-        layoutJson,
-        changeSummary: 'Cập nhật bố cục & câu chữ từ Print Center',
-      });
-      if (andPublish) {
-        await printService.publishVersion(editorState.template.templateId, editorState.version.versionId, true);
-        notify('success', `Đã xuất bản chính thức mẫu "${editorState.templateName}" (v${editorState.version.versionNo}) và đặt làm mặc định.`);
-        setEditorState(null);
-      } else {
-        notify('success', 'Đã lưu bản nháp mẫu in thành công.');
-      }
-      await loadTemplatesAndDatasets();
+      await printService.deleteMyPreference(docType);
+      setMyPrefs((prev) => prev.filter((p) => p.documentType !== docType));
+      notify('success', `Đã đặt lại ${DOC_TYPE_LABELS[docType] || docType} về dùng mẫu định tuyến/mặc định của cửa hàng.`);
     } catch (err) {
-      notify('error', err.message || 'Lỗi khi lưu/xuất bản mẫu in.');
+      notify('error', err.message || 'Không thể đặt lại mẫu mặc định.');
+    }
+  };
+
+  const handleSaveRoutingRule = async (e) => {
+    e.preventDefault();
+    if (!routingForm.templateId) {
+      notify('error', 'Vui lòng chọn 1 mẫu in đã xuất bản (PUBLISHED) cho quy tắc định tuyến.');
+      return;
+    }
+    try {
+      await printService.upsertRoutingRule({
+        ...routingForm,
+        primaryPrinterId: routingForm.primaryPrinterId || null,
+        defaultCopies: Number(routingForm.defaultCopies) || 1,
+        priority: Number(routingForm.priority) || 10,
+      });
+      notify('success', 'Đã lưu quy tắc định tuyến mẫu in.');
+      setRoutingForm((p) => ({ ...p, ruleName: '', roleCode: '', workstationCode: '', branchCode: '', warehouseRef: '' }));
+      await loadRoutingAndPrefs();
+    } catch (err) {
+      notify('error', err.message || 'Không thể lưu quy tắc định tuyến.');
+    }
+  };
+
+  const handleDeleteRoutingRule = async (ruleId) => {
+    try {
+      await printService.deleteRoutingRule(ruleId);
+      notify('success', 'Đã xóa quy tắc định tuyến.');
+      await loadRoutingAndPrefs();
+    } catch (err) {
+      notify('error', err.message || 'Không thể xóa quy tắc định tuyến.');
     }
   };
 
   const handlePolicyFieldChange = (docType, field, value) => {
-    setPolicies((prev) =>
-      prev.map((p) => (p.documentType === docType ? { ...p, [field]: value } : p))
-    );
+    setPolicies((prev) => prev.map((p) => (p.documentType === docType ? { ...p, [field]: value } : p)));
   };
 
   const handleSavePolicy = async (policy) => {
@@ -355,10 +435,27 @@ export default function PrintCenterPage() {
         decision,
         decision === 'APPROVE' ? 'Quản lý phê duyệt in lại từ Print Center' : 'Từ chối yêu cầu in lại'
       );
-      notify('success', decision === 'APPROVE' ? 'Đã phê duyệt lệnh in lại.' : 'Đã từ chối lệnh in lại.');
+      notify(
+        'success',
+        decision === 'APPROVE'
+          ? 'Đã duyệt lệnh in lại sang APPROVED_READY. Thu ngân hoặc Quản lý có thể bấm "In bản đã duyệt" ngay.'
+          : 'Đã từ chối lệnh in lại.'
+      );
       await loadAuditLogs();
     } catch (err) {
       notify('error', err.message || 'Không thể xử lý phê duyệt in lại.');
+    }
+  };
+
+  const handleReleaseApprovedJob = async (jobId) => {
+    try {
+      const res = await printService.releaseApprovedJob(jobId);
+      const data = res?.data || res;
+      notify('success', `Đã xuất bản in lệnh được duyệt ${data.printJobNo} (Lần #${data.printSequenceNo}) · Mã xác thực: ${data.verificationCode}`);
+      if (data?.renderedHtml) openPrintIframeWithHtml(data.renderedHtml);
+      await loadAuditLogs();
+    } catch (err) {
+      notify('error', err.message || 'Không thể phát hành lệnh in đã duyệt.');
     }
   };
 
@@ -370,7 +467,7 @@ export default function PrintCenterPage() {
       const res = await printService.verifyPrintCode(verifyCodeInput.trim());
       setVerifyResult({ ok: true, data: res?.data || res });
     } catch (err) {
-      setVerifyResult({ ok: false, error: err.message || 'Mã xác thực không tồn tại.' });
+      setVerifyResult({ ok: false, error: err.message || 'Mã xác thực không tồn tại trong doanh nghiệp này.' });
     }
   };
 
@@ -400,9 +497,9 @@ export default function PrintCenterPage() {
     <div className="page-container">
       <div className="page-header-actions">
         <div className="header-title">
-          <h1>Trung tâm Quản trị In ấn &amp; Tem nhãn (Print Center)</h1>
+          <h1>Trung tâm Quản trị In ấn &amp; Tem nhãn (Print Center V11.1)</h1>
           <p>
-            Quản lý mẫu hóa đơn/báo cáo tùy biến, mẫu tem <strong>BarTender 2021 Enterprise</strong>, cấu hình động ngưỡng in lại &amp; nhật ký kiểm toán của{' '}
+            Thiết kế mẫu kéo-thả (Report IR v2), định tuyến 6 cấp theo User/Quầy/Cửa hàng, mẫu tem <strong>BarTender 2021 Enterprise</strong> &amp; kiểm toán in ấn của{' '}
             <strong>{activeOrg?.organizationCode}</strong>.
           </p>
         </div>
@@ -412,6 +509,7 @@ export default function PrintCenterPage() {
             className="btn-outline"
             onClick={() => {
               if (activeTab === 'templates') loadTemplatesAndDatasets();
+              else if (activeTab === 'routing') loadRoutingAndPrefs();
               else if (activeTab === 'policies') loadPolicies();
               else if (activeTab === 'audit') loadAuditLogs();
               else loadPrinters();
@@ -434,14 +532,19 @@ export default function PrintCenterPage() {
 
       <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', marginBottom: '1rem' }}>
         <button type="button" className={activeTab === 'templates' ? 'btn-primary' : 'btn-outline'} onClick={() => setActiveTab('templates')}>
-          <FileText size={15} /> Kho Mẫu in &amp; Tùy biến ({templates.length})
+          <FileText size={15} /> Kho Mẫu in &amp; Thiết kế ({templates.length})
+        </button>
+        <button type="button" className={activeTab === 'routing' ? 'btn-primary' : 'btn-outline'} onClick={() => setActiveTab('routing')}>
+          <GitBranch size={15} /> Định tuyến &amp; Mẫu mặc định của tôi
         </button>
         <button type="button" className={activeTab === 'policies' ? 'btn-primary' : 'btn-outline'} onClick={() => setActiveTab('policies')}>
-          <Sliders size={15} /> Chính sách In lại &amp; Lưu gốc (Động)
+          <Sliders size={15} /> Chính sách In lại (Động)
         </button>
-        <button type="button" className={activeTab === 'audit' ? 'btn-primary' : 'btn-outline'} onClick={() => setActiveTab('audit')}>
-          <ClipboardList size={15} /> Nhật ký In &amp; Xác thực QR
-        </button>
+        {canViewAudit && (
+          <button type="button" className={activeTab === 'audit' ? 'btn-primary' : 'btn-outline'} onClick={() => setActiveTab('audit')}>
+            <ClipboardList size={15} /> Nhật ký In &amp; Duyệt/Phát hành
+          </button>
+        )}
         <button type="button" className={activeTab === 'printers' ? 'btn-primary' : 'btn-outline'} onClick={() => setActiveTab('printers')}>
           <Printer size={15} /> Máy in &amp; BarTender 2021
         </button>
@@ -452,9 +555,9 @@ export default function PrintCenterPage() {
         <div className="card table-container">
           <div className="table-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem' }}>
             <div>
-              <h3>Danh mục Mẫu in hiệu lực (Hóa đơn · Chứng từ · Tem BarTender)</h3>
+              <h3>Danh mục Mẫu in hiệu lực (Cá nhân · Cửa hàng · Hệ thống)</h3>
               <p className="text-muted" style={{ fontSize: '0.82rem', margin: 0 }}>
-                Nhân bản (Clone) mẫu chuẩn hệ thống để chỉnh sửa câu chữ, cột hiển thị, chữ ký &amp; xuất bản phiên bản mới mà không cần sửa code.
+                Nhân bản mẫu thành bản <strong>Cá nhân (USER)</strong> hoặc <strong>Cửa hàng (TENANT)</strong> → kéo-thả trường &amp; khối nội dung → Xuất bản (<code>PUBLISHED</code>) mới được dùng in chính thức.
               </p>
             </div>
             <select className="table-input" value={tplFilterKind} onChange={(e) => setTplFilterKind(e.target.value)}>
@@ -472,7 +575,7 @@ export default function PrintCenterPage() {
                 <th>Loại chứng từ</th>
                 <th>Engine</th>
                 <th>Khổ giấy / Ngành</th>
-                <th>Phạm vi / Phiên bản</th>
+                <th>Phạm vi / Trạng thái</th>
                 <th>Thao tác</th>
               </tr>
             </thead>
@@ -482,57 +585,222 @@ export default function PrintCenterPage() {
               ) : templates.length === 0 ? (
                 <tr><td colSpan={6} style={{ textAlign: 'center', padding: '1.5rem' }} className="text-muted">Chưa có mẫu in khả dụng.</td></tr>
               ) : (
-                templates.map((tpl) => (
-                  <tr key={tpl.templateId}>
-                    <td>
-                      <strong>{tpl.templateName}</strong>
-                      <div className="text-muted" style={{ fontSize: '0.76rem' }}>
-                        <code>{tpl.templateCode}</code> · Dataset: <code>{tpl.datasetCode}</code>
-                      </div>
-                    </td>
-                    <td>{DOC_TYPE_LABELS[tpl.documentType] || tpl.documentType}</td>
-                    <td>
-                      <span className={`badge ${tpl.engineType === 'BARTENDER_BTW' ? 'badge-warning' : 'badge-info'}`}>
-                        {tpl.engineType === 'BARTENDER_BTW' ? <><Tag size={12} /> BarTender .btw</> : 'Report IR Vector'}
-                      </span>
-                    </td>
-                    <td>
-                      <code>{tpl.paperSize}</code>
-                      <div className="text-muted" style={{ fontSize: '0.74rem' }}>Ngành: {tpl.industryCode}</div>
-                    </td>
-                    <td>
-                      <span className={`badge ${tpl.organizationId ? 'badge-success' : 'badge-secondary'}`}>
-                        {tpl.scopeLevel} · v{tpl.activeVersionNo || 1} ({tpl.activeVersionStatus || 'DRAFT'})
-                      </span>
-                      {tpl.isDefault && <span className="badge badge-primary" style={{ marginLeft: 4 }}>Mặc định</span>}
-                    </td>
-                    <td>
-                      <div style={{ display: 'flex', gap: '0.35rem', flexWrap: 'wrap' }}>
-                        {canManageTemplates && (
-                          <button type="button" className="btn-outline" style={{ padding: '0.3rem 0.55rem', fontSize: '0.78rem' }} onClick={() => handleOpenClone(tpl)}>
-                            <Copy size={13} /> Nhân bản
+                templates.map((tpl) => {
+                  const isPublished = Boolean(tpl.activeVersionId) && tpl.activeVersionStatus === 'PUBLISHED';
+                  const isMyPref = myPrefByDocType[tpl.documentType]?.templateId === tpl.templateId;
+                  return (
+                    <tr key={tpl.templateId}>
+                      <td>
+                        <strong>{tpl.templateName}</strong>
+                        <div className="text-muted" style={{ fontSize: '0.76rem' }}>
+                          <code>{tpl.templateCode}</code> · Dataset: <code>{tpl.datasetCode}</code>
+                        </div>
+                      </td>
+                      <td>{DOC_TYPE_LABELS[tpl.documentType] || tpl.documentType}</td>
+                      <td>
+                        <span className={`badge ${tpl.engineType === 'BARTENDER_BTW' ? 'badge-warning' : 'badge-info'}`}>
+                          {tpl.engineType === 'BARTENDER_BTW' ? <><Tag size={12} /> BarTender .btw</> : 'Report IR v2'}
+                        </span>
+                      </td>
+                      <td>
+                        <code>{tpl.paperSize}</code>
+                        <div className="text-muted" style={{ fontSize: '0.74rem' }}>Ngành: {tpl.industryCode}</div>
+                      </td>
+                      <td>
+                        <span className={`badge ${tpl.scopeLevel === 'USER' ? 'badge-primary' : tpl.organizationId ? 'badge-success' : 'badge-secondary'}`}>
+                          {SCOPE_LABELS[tpl.scopeLevel] || tpl.scopeLevel}
+                        </span>{' '}
+                        <span className={`badge ${isPublished ? 'badge-success' : 'badge-warning'}`}>
+                          v{tpl.activeVersionNo || 1} · {isPublished ? 'PUBLISHED' : 'DRAFT (Chưa xuất bản)'}
+                        </span>
+                        {isMyPref && <span className="badge badge-info" style={{ marginLeft: 4 }}>★ Mặc định của tôi</span>}
+                      </td>
+                      <td>
+                        <div style={{ display: 'flex', gap: '0.35rem', flexWrap: 'wrap' }}>
+                          {canCustomizePersonal && (
+                            <button type="button" className="btn-outline" style={{ padding: '0.28rem 0.5rem', fontSize: '0.76rem' }} onClick={() => handleOpenClone(tpl)}>
+                              <Copy size={13} /> Nhân bản
+                            </button>
+                          )}
+                          <button type="button" className="btn-secondary" style={{ padding: '0.28rem 0.5rem', fontSize: '0.76rem' }} onClick={() => handleOpenDesigner(tpl)}>
+                            <Eye size={13} /> {tpl.organizationId ? 'Thiết kế kéo-thả' : 'Xem mẫu'}
                           </button>
-                        )}
-                        <button type="button" className="btn-secondary" style={{ padding: '0.3rem 0.55rem', fontSize: '0.78rem' }} onClick={() => handleOpenEditor(tpl)}>
-                          <Eye size={13} /> {tpl.organizationId && canManageTemplates ? 'Tùy biến' : 'Xem cấu trúc'}
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                ))
+                          {isPublished && !isMyPref && (
+                            <button
+                              type="button"
+                              className="btn-outline"
+                              style={{ padding: '0.28rem 0.5rem', fontSize: '0.76rem' }}
+                              onClick={() => handleSetMyDefaultTemplate(tpl.documentType, tpl.templateId)}
+                              title="Cùng 1 nút In sẽ ưu tiên mẫu này cho riêng bạn"
+                            >
+                              <Star size={13} /> Dùng mặc định
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })
               )}
             </tbody>
           </table>
         </div>
       )}
 
-      {/* TAB 2: DYNAMIC POLICIES */}
+      {/* TAB 2: PER-USER PREFERENCES & ROUTING RULES */}
+      {activeTab === 'routing' && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+          <div className="card" style={{ padding: '1rem' }}>
+            <h3 style={{ marginTop: 0, marginBottom: '0.25rem' }}>1. Mẫu In Mặc định Cá nhân của tôi (Ưu tiên số 1 khi bấm 1 Nút In)</h3>
+            <p className="text-muted" style={{ fontSize: '0.82rem', marginTop: 0 }}>
+              Chọn mẫu ưa thích cho riêng tài khoản của bạn — tuyệt đối không ảnh hưởng mẫu in của nhân viên khác hay cửa hàng khác.
+            </p>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(290px, 1fr))', gap: '0.75rem' }}>
+              {['SALES_ORDER', 'VAT_INVOICE', 'GOODS_RECEIPT', 'PRODUCT_LABEL'].map((docType) => {
+                const pref = myPrefByDocType[docType];
+                const choices = publishedTemplatesByDocType[docType] || [];
+                return (
+                  <div key={docType} style={{ padding: '0.75rem', borderRadius: 8, background: 'var(--bg-muted)', border: '1px solid var(--border-subtle)' }}>
+                    <div style={{ fontWeight: 700, fontSize: '0.86rem', marginBottom: '0.4rem' }}>{DOC_TYPE_LABELS[docType]}</div>
+                    <div style={{ display: 'flex', gap: '0.4rem', alignItems: 'center' }}>
+                      <select
+                        className="table-input"
+                        style={{ flex: 1 }}
+                        value={pref?.templateId || ''}
+                        onChange={(e) => {
+                          if (e.target.value) handleSetMyDefaultTemplate(docType, e.target.value);
+                          else if (pref) handleResetMyPreference(docType);
+                        }}
+                      >
+                        <option value="">— Theo quy tắc định tuyến / mặc định cửa hàng —</option>
+                        {choices.map((t) => (
+                          <option key={t.templateId} value={t.templateId}>
+                            [{SCOPE_LABELS[t.scopeLevel] || t.scopeLevel}] {t.templateName} ({t.paperSize})
+                          </option>
+                        ))}
+                      </select>
+                      {pref && (
+                        <button type="button" className="btn-outline" style={{ padding: '0.32rem 0.5rem' }} onClick={() => handleResetMyPreference(docType)} title="Đặt lại về mặc định cửa hàng">
+                          <RotateCcw size={14} />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="card" style={{ padding: '1rem' }}>
+            <h3 style={{ marginTop: 0, marginBottom: '0.25rem' }}>2. Quy tắc Định tuyến Tự động (Vai trò · Quầy POS · Kho · Chi nhánh)</h3>
+            <p className="text-muted" style={{ fontSize: '0.82rem', marginTop: 0 }}>
+              Áp dụng khi nhân viên chưa chọn mẫu cá nhân. Chuỗi ưu tiên 6 cấp: <code>USER_PREF &gt; ROUTING_USER &gt; ROUTING_CONTEXT (Quầy &gt; Kho &gt; Chi nhánh &gt; Vai trò) &gt; USER_DEFAULT &gt; TENANT_DEFAULT &gt; SYSTEM_DEFAULT</code>.
+            </p>
+
+            {canManageRouting && (
+              <form onSubmit={handleSaveRoutingRule} style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '0.65rem', alignItems: 'end', marginBottom: '1rem', padding: '0.8rem', borderRadius: 8, background: 'var(--bg-muted)', border: '1px solid var(--border-subtle)' }}>
+                <div className="input-field" style={{ margin: 0 }}>
+                  <label>Tên quy tắc</label>
+                  <input required placeholder="VD: Quầy POS-01 in K80" value={routingForm.ruleName} onChange={(e) => setRoutingForm((p) => ({ ...p, ruleName: e.target.value }))} />
+                </div>
+                <div className="input-field" style={{ margin: 0 }}>
+                  <label>Loại chứng từ</label>
+                  <select value={routingForm.documentType} onChange={(e) => setRoutingForm((p) => ({ ...p, documentType: e.target.value, templateId: '' }))}>
+                    {Object.entries(DOC_TYPE_LABELS).map(([k, lbl]) => <option key={k} value={k}>{lbl}</option>)}
+                  </select>
+                </div>
+                <div className="input-field" style={{ margin: 0 }}>
+                  <label>Vai trò (RoleCode)</label>
+                  <input placeholder="VD: CASHIER, WAREHOUSE" value={routingForm.roleCode} onChange={(e) => setRoutingForm((p) => ({ ...p, roleCode: e.target.value }))} />
+                </div>
+                <div className="input-field" style={{ margin: 0 }}>
+                  <label>Mã quầy (Workstation)</label>
+                  <input placeholder="VD: POS-01" value={routingForm.workstationCode} onChange={(e) => setRoutingForm((p) => ({ ...p, workstationCode: e.target.value }))} />
+                </div>
+                <div className="input-field" style={{ margin: 0 }}>
+                  <label>Mã kho / Chi nhánh</label>
+                  <input placeholder="VD: WH-HCM-01" value={routingForm.warehouseRef} onChange={(e) => setRoutingForm((p) => ({ ...p, warehouseRef: e.target.value }))} />
+                </div>
+                <div className="input-field" style={{ margin: 0 }}>
+                  <label>Mẫu in đích (PUBLISHED)</label>
+                  <select required value={routingForm.templateId} onChange={(e) => setRoutingForm((p) => ({ ...p, templateId: e.target.value }))}>
+                    <option value="">-- Chọn mẫu đã xuất bản --</option>
+                    {(publishedTemplatesByDocType[routingForm.documentType] || []).map((t) => (
+                      <option key={t.templateId} value={t.templateId}>{t.templateName} ({t.paperSize})</option>
+                    ))}
+                  </select>
+                </div>
+                <div className="input-field" style={{ margin: 0 }}>
+                  <label>Máy in đích (tùy chọn)</label>
+                  <select value={routingForm.primaryPrinterId} onChange={(e) => setRoutingForm((p) => ({ ...p, primaryPrinterId: e.target.value }))}>
+                    <option value="">-- Mặc định trình duyệt --</option>
+                    {printers.map((pr) => <option key={pr.printerId} value={pr.printerId}>{pr.printerName}</option>)}
+                  </select>
+                </div>
+                <div className="input-field" style={{ margin: 0 }}>
+                  <label>Độ ưu tiên (nhỏ chạy trước)</label>
+                  <input type="number" min={1} max={1000} value={routingForm.priority} onChange={(e) => setRoutingForm((p) => ({ ...p, priority: Number(e.target.value) }))} />
+                </div>
+                <button type="submit" className="btn-primary"><Save size={14} /> Thêm quy tắc</button>
+              </form>
+            )}
+
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th>Tên quy tắc / Ưu tiên</th>
+                  <th>Chứng từ</th>
+                  <th>Điều kiện khớp (Role · Quầy · Kho · CN)</th>
+                  <th>Mẫu in &amp; Máy in đích</th>
+                  <th>Thao tác</th>
+                </tr>
+              </thead>
+              <tbody>
+                {routingRules.length === 0 ? (
+                  <tr><td colSpan={5} style={{ textAlign: 'center', padding: '1.25rem' }} className="text-muted">Chưa có quy tắc định tuyến nào. Hệ thống đang dùng Mẫu cá nhân → Mẫu mặc định cửa hàng → Hệ thống.</td></tr>
+                ) : (
+                  routingRules.map((r) => (
+                    <tr key={r.ruleId}>
+                      <td>
+                        <strong>{r.ruleName || 'Quy tắc định tuyến'}</strong>
+                        <div className="text-muted" style={{ fontSize: '0.74rem' }}>Ưu tiên: #{r.priority} · {r.defaultCopies} bản</div>
+                      </td>
+                      <td>{DOC_TYPE_LABELS[r.documentType] || r.documentType}</td>
+                      <td style={{ fontSize: '0.8rem' }}>
+                        {[
+                          r.roleCode && `Role: ${r.roleCode}`,
+                          r.workstationCode && `Quầy: ${r.workstationCode}`,
+                          r.warehouseRef && `Kho: ${r.warehouseRef}`,
+                          r.branchCode && `CN: ${r.branchCode}`,
+                        ].filter(Boolean).join(' · ') || 'Toàn cửa hàng'}
+                      </td>
+                      <td>
+                        <strong>{r.templateName}</strong> (<code>{r.paperSize}</code>)
+                        {r.primaryPrinterName && <div className="text-muted" style={{ fontSize: '0.74rem' }}>Máy in: {r.primaryPrinterName}</div>}
+                      </td>
+                      <td>
+                        {canManageRouting && (
+                          <button type="button" className="btn-outline" style={{ padding: '0.25rem 0.5rem' }} onClick={() => handleDeleteRoutingRule(r.ruleId)}>
+                            <Trash2 size={13} /> Xóa
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* TAB 3: DYNAMIC POLICIES */}
       {activeTab === 'policies' && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
           <div className="card" style={{ padding: '1rem' }}>
-            <h3 style={{ marginBottom: '0.25rem' }}>Cấu hình Động Ngưỡng In lại, Watermark &amp; Lưu trữ Bản gốc</h3>
+            <h3 style={{ marginBottom: '0.25rem' }}>Cấu hình Động Ngưỡng In lại, Trạng thái Hợp lệ &amp; Lưu Bản gốc</h3>
             <p className="text-muted" style={{ fontSize: '0.84rem', margin: 0 }}>
-              Mọi thông số dưới đây áp dụng tức thì tại <code>PrintService</code> (không cần khởi động lại hệ thống). Nhập <code>0</code> để tắt giới hạn tương ứng.
+              <code>MaxFreePrints</code>: số lần in không cần duyệt; <code>RequireApprovalAfterCount</code>: ngưỡng bắt buộc Quản lý duyệt (nhập <code>0</code> để tắt); <code>HardMaxPrints</code>: trần khóa cứng tối đa; <code>AllowedDocStatusesJson</code>: mảng JSON các trạng thái được phép in (VD <code>[&quot;*&quot;]</code> hoặc <code>[&quot;COMPLETED&quot;,&quot;PAID&quot;]</code>).
             </p>
           </div>
 
@@ -542,134 +810,70 @@ export default function PrintCenterPage() {
                 <div>
                   <h4 style={{ margin: 0 }}>{pol.displayName || DOC_TYPE_LABELS[pol.documentType] || pol.documentType}</h4>
                   <span className="text-muted" style={{ fontSize: '0.78rem' }}>
-                    Mã chứng từ: <code>{pol.documentType}</code> · Cập nhật: {formatDateTimeVN(pol.updatedAtUtc)} bởi <strong>{pol.updatedBy}</strong>
+                    Mã chứng từ: <code>{pol.documentType}</code> · Phiên bản khóa: <code>{pol.rowVersionHex || 'N/A'}</code> · Cập nhật: {formatDateTimeVN(pol.updatedAtUtc)} bởi <strong>{pol.updatedBy}</strong>
                   </span>
                 </div>
                 {canManagePolicies && (
-                  <button
-                    type="button"
-                    className="btn-primary"
-                    disabled={savingPolicy === pol.documentType}
-                    onClick={() => handleSavePolicy(pol)}
-                  >
+                  <button type="button" className="btn-primary" disabled={savingPolicy === pol.documentType} onClick={() => handleSavePolicy(pol)}>
                     <Save size={14} /> {savingPolicy === pol.documentType ? 'Đang lưu...' : 'Lưu chính sách'}
                   </button>
                 )}
               </div>
 
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: '0.75rem' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(195px, 1fr))', gap: '0.7rem' }}>
                 <div className="input-field">
-                  <label>Số lần in miễn phí (MaxFreePrints)</label>
-                  <input
-                    type="number"
-                    min={0}
-                    max={1000}
-                    disabled={!canManagePolicies}
-                    value={pol.maxFreePrints}
-                    onChange={(e) => handlePolicyFieldChange(pol.documentType, 'maxFreePrints', Number(e.target.value))}
-                  />
+                  <label>Số lần in không cần duyệt (MaxFree)</label>
+                  <input type="number" min={0} max={1000} disabled={!canManagePolicies} value={pol.maxFreePrints} onChange={(e) => handlePolicyFieldChange(pol.documentType, 'maxFreePrints', Number(e.target.value))} />
                 </div>
                 <div className="input-field">
-                  <label>Cần Manager duyệt sau lần thứ (0 = không cần)</label>
-                  <input
-                    type="number"
-                    min={0}
-                    max={1000}
-                    disabled={!canManagePolicies}
-                    value={pol.requireApprovalAfterCount}
-                    onChange={(e) => handlePolicyFieldChange(pol.documentType, 'requireApprovalAfterCount', Number(e.target.value))}
-                  />
+                  <label>Ngưỡng duyệt Manager (0 = tắt)</label>
+                  <input type="number" min={0} max={1000} disabled={!canManagePolicies} value={pol.requireApprovalAfterCount} onChange={(e) => handlePolicyFieldChange(pol.documentType, 'requireApprovalAfterCount', Number(e.target.value))} />
                 </div>
                 <div className="input-field">
-                  <label>Giới hạn cứng tối đa (HardMaxPrints, 0 = mở)</label>
-                  <input
-                    type="number"
-                    min={0}
-                    max={10000}
-                    disabled={!canManagePolicies}
-                    value={pol.hardMaxPrints}
-                    onChange={(e) => handlePolicyFieldChange(pol.documentType, 'hardMaxPrints', Number(e.target.value))}
-                  />
+                  <label>Giới hạn cứng tối đa (0 = mở)</label>
+                  <input type="number" min={0} max={10000} disabled={!canManagePolicies} value={pol.hardMaxPrints} onChange={(e) => handlePolicyFieldChange(pol.documentType, 'hardMaxPrints', Number(e.target.value))} />
                 </div>
                 <div className="input-field">
                   <label>Ngưỡng cảnh báo bất thường</label>
-                  <input
-                    type="number"
-                    min={0}
-                    max={100000}
-                    disabled={!canManagePolicies}
-                    value={pol.anomalyAlertThreshold}
-                    onChange={(e) => handlePolicyFieldChange(pol.documentType, 'anomalyAlertThreshold', Number(e.target.value))}
-                  />
+                  <input type="number" min={0} max={100000} disabled={!canManagePolicies} value={pol.anomalyAlertThreshold} onChange={(e) => handlePolicyFieldChange(pol.documentType, 'anomalyAlertThreshold', Number(e.target.value))} />
+                </div>
+                <div className="input-field">
+                  <label>Trạng thái chứng từ được phép in (JSON)</label>
+                  <input type="text" disabled={!canManagePolicies} value={pol.allowedDocStatusesJson || '["*"]'} onChange={(e) => handlePolicyFieldChange(pol.documentType, 'allowedDocStatusesJson', e.target.value)} />
                 </div>
               </div>
 
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '0.75rem', marginTop: '0.75rem' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '0.7rem', marginTop: '0.7rem' }}>
                 <div className="input-field">
-                  <label>Chữ Watermark khi in lại (hỗ trợ {'{{PrintSequenceNo}}'})</label>
-                  <input
-                    type="text"
-                    disabled={!canManagePolicies}
-                    value={pol.reprintWatermarkText || ''}
-                    onChange={(e) => handlePolicyFieldChange(pol.documentType, 'reprintWatermarkText', e.target.value)}
-                  />
+                  <label>Watermark khi in lại (hỗ trợ {'{{PrintSequenceNo}}'})</label>
+                  <input type="text" disabled={!canManagePolicies} value={pol.reprintWatermarkText || ''} onChange={(e) => handlePolicyFieldChange(pol.documentType, 'reprintWatermarkText', e.target.value)} />
                 </div>
                 <div className="input-field">
-                  <label>Chữ Watermark khi chứng từ nháp (DRAFT)</label>
-                  <input
-                    type="text"
-                    disabled={!canManagePolicies}
-                    value={pol.draftWatermarkText || ''}
-                    onChange={(e) => handlePolicyFieldChange(pol.documentType, 'draftWatermarkText', e.target.value)}
-                  />
+                  <label>Watermark khi chứng từ nháp (DRAFT)</label>
+                  <input type="text" disabled={!canManagePolicies} value={pol.draftWatermarkText || ''} onChange={(e) => handlePolicyFieldChange(pol.documentType, 'draftWatermarkText', e.target.value)} />
                 </div>
               </div>
 
-              <div style={{ display: 'flex', gap: '1.25rem', flexWrap: 'wrap', marginTop: '0.8rem', fontSize: '0.85rem' }}>
-                <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, cursor: 'pointer' }}>
-                  <input
-                    type="checkbox"
-                    disabled={!canManagePolicies}
-                    checked={Boolean(pol.requireReprintReason)}
-                    onChange={(e) => handlePolicyFieldChange(pol.documentType, 'requireReprintReason', e.target.checked)}
-                  />
-                  Bắt buộc nhập lý do từ lần in thứ 2
-                </label>
-                <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, cursor: 'pointer' }}>
-                  <input
-                    type="checkbox"
-                    disabled={!canManagePolicies}
-                    checked={Boolean(pol.watermarkOnReprint)}
-                    onChange={(e) => handlePolicyFieldChange(pol.documentType, 'watermarkOnReprint', e.target.checked)}
-                  />
-                  Tự đóng dấu Watermark bản sao
-                </label>
-                <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, cursor: 'pointer' }}>
-                  <input
-                    type="checkbox"
-                    disabled={!canManagePolicies}
-                    checked={Boolean(pol.watermarkOnDraft)}
-                    onChange={(e) => handlePolicyFieldChange(pol.documentType, 'watermarkOnDraft', e.target.checked)}
-                  />
-                  Đóng dấu Bản nháp
-                </label>
-                <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, cursor: 'pointer', fontWeight: 600 }}>
-                  <input
-                    type="checkbox"
-                    disabled={!canManagePolicies}
-                    checked={Boolean(pol.archivePdfOnFirstPrint)}
-                    onChange={(e) => handlePolicyFieldChange(pol.documentType, 'archivePdfOnFirstPrint', e.target.checked)}
-                  />
-                  Tự động lưu bản chụp lần in đầu tiên (Archive Snapshot)
-                </label>
+              <div style={{ display: 'flex', gap: '1.2rem', flexWrap: 'wrap', marginTop: '0.75rem', fontSize: '0.84rem' }}>
+                {[
+                  ['requireReprintReason', 'Bắt buộc nhập lý do từ lần in thứ 2'],
+                  ['watermarkOnReprint', 'Tự đóng dấu Watermark bản sao'],
+                  ['watermarkOnDraft', 'Đóng dấu Bản nháp'],
+                  ['archivePdfOnFirstPrint', 'Tự động lưu bản chụp lần in đầu tiên (Archive Snapshot)'],
+                ].map(([k, lbl]) => (
+                  <label key={k} style={{ display: 'inline-flex', alignItems: 'center', gap: 6, cursor: 'pointer' }}>
+                    <input type="checkbox" disabled={!canManagePolicies} checked={Boolean(pol[k])} onChange={(e) => handlePolicyFieldChange(pol.documentType, k, e.target.checked)} />
+                    {lbl}
+                  </label>
+                ))}
               </div>
             </div>
           ))}
         </div>
       )}
 
-      {/* TAB 3: AUDIT LOGS & VERIFY */}
-      {activeTab === 'audit' && (
+      {/* TAB 4: AUDIT LOGS, APPROVAL & RELEASE APPROVED */}
+      {activeTab === 'audit' && canViewAudit && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
           <div className="stats-grid">
             <div className="card stat-card">
@@ -681,9 +885,9 @@ export default function PrintCenterPage() {
               <strong className="stat-value tabular">{summary.ReprintJobsCount ?? summary.reprintJobsCount ?? 0}</strong>
             </div>
             <div className="card stat-card">
-              <div className="stat-header"><span className="stat-title">Chờ Manager duyệt in lại</span></div>
+              <div className="stat-header"><span className="stat-title">Chờ duyệt / Đã duyệt chờ in</span></div>
               <strong className="stat-value tabular" style={{ color: 'var(--warning)' }}>
-                {summary.PendingApprovalCount ?? summary.pendingApprovalCount ?? 0}
+                {summary.PendingApprovalCount ?? summary.pendingApprovalCount ?? 0} chờ · {summary.ApprovedReadyCount ?? summary.approvedReadyCount ?? 0} sẵn sàng
               </strong>
             </div>
             <div className="card stat-card">
@@ -696,7 +900,7 @@ export default function PrintCenterPage() {
 
           <form onSubmit={handleVerifyCode} className="card" style={{ padding: '0.9rem', display: 'flex', gap: '0.65rem', flexWrap: 'wrap', alignItems: 'center' }}>
             <ShieldCheck size={18} />
-            <strong>Xác thực chứng từ đã in:</strong>
+            <strong>Xác thực chứng từ đã in (trong doanh nghiệp {activeOrg?.organizationCode}):</strong>
             <input
               className="table-input"
               style={{ minWidth: 240 }}
@@ -716,34 +920,14 @@ export default function PrintCenterPage() {
 
           <div className="card table-container">
             <div className="table-header" style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', alignItems: 'center' }}>
-              <select
-                className="table-input"
-                value={auditFilters.documentType}
-                onChange={(e) => setAuditFilters((p) => ({ ...p, documentType: e.target.value, page: 1 }))}
-              >
+              <select className="table-input" value={auditFilters.documentType} onChange={(e) => setAuditFilters((p) => ({ ...p, documentType: e.target.value, page: 1 }))}>
                 <option value="">Tất cả loại chứng từ</option>
-                {Object.entries(DOC_TYPE_LABELS).map(([k, lbl]) => (
-                  <option key={k} value={k}>{lbl}</option>
-                ))}
+                {Object.entries(DOC_TYPE_LABELS).map(([k, lbl]) => <option key={k} value={k}>{lbl}</option>)}
               </select>
-              <input
-                className="table-input"
-                placeholder="Tìm số phiếu / mã lệnh in..."
-                value={auditFilters.documentNo}
-                onChange={(e) => setAuditFilters((p) => ({ ...p, documentNo: e.target.value, page: 1 }))}
-              />
-              <input
-                className="table-input"
-                placeholder="Lọc theo người in..."
-                value={auditFilters.actorUsername}
-                onChange={(e) => setAuditFilters((p) => ({ ...p, actorUsername: e.target.value, page: 1 }))}
-              />
+              <input className="table-input" placeholder="Tìm số phiếu / mã lệnh in..." value={auditFilters.documentNo} onChange={(e) => setAuditFilters((p) => ({ ...p, documentNo: e.target.value, page: 1 }))} />
+              <input className="table-input" placeholder="Lọc theo người in..." value={auditFilters.actorUsername} onChange={(e) => setAuditFilters((p) => ({ ...p, actorUsername: e.target.value, page: 1 }))} />
               <label style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: '0.83rem' }}>
-                <input
-                  type="checkbox"
-                  checked={auditFilters.onlyReprints}
-                  onChange={(e) => setAuditFilters((p) => ({ ...p, onlyReprints: e.target.checked, page: 1 }))}
-                />
+                <input type="checkbox" checked={auditFilters.onlyReprints} onChange={(e) => setAuditFilters((p) => ({ ...p, onlyReprints: e.target.checked, page: 1 }))} />
                 Chỉ lệnh in lại
               </label>
             </div>
@@ -757,7 +941,7 @@ export default function PrintCenterPage() {
                   <th>Lần in / SL</th>
                   <th>Người in / Duyệt</th>
                   <th>Lý do &amp; Watermark</th>
-                  <th>Trạng thái</th>
+                  <th>Trạng thái &amp; Thao tác</th>
                 </tr>
               </thead>
               <tbody>
@@ -773,47 +957,33 @@ export default function PrintCenterPage() {
                       <tr key={jobId}>
                         <td>
                           <code>{j.PrintJobNo || j.printJobNo}</code>
-                          <div className="text-muted" style={{ fontSize: '0.74rem' }}>
-                            {formatDateTimeVN(j.CreatedAtUtc || j.createdAtUtc)}
-                          </div>
+                          <div className="text-muted" style={{ fontSize: '0.74rem' }}>{formatDateTimeVN(j.CreatedAtUtc || j.createdAtUtc)}</div>
                         </td>
                         <td>
                           <strong>{j.DocumentNo || j.documentNo || j.DocumentId || j.documentId}</strong>
-                          <div className="text-muted" style={{ fontSize: '0.74rem' }}>
-                            {DOC_TYPE_LABELS[j.DocumentType || j.documentType] || j.DocumentType || j.documentType}
-                          </div>
+                          <div className="text-muted" style={{ fontSize: '0.74rem' }}>{DOC_TYPE_LABELS[j.DocumentType || j.documentType] || j.DocumentType || j.documentType}</div>
                         </td>
                         <td>
                           {j.TemplateNameSnapshot || j.templateNameSnapshot}
-                          <div className="text-muted" style={{ fontSize: '0.74rem' }}>
-                            <code>{j.TemplateCodeSnapshot || j.templateCodeSnapshot}</code> · v{j.TemplateVersionNo ?? j.templateVersionNo}
-                          </div>
+                          <div className="text-muted" style={{ fontSize: '0.74rem' }}><code>{j.TemplateCodeSnapshot || j.templateCodeSnapshot}</code> · v{j.TemplateVersionNo ?? j.templateVersionNo}</div>
                         </td>
                         <td>
-                          <span className={`badge ${seq > 1 ? 'badge-warning' : 'badge-success'}`}>
-                            Lần #{seq} {seq === 1 ? '(Gốc)' : '(Sao)'}
-                          </span>
-                          <div className="text-muted" style={{ fontSize: '0.74rem' }}>
-                            {j.CopyCount ?? j.copyCount ?? 1} bản {(j.LabelCount ?? j.labelCount ?? 0) > 0 ? `· ${j.LabelCount ?? j.labelCount} tem` : ''}
-                          </div>
+                          <span className={`badge ${seq > 1 ? 'badge-warning' : 'badge-success'}`}>Lần #{seq} {seq === 1 ? '(Gốc)' : '(Sao)'}</span>
+                          <div className="text-muted" style={{ fontSize: '0.74rem' }}>{j.CopyCount ?? j.copyCount ?? 1} bản {(j.LabelCount ?? j.labelCount ?? 0) > 0 ? `· ${j.LabelCount ?? j.labelCount} tem` : ''}</div>
                         </td>
                         <td>
                           <strong>{j.ActorUsername || j.actorUsername}</strong>
                           {(j.ApprovedByUsername || j.approvedByUsername) && (
-                            <div className="text-muted" style={{ fontSize: '0.74rem' }}>
-                              Duyệt: {j.ApprovedByUsername || j.approvedByUsername}
-                            </div>
+                            <div className="text-muted" style={{ fontSize: '0.74rem' }}>Duyệt: {j.ApprovedByUsername || j.approvedByUsername}</div>
                           )}
                         </td>
                         <td>
                           {reasonCode && <div style={{ fontSize: '0.78rem' }}><strong>{REPRINT_REASON_LABELS[reasonCode] || reasonCode}</strong></div>}
                           {(j.ReprintNote || j.reprintNote) && <div className="text-muted" style={{ fontSize: '0.74rem' }}>{j.ReprintNote || j.reprintNote}</div>}
-                          {(j.WatermarkApplied || j.watermarkApplied) && (
-                            <div style={{ fontSize: '0.72rem', color: 'var(--warning)' }}>{j.WatermarkApplied || j.watermarkApplied}</div>
-                          )}
+                          {(j.WatermarkApplied || j.watermarkApplied) && <div style={{ fontSize: '0.72rem', color: 'var(--warning)' }}>{j.WatermarkApplied || j.watermarkApplied}</div>}
                         </td>
                         <td>
-                          <span className={`badge ${status === 'PRINTED_CONFIRMED' ? 'badge-success' : status === 'PENDING_APPROVAL' ? 'badge-warning' : 'badge-secondary'}`}>
+                          <span className={`badge ${status === 'PRINTED_CONFIRMED' ? 'badge-success' : status === 'APPROVED_READY' ? 'badge-info' : status === 'PENDING_APPROVAL' ? 'badge-warning' : 'badge-secondary'}`}>
                             {status}
                           </span>
                           {status === 'PENDING_APPROVAL' && canApproveReprint && (
@@ -823,6 +993,13 @@ export default function PrintCenterPage() {
                               </button>
                               <button type="button" className="btn-outline" style={{ padding: '0.2rem 0.45rem', fontSize: '0.72rem' }} onClick={() => handleDecideReprint(jobId, 'REJECT')}>
                                 <XCircle size={12} /> Từ chối
+                              </button>
+                            </div>
+                          )}
+                          {status === 'APPROVED_READY' && (
+                            <div style={{ marginTop: 4 }}>
+                              <button type="button" className="btn-primary" style={{ padding: '0.22rem 0.5rem', fontSize: '0.74rem' }} onClick={() => handleReleaseApprovedJob(jobId)}>
+                                <Printer size={12} /> In bản đã duyệt
                               </button>
                             </div>
                           )}
@@ -846,19 +1023,14 @@ export default function PrintCenterPage() {
         </div>
       )}
 
-      {/* TAB 4: PRINTERS */}
+      {/* TAB 5: PRINTERS */}
       {activeTab === 'printers' && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
           {canManagePrinters && (
             <form onSubmit={handleCreatePrinter} className="card" style={{ padding: '1rem', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '0.75rem', alignItems: 'end' }}>
               <div className="input-field">
                 <label>Tên máy in (Windows / LAN)</label>
-                <input
-                  required
-                  placeholder="VD: Zebra ZD421 - Kho HCM"
-                  value={printerForm.printerName}
-                  onChange={(e) => setPrinterForm((p) => ({ ...p, printerName: e.target.value }))}
-                />
+                <input required placeholder="VD: Zebra ZD421 - Kho HCM" value={printerForm.printerName} onChange={(e) => setPrinterForm((p) => ({ ...p, printerName: e.target.value }))} />
               </div>
               <div className="input-field">
                 <label>Loại máy in</label>
@@ -889,11 +1061,7 @@ export default function PrintCenterPage() {
               </div>
               <div className="input-field">
                 <label>Địa chỉ / Tên share máy in</label>
-                <input
-                  placeholder="VD: \\\\PRINTSRV\\Zebra_ZD421 hoặc 192.168.1.50:9100"
-                  value={printerForm.connectionAddress}
-                  onChange={(e) => setPrinterForm((p) => ({ ...p, connectionAddress: e.target.value }))}
-                />
+                <input placeholder="VD: \\\\PRINTSRV\\Zebra_ZD421 hoặc 192.168.1.50:9100" value={printerForm.connectionAddress} onChange={(e) => setPrinterForm((p) => ({ ...p, connectionAddress: e.target.value }))} />
               </div>
               <div className="input-field">
                 <label>DPI đầu in</label>
@@ -942,16 +1110,31 @@ export default function PrintCenterPage() {
         </div>
       )}
 
-      {/* MODAL CLONE TEMPLATE */}
+      {/* MODAL CLONE TEMPLATE (PER-USER OR TENANT/BRANCH/WAREHOUSE) */}
       {cloneModal && (
         <div role="dialog" aria-modal="true" style={{ position: 'fixed', inset: 0, zIndex: 1200, background: 'rgba(15,23,42,0.6)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '1rem' }}>
-          <form onSubmit={handleConfirmClone} className="card" style={{ width: '100%', maxWidth: 480, padding: '1.25rem', background: 'var(--bg-surface)', border: '1px solid var(--border-subtle)' }}>
+          <form onSubmit={handleConfirmClone} className="card" style={{ width: '100%', maxWidth: 500, padding: '1.25rem', background: 'var(--bg-surface)', border: '1px solid var(--border-subtle)' }}>
             <h3 style={{ marginTop: 0 }}>Nhân bản mẫu in tùy biến</h3>
             <p className="text-muted" style={{ fontSize: '0.84rem' }}>
-              Tạo bản sao độc lập từ <code>{cloneModal.templateCode}</code> cho <strong>{activeOrg?.organizationCode}</strong> để chỉnh câu chữ và cột hiển thị.
+              Tạo bản sao nháp (<code>DRAFT</code>) từ <code>{cloneModal.templateCode}</code>. Bản sao chỉ dùng in chính thức sau khi bạn tùy chỉnh và bấm <strong>Xuất bản</strong>.
             </p>
-            <div className="input-field" style={{ marginBottom: '0.75rem' }}>
-              <label>Mã mẫu mới (duy nhất)</label>
+            <div className="input-field" style={{ marginBottom: '0.7rem' }}>
+              <label>Phạm vi áp dụng (ScopeLevel)</label>
+              <select value={cloneScope} onChange={(e) => setCloneScope(e.target.value)}>
+                <option value="USER">Mẫu cá nhân dùng riêng của tôi (USER — không ảnh hưởng ai khác)</option>
+                {canCreateTenantTpl && <option value="TENANT">Mẫu chung toàn Cửa hàng / Doanh nghiệp (TENANT)</option>}
+                {canCreateTenantTpl && <option value="BRANCH">Mẫu riêng theo Chi nhánh (BRANCH)</option>}
+                {canCreateTenantTpl && <option value="WAREHOUSE">Mẫu riêng theo Kho hàng (WAREHOUSE)</option>}
+              </select>
+            </div>
+            {(cloneScope === 'BRANCH' || cloneScope === 'WAREHOUSE') && (
+              <div className="input-field" style={{ marginBottom: '0.7rem' }}>
+                <label>Mã Chi nhánh / Kho đích</label>
+                <input value={cloneTargetCode} onChange={(e) => setCloneTargetCode(e.target.value)} placeholder="VD: HCM-MAIN hoặc WH-HCM-01" />
+              </div>
+            )}
+            <div className="input-field" style={{ marginBottom: '0.7rem' }}>
+              <label>Mã mẫu mới (duy nhất trong phạm vi)</label>
               <input required value={cloneCode} onChange={(e) => setCloneCode(e.target.value)} />
             </div>
             <div className="input-field" style={{ marginBottom: '1rem' }}>
@@ -960,152 +1143,33 @@ export default function PrintCenterPage() {
             </div>
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem' }}>
               <button type="button" className="btn-outline" onClick={() => setCloneModal(null)}>Hủy</button>
-              <button type="submit" className="btn-primary"><Copy size={14} /> Tạo bản sao nháp</button>
+              <button type="submit" className="btn-primary"><Copy size={14} /> Tạo bản nháp</button>
             </div>
           </form>
         </div>
       )}
 
-      {/* MODAL QUICK LAYOUT CUSTOMIZER & LIVE PREVIEW */}
-      {editorState && (
-        <div role="dialog" aria-modal="true" style={{ position: 'fixed', inset: 0, zIndex: 1250, background: 'rgba(15,23,42,0.68)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '1rem' }}>
-          <div className="card" style={{ width: '100%', maxWidth: 1080, maxHeight: '92vh', overflowY: 'auto', padding: '1.25rem', background: 'var(--bg-surface)', border: '1px solid var(--border-subtle)' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem', gap: 8, flexWrap: 'wrap' }}>
-              <div>
-                <h3 style={{ margin: 0 }}>
-                  Tùy biến Mẫu in: {editorState.template.templateCode} (v{editorState.version.versionNo} · {editorState.version.status})
-                </h3>
-                {editorState.isReadOnly && (
-                  <small style={{ color: 'var(--warning)' }}>
-                    Mẫu chuẩn SYSTEM chỉ đọc — hãy bấm &quot;Nhân bản&quot; ngoài danh sách để tạo bản tùy biến riêng của doanh nghiệp.
-                  </small>
-                )}
-              </div>
-              <div style={{ display: 'flex', gap: '0.5rem' }}>
-                <button type="button" className="btn-secondary" onClick={handlePreviewEditor}><Eye size={14} /> Xem trước (Server)</button>
-                {!editorState.isReadOnly && canManageTemplates && (
-                  <button type="button" className="btn-outline" onClick={() => handleSaveEditorDraft(false)}><Save size={14} /> Lưu nháp</button>
-                )}
-                {!editorState.isReadOnly && canPublishTemplates && (
-                  <button type="button" className="btn-primary" onClick={() => handleSaveEditorDraft(true)}><UploadCloud size={14} /> Xuất bản chính thức</button>
-                )}
-                <button type="button" className="btn-outline" onClick={() => setEditorState(null)}><X size={15} /></button>
-              </div>
-            </div>
-
-            <div style={{ display: 'grid', gridTemplateColumns: previewHtml ? '1fr 1fr' : '1fr', gap: '1rem' }}>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 140px 120px', gap: '0.5rem' }}>
-                  <div className="input-field">
-                    <label>Tên mẫu hiển thị</label>
-                    <input disabled={editorState.isReadOnly} value={editorState.templateName} onChange={(e) => setEditorState((p) => ({ ...p, templateName: e.target.value }))} />
-                  </div>
-                  <div className="input-field">
-                    <label>Khổ giấy</label>
-                    <select disabled={editorState.isReadOnly} value={editorState.paperSize} onChange={(e) => {
-                      const sz = e.target.value;
-                      const w = sz === 'K80' ? 80 : sz === 'K58' ? 58 : sz === 'A4' ? 210 : 148;
-                      setEditorState((p) => ({ ...p, paperSize: sz, paperWidthMm: w }));
-                    }}>
-                      <option value="K80">K80 (80mm)</option>
-                      <option value="K58">K58 (58mm)</option>
-                      <option value="A5">A5 (148mm)</option>
-                      <option value="A4">A4 (210mm)</option>
-                    </select>
-                  </div>
-                  <div className="input-field">
-                    <label>Rộng (mm)</label>
-                    <input type="number" disabled={editorState.isReadOnly} value={editorState.paperWidthMm} onChange={(e) => setEditorState((p) => ({ ...p, paperWidthMm: Number(e.target.value) }))} />
-                  </div>
-                </div>
-
-                <div className="input-field">
-                  <label>Tiêu đề phiếu in (có thể sửa câu chữ tùy ý)</label>
-                  <input disabled={editorState.isReadOnly} value={editorState.title} onChange={(e) => setEditorState((p) => ({ ...p, title: e.target.value }))} />
-                </div>
-                <div className="input-field">
-                  <label>Dòng phụ đề (Subtitle)</label>
-                  <input disabled={editorState.isReadOnly} value={editorState.subtitle} onChange={(e) => setEditorState((p) => ({ ...p, subtitle: e.target.value }))} />
-                </div>
-                <div className="input-field">
-                  <label>Ghi chú chân trang (Footer Note)</label>
-                  <textarea rows={2} disabled={editorState.isReadOnly} value={editorState.footerNote} onChange={(e) => setEditorState((p) => ({ ...p, footerNote: e.target.value }))} />
-                </div>
-
-                <div style={{ display: 'flex', gap: '1rem', flexWrap: 'wrap', fontSize: '0.84rem' }}>
-                  <label style={{ display: 'inline-flex', gap: 5, alignItems: 'center' }}>
-                    <input type="checkbox" disabled={editorState.isReadOnly} checked={editorState.showCustomer} onChange={(e) => setEditorState((p) => ({ ...p, showCustomer: e.target.checked }))} />
-                    Hiển thị khách hàng
-                  </label>
-                  <label style={{ display: 'inline-flex', gap: 5, alignItems: 'center' }}>
-                    <input type="checkbox" disabled={editorState.isReadOnly} checked={editorState.showTaxCode} onChange={(e) => setEditorState((p) => ({ ...p, showTaxCode: e.target.checked }))} />
-                    Hiển thị MST
-                  </label>
-                  <label style={{ display: 'inline-flex', gap: 5, alignItems: 'center' }}>
-                    <input type="checkbox" disabled={editorState.isReadOnly} checked={editorState.showSignatures} onChange={(e) => setEditorState((p) => ({ ...p, showSignatures: e.target.checked }))} />
-                    Khối chữ ký 2 bên
-                  </label>
-                  <label style={{ display: 'inline-flex', gap: 5, alignItems: 'center' }}>
-                    <input type="checkbox" disabled={editorState.isReadOnly} checked={editorState.showQrVerify} onChange={(e) => setEditorState((p) => ({ ...p, showQrVerify: e.target.checked }))} />
-                    Khối mã xác thực &amp; số lần in
-                  </label>
-                </div>
-
-                <div>
-                  <strong style={{ fontSize: '0.85rem' }}>Cấu hình các cột bảng chi tiết (bật/tắt &amp; đổi tên cột):</strong>
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem', marginTop: '0.45rem' }}>
-                    {editorState.columns.map((col, idx) => (
-                      <div key={`${col.key}-${idx}`} style={{ display: 'grid', gridTemplateColumns: '28px 130px 1fr 90px', gap: '0.45rem', alignItems: 'center' }}>
-                        <input
-                          type="checkbox"
-                          disabled={editorState.isReadOnly}
-                          checked={col.visible !== false}
-                          onChange={(e) => {
-                            const next = editorState.columns.map((c, i) => (i === idx ? { ...c, visible: e.target.checked } : c));
-                            setEditorState((p) => ({ ...p, columns: next }));
-                          }}
-                        />
-                        <code style={{ fontSize: '0.78rem' }}>{col.key}</code>
-                        <input
-                          className="table-input"
-                          disabled={editorState.isReadOnly}
-                          value={col.label}
-                          onChange={(e) => {
-                            const next = editorState.columns.map((c, i) => (i === idx ? { ...c, label: e.target.value } : c));
-                            setEditorState((p) => ({ ...p, columns: next }));
-                          }}
-                        />
-                        <select
-                          className="table-input"
-                          disabled={editorState.isReadOnly}
-                          value={col.align || 'left'}
-                          onChange={(e) => {
-                            const next = editorState.columns.map((c, i) => (i === idx ? { ...c, align: e.target.value } : c));
-                            setEditorState((p) => ({ ...p, columns: next }));
-                          }}
-                        >
-                          <option value="left">Trái</option>
-                          <option value="center">Giữa</option>
-                          <option value="right">Phải</option>
-                        </select>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              </div>
-
-              {previewHtml && (
-                <div style={{ border: '1px solid var(--border-subtle)', borderRadius: 8, overflow: 'hidden', background: '#fff' }}>
-                  <iframe
-                    title="Xem trước bản in từ PrintService"
-                    srcDoc={previewHtml}
-                    style={{ width: '100%', height: 540, border: 'none', background: '#fff' }}
-                  />
-                </div>
-              )}
-            </div>
-          </div>
-        </div>
+      {/* 3-COLUMN VISUAL DESIGNER & BARTENDER EDITOR MODAL */}
+      {designerTarget && (
+        <TemplateVisualDesigner
+          template={designerTarget.template}
+          version={designerTarget.version}
+          dataset={designerTarget.dataset}
+          isReadOnly={designerTarget.isReadOnly}
+          canSave={designerTarget.canSave}
+          canPublish={designerTarget.canPublish}
+          onClose={() => setDesignerTarget(null)}
+          onSaved={async (published, savedName) => {
+            notify(
+              'success',
+              published
+                ? `Đã xuất bản chính thức mẫu "${savedName}" — sẵn sàng in tại POS / Hóa đơn / Kho.`
+                : `Đã lưu bản nháp mẫu "${savedName}".`
+            );
+            if (published) setDesignerTarget(null);
+            await loadTemplatesAndDatasets();
+          }}
+        />
       )}
     </div>
   );

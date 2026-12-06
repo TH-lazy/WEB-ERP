@@ -55,6 +55,7 @@
     "SQL/Table/19_V10_1_LiveHardening_StorageLocations_And_Utf8Fix.sql",
     "SQL/Table/20_V11_PrintDb_Foundation.sql",
     "SQL/Table/21_V11_Iam_PrintPermissions.sql",
+    "SQL/Table/22_V11_1_DynamicPrint_PerUser_And_Designer.sql",
     "SQL/Func/10_Print.sql"
   ],
   "services": [
