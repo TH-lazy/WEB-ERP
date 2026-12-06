@@ -60,8 +60,20 @@ namespace SettingsService.Services
             string? actorUsername,
             UpsertSettingsRequest req)
         {
-            if (req.Items == null || req.Items.Count == 0)
+            if (req?.Items == null || req.Items.Count == 0)
                 throw new BusinessException("Danh sách thiết lập cần cập nhật không được để trống.");
+
+            var seenKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var item in req.Items)
+            {
+                if (item is null || string.IsNullOrWhiteSpace(item.SettingKey))
+                    throw new BusinessException("Mỗi thiết lập phải có SettingKey hợp lệ (không được null/rỗng).");
+                var key = item.SettingKey.Trim();
+                if (key.Length > 120)
+                    throw new BusinessException($"SettingKey '{key}' vượt quá 120 ký tự.");
+                if (!seenKeys.Add(key))
+                    throw new BusinessException($"SettingKey '{key}' bị trùng lặp trong cùng batch cập nhật.");
+            }
 
             try
             {
@@ -70,13 +82,10 @@ namespace SettingsService.Services
                 await _cache.RemoveAsync($"cfg:eff:{organizationId:N}:-:{Guid.Empty:N}");
                 return updated;
             }
-            catch (SqlException ex) when (ex.Number == 50002)
+            catch (SqlException ex)
             {
-                throw new BusinessException(ex.Message);
-            }
-            catch (SqlException ex) when (ex.Number == 50001)
-            {
-                throw new NotFoundException(ex.Message);
+                if (SqlErrorMapper.TryMap(ex.Number, ex.Message, ex) is { } mapped) throw mapped;
+                throw;
             }
         }
 
@@ -93,14 +102,26 @@ namespace SettingsService.Services
                 await _repo.SetTenantFeatureAsync(organizationId, featureKey, isEnabled, actorUsername);
                 await _cache.RemoveAsync($"cfg:features:{organizationId:N}");
             }
-            catch (SqlException ex) when (ex.Number == 50001)
+            catch (SqlException ex)
             {
-                throw new NotFoundException(ex.Message);
+                if (SqlErrorMapper.TryMap(ex.Number, ex.Message, ex) is { } mapped) throw mapped;
+                throw;
             }
         }
 
-        public Task<PagedResult<SettingAuditLogDto>> GetHistoryPagedAsync(Guid? organizationId, int page, int pageSize) =>
-            _repo.GetAuditHistoryPagedAsync(organizationId, page, pageSize);
+        public async Task<PagedResult<SettingAuditLogDto>> GetHistoryPagedAsync(Guid? organizationId, int page, int pageSize)
+        {
+            var (validPage, validPageSize) = PaginationGuard.ValidateAndClamp(page, pageSize, 200);
+            try
+            {
+                return await _repo.GetAuditHistoryPagedAsync(organizationId, validPage, validPageSize);
+            }
+            catch (SqlException ex)
+            {
+                if (SqlErrorMapper.TryMap(ex.Number, ex.Message, ex) is { } mapped) throw mapped;
+                throw;
+            }
+        }
 
         public Task<List<TerminologyItemDto>> GetEffectiveTerminologyAsync(Guid? organizationId, string? industryCode) =>
             _repo.GetEffectiveTerminologyAsync(organizationId, industryCode);
@@ -113,9 +134,10 @@ namespace SettingsService.Services
             {
                 return await _repo.GetManageTerminologyAsync(organizationId, industryCode, moduleCode);
             }
-            catch (SqlException ex) when (ex.Number == 50002)
+            catch (SqlException ex)
             {
-                throw new BusinessException(ex.Message);
+                if (SqlErrorMapper.TryMap(ex.Number, ex.Message, ex) is { } mapped) throw mapped;
+                throw;
             }
         }
 
@@ -123,20 +145,31 @@ namespace SettingsService.Services
         {
             if (organizationId == Guid.Empty)
                 throw new BusinessException("Thiếu OrganizationId cửa hàng hiện tại.");
-            if (req.Items == null || req.Items.Count == 0)
+            if (req?.Items == null || req.Items.Count == 0)
                 throw new BusinessException("Danh sách thuật ngữ cần cập nhật không được để trống.");
+
+            var seenTerms = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var item in req.Items)
+            {
+                if (item is null || string.IsNullOrWhiteSpace(item.TermKey))
+                    throw new BusinessException("Mỗi mục thuật ngữ phải có TermKey hợp lệ.");
+                var tk = item.TermKey.Trim();
+                if (tk.Length > 80)
+                    throw new BusinessException($"TermKey '{tk}' vượt quá 80 ký tự.");
+                if (item.DisplayText != null && item.DisplayText.Length > 200)
+                    throw new BusinessException($"DisplayText của '{tk}' vượt quá 200 ký tự.");
+                if (!seenTerms.Add(tk))
+                    throw new BusinessException($"TermKey '{tk}' bị trùng lặp trong cùng batch.");
+            }
 
             try
             {
                 return await _repo.UpsertTerminologyBatchAsync(organizationId, actor, req.Items);
             }
-            catch (SqlException ex) when (ex.Number == 50002)
+            catch (SqlException ex)
             {
-                throw new BusinessException(ex.Message);
-            }
-            catch (SqlException ex) when (ex.Number == 50001)
-            {
-                throw new NotFoundException(ex.Message);
+                if (SqlErrorMapper.TryMap(ex.Number, ex.Message, ex) is { } mapped) throw mapped;
+                throw;
             }
         }
 
@@ -148,9 +181,10 @@ namespace SettingsService.Services
             {
                 return await _repo.ResetTenantTerminologyAsync(organizationId, moduleCode);
             }
-            catch (SqlException ex) when (ex.Number == 50002)
+            catch (SqlException ex)
             {
-                throw new BusinessException(ex.Message);
+                if (SqlErrorMapper.TryMap(ex.Number, ex.Message, ex) is { } mapped) throw mapped;
+                throw;
             }
         }
     }

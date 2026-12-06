@@ -532,7 +532,15 @@ namespace IdentityService.Services
                 throw new BusinessException("Mật khẩu hiện tại không chính xác.");
 
             var newHash = JwtTokenService.HashPassword(req.NewPassword);
-            await _repo.ChangePasswordAsync(userId, newHash, correlationId);
+            try
+            {
+                await _repo.ChangePasswordAsync(userId, newHash, correlationId);
+            }
+            catch (SqlException ex)
+            {
+                if (SqlErrorMapper.TryMap(ex.Number, ex.Message, ex) is { } mapped) throw mapped;
+                throw;
+            }
             await _cache.RemoveAsync($"iam:perm:{userId:N}");
         }
 
@@ -592,12 +600,21 @@ namespace IdentityService.Services
             if (!TotpHelper.VerifyTotp(rec.SecretBase32, code))
                 throw new BusinessException("Mã xác thực 6 số TOTP không hợp lệ.");
 
-            await _repo.UpsertMfaTotpAsync(userId, rec.SecretBase32, isEnabled: true);
             var recoveryCodes = TotpHelper.GenerateRecoveryCodes(8);
-            for (int i = 0; i < recoveryCodes.Count; i++)
+            try
             {
-                var h = JwtTokenService.HashSha256(recoveryCodes[i]);
-                await _repo.SaveRecoveryCodeAsync(userId, h, clearOld: i == 0);
+                for (int i = 0; i < recoveryCodes.Count; i++)
+                {
+                    var h = JwtTokenService.HashSha256(recoveryCodes[i]);
+                    await _repo.SaveRecoveryCodeAsync(userId, h, clearOld: i == 0);
+                }
+                await _repo.UpsertMfaTotpAsync(userId, rec.SecretBase32, isEnabled: true);
+            }
+            catch (SqlException ex)
+            {
+                _logger?.LogError(ex, "Lỗi kích hoạt MFA TOTP / lưu recovery codes cho UserId={UserId}", userId);
+                if (SqlErrorMapper.TryMap(ex.Number, ex.Message, ex) is { } mapped) throw mapped;
+                throw;
             }
 
             await TryAuditAsync(null, userId, username, "MFA_ENABLED", "USER", userId.ToString(), username, "{\"method\":\"TOTP\"}", null, correlationId, "SUCCESS");
@@ -624,7 +641,10 @@ namespace IdentityService.Services
             {
                 await _repo.WriteSecurityAuditAsync(orgId, actorId, actorName, action, targetType, targetId, targetName, json, ip, cid, outcome);
             }
-            catch { /* Không làm gián đoạn luồng xác thực nếu lỗi audit tạm thời */ }
+            catch (Exception ex)
+            {
+                _logger?.LogWarning(ex, "Không thể ghi security audit event {ActionType} cho {TargetId}", action, targetId);
+            }
         }
     }
 }

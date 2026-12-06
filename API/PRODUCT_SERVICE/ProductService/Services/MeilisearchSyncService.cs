@@ -22,7 +22,7 @@ public sealed class MeilisearchSyncService
 
     public async Task<object> SyncProductsAsync(IEnumerable<dynamic> products, CancellationToken ct = default)
     {
-        var enabled = _config.GetValue("Meilisearch:Enabled", false);
+        var enabled = bool.TryParse(_config["Meilisearch:Enabled"], out var parsedEnabled) && parsedEnabled;
         var baseUrl = (_config["Meilisearch:Url"] ?? "http://localhost:7700").TrimEnd('/');
         var apiKey = _config["Meilisearch:MasterKey"] ?? "ERP_ELITE_MEILI_MASTER_KEY";
         var docs = products.ToList();
@@ -38,12 +38,25 @@ public sealed class MeilisearchSyncService
             req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", apiKey);
             req.Content = new StringContent(JsonSerializer.Serialize(docs), Encoding.UTF8, "application/json");
             using var res = await Client.SendAsync(req, ct);
-            return new { synced = res.IsSuccessStatusCode, statusCode = (int)res.StatusCode, documentCount = docs.Count };
+            if (!res.IsSuccessStatusCode)
+            {
+                _logger.LogWarning("Meilisearch sync returned HTTP {StatusCode} for {Count} docs.", (int)res.StatusCode, docs.Count);
+                throw new ERP.BuildingBlocks.Exceptions.ServiceUnavailableException($"Meilisearch từ chối đồng bộ (HTTP {(int)res.StatusCode}).");
+            }
+            return new { synced = true, statusCode = (int)res.StatusCode, documentCount = docs.Count };
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (ERP.BuildingBlocks.Exceptions.AppException)
+        {
+            throw;
         }
         catch (Exception ex)
         {
-            _logger.LogWarning(ex, "Meilisearch sync skipped/failed.");
-            return new { synced = false, error = ex.Message, documentCount = docs.Count };
+            _logger.LogWarning(ex, "Meilisearch sync failed.");
+            throw new ERP.BuildingBlocks.Exceptions.ServiceUnavailableException("Không thể kết nối Meilisearch để đồng bộ chỉ mục sản phẩm.", ex);
         }
     }
 }

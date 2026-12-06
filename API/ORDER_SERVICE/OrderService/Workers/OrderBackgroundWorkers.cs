@@ -34,6 +34,7 @@ namespace OrderService.Workers
                     var expired = await repo.GetExpiredReservedAsync(20);
                     foreach (var o in expired)
                     {
+                        if (stoppingToken.IsCancellationRequested) break;
                         Guid orderId = o.OrderId;
                         string orderNo = o.OrderNo;
                         try
@@ -45,18 +46,33 @@ namespace OrderService.Workers
                             });
                             _logger.LogInformation("Auto-cancelled expired order {OrderNo} ({OrderId}).", orderNo, orderId);
                         }
+                        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+                        {
+                            break;
+                        }
                         catch (Exception ex)
                         {
                             _logger.LogWarning(ex, "Could not auto-cancel expired order {OrderNo}.", orderNo);
                         }
                     }
                 }
+                catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+                {
+                    break;
+                }
                 catch (Exception ex)
                 {
-                    _logger.LogDebug(ex, "OrderExpirationWorker skipped tick (DB/service unavailable).");
+                    _logger.LogError(ex, "OrderExpirationWorker tick failed (DB/service unavailable).");
                 }
 
-                await Task.Delay(TimeSpan.FromSeconds(60), stoppingToken);
+                try
+                {
+                    await Task.Delay(TimeSpan.FromSeconds(60), stoppingToken);
+                }
+                catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+                {
+                    break;
+                }
             }
         }
     }
@@ -88,13 +104,18 @@ namespace OrderService.Workers
 
                     foreach (var msg in pending)
                     {
-                        long id = msg.OutboxMessageId;
-                        string eventName = msg.EventName;
-                        string payload = msg.Payload?.ToString() ?? "{}";
-                        Guid msgId = (Guid)msg.MessageId;
+                        if (stoppingToken.IsCancellationRequested) break;
+                        long id = 0;
+                        string eventName = "Unknown";
                         try
                         {
+                            id = msg.OutboxMessageId;
+                            eventName = msg.EventName?.ToString() ?? "Unknown";
+                            string payload = msg.Payload?.ToString() ?? "{}";
+                            Guid msgId = (Guid)msg.MessageId;
+
                             var published = await publisher.PublishAsync(eventName, payload, msgId, stoppingToken);
+                            var mandatoryErrors = new List<string>();
 
                             // V5.1 + V7.0 Event Bridge: dispatch Idempotent sang CrmService, AccountingService (GL) & PlatformService
                             if (published && eventName == "OrderShipped")
@@ -106,11 +127,22 @@ namespace OrderService.Workers
                                     {
                                         var accClient = httpFactory.CreateClient("AccountingApi");
                                         using var accContent = new StringContent(payload, Encoding.UTF8, "application/json");
-                                        await accClient.PostAsync("/api/accounting/events/order-shipped", accContent, stoppingToken);
+                                        using var accRes = await accClient.PostAsync("/api/accounting/events/order-shipped", accContent, stoppingToken);
+                                        if (!accRes.IsSuccessStatusCode)
+                                        {
+                                            var err = $"AccountingService OrderShipped returned HTTP {(int)accRes.StatusCode}";
+                                            _logger.LogError("{Error} for MessageId={MessageId}", err, msgId);
+                                            mandatoryErrors.Add(err);
+                                        }
+                                    }
+                                    catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+                                    {
+                                        throw;
                                     }
                                     catch (Exception accEx)
                                     {
-                                        _logger.LogDebug(accEx, "AccountingService OrderShipped bridge skipped for MessageId={MessageId}", msgId);
+                                        _logger.LogError(accEx, "AccountingService OrderShipped bridge failed for MessageId={MessageId}", msgId);
+                                        mandatoryErrors.Add($"AccountingService OrderShipped failed: {accEx.Message}");
                                     }
                                 }
                             }
@@ -119,37 +151,66 @@ namespace OrderService.Workers
                                 var httpFactory = scope.ServiceProvider.GetService<IHttpClientFactory>();
                                 if (httpFactory != null)
                                 {
-                                    var crmClient = httpFactory.CreateClient("CrmApi");
-                                    var targetPath = eventName == "OrderPaid" ? "/api/events/order-paid" : "/api/events/order-returned";
-                                    using var content = new StringContent(payload, Encoding.UTF8, "application/json");
-                                    var crmRes = await crmClient.PostAsync(targetPath, content, stoppingToken);
-                                    if (!crmRes.IsSuccessStatusCode)
+                                    // 1. CRM Consumer (độc lập — lỗi CRM không được bỏ qua Accounting/Platform)
+                                    try
                                     {
-                                        _logger.LogWarning("CRM Consumer {Target} returned HTTP {Status} for MessageId={MessageId}", targetPath, (int)crmRes.StatusCode, msgId);
+                                        var crmClient = httpFactory.CreateClient("CrmApi");
+                                        var targetPath = eventName == "OrderPaid" ? "/api/events/order-paid" : "/api/events/order-returned";
+                                        using var content = new StringContent(payload, Encoding.UTF8, "application/json");
+                                        using var crmRes = await crmClient.PostAsync(targetPath, content, stoppingToken);
+                                        if (!crmRes.IsSuccessStatusCode)
+                                        {
+                                            _logger.LogWarning("CRM Consumer {Target} returned HTTP {Status} for MessageId={MessageId}", targetPath, (int)crmRes.StatusCode, msgId);
+                                        }
+                                    }
+                                    catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+                                    {
+                                        throw;
+                                    }
+                                    catch (Exception crmEx)
+                                    {
+                                        _logger.LogWarning(crmEx, "CRM Consumer bridge failed for {EventName} MessageId={MessageId}", eventName, msgId);
                                     }
 
-                                    // Level 4: Tự động hạch toán Sổ cái kế toán kép (AccountingService :5108)
+                                    // 2. Level 4: Tự động hạch toán Sổ cái kế toán kép (AccountingService :5108) — BẮT BUỘC HTTP 2xx để không mất bút toán GL
                                     try
                                     {
                                         var accClient = httpFactory.CreateClient("AccountingApi");
                                         var accPath = eventName == "OrderPaid" ? "/api/accounting/events/order-paid" : "/api/accounting/events/order-returned";
                                         using var accContent = new StringContent(payload, Encoding.UTF8, "application/json");
-                                        await accClient.PostAsync(accPath, accContent, stoppingToken);
+                                        using var accRes = await accClient.PostAsync(accPath, accContent, stoppingToken);
+                                        if (!accRes.IsSuccessStatusCode)
+                                        {
+                                            var err = $"AccountingService {accPath} returned HTTP {(int)accRes.StatusCode}";
+                                            _logger.LogError("{Error} for MessageId={MessageId}", err, msgId);
+                                            mandatoryErrors.Add(err);
+                                        }
+                                    }
+                                    catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+                                    {
+                                        throw;
                                     }
                                     catch (Exception accEx)
                                     {
-                                        _logger.LogDebug(accEx, "AccountingService optional bridge skipped for MessageId={MessageId}", msgId);
+                                        _logger.LogError(accEx, "AccountingService bridge failed for {EventName} MessageId={MessageId}", eventName, msgId);
+                                        mandatoryErrors.Add($"AccountingService {eventName} failed: {accEx.Message}");
                                     }
 
-                                    // Level 4: Tự động gửi thông báo tới Notification Center (PlatformService :5107)
+                                    // 3. Level 4: Thông báo Notification Center (PlatformService :5107) — best-effort nhưng luôn log Warning khi lỗi
                                     try
                                     {
                                         var platClient = httpFactory.CreateClient("PlatformApi");
                                         using var doc = System.Text.Json.JsonDocument.Parse(payload);
                                         var root = doc.RootElement;
-                                        var orgId = root.TryGetProperty("organizationId", out var oProp) && Guid.TryParse(oProp.GetString(), out var g)
+                                        var orgId = root.ValueKind == System.Text.Json.JsonValueKind.Object
+                                            && root.TryGetProperty("organizationId", out var oProp)
+                                            && oProp.ValueKind == System.Text.Json.JsonValueKind.String
+                                            && Guid.TryParse(oProp.GetString(), out var g)
                                             ? g : Guid.Parse("70000000-0000-0000-0000-000000000001");
-                                        var refNo = root.TryGetProperty("orderNo", out var nProp) ? nProp.GetString() : msgId.ToString("N")[..8];
+                                        var refNo = root.ValueKind == System.Text.Json.JsonValueKind.Object
+                                            && root.TryGetProperty("orderNo", out var nProp)
+                                            && nProp.ValueKind == System.Text.Json.JsonValueKind.String
+                                            ? nProp.GetString() : msgId.ToString("N")[..8];
                                         var ntfPayload = System.Text.Json.JsonSerializer.Serialize(new
                                         {
                                             messageId = msgId,
@@ -163,36 +224,74 @@ namespace OrderService.Workers
                                             referenceNo = refNo
                                         });
                                         using var ntfContent = new StringContent(ntfPayload, Encoding.UTF8, "application/json");
-                                        await platClient.PostAsync("/api/notifications/events", ntfContent, stoppingToken);
+                                        using var ntfRes = await platClient.PostAsync("/api/notifications/events", ntfContent, stoppingToken);
+                                        if (!ntfRes.IsSuccessStatusCode)
+                                        {
+                                            _logger.LogWarning("PlatformService notification bridge returned HTTP {Status} for MessageId={MessageId}", (int)ntfRes.StatusCode, msgId);
+                                        }
+                                    }
+                                    catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+                                    {
+                                        throw;
                                     }
                                     catch (Exception ntfEx)
                                     {
-                                        _logger.LogDebug(ntfEx, "PlatformService notification bridge skipped for MessageId={MessageId}", msgId);
+                                        _logger.LogWarning(ntfEx, "PlatformService notification bridge failed for MessageId={MessageId}", msgId);
                                     }
                                 }
                             }
 
-                            if (published)
-                            {
-                                await repo.MarkOutboxProcessedAsync(id, true, null);
-                            }
-                            else
+                            if (!published)
                             {
                                 await repo.MarkOutboxProcessedAsync(id, false, "RabbitMQ broker rejected or unreachable.");
                             }
+                            else if (mandatoryErrors.Count > 0)
+                            {
+                                await repo.MarkOutboxProcessedAsync(id, false, string.Join(" | ", mandatoryErrors));
+                            }
+                            else
+                            {
+                                await repo.MarkOutboxProcessedAsync(id, true, null);
+                            }
+                        }
+                        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+                        {
+                            break;
                         }
                         catch (Exception ex)
                         {
-                            await repo.MarkOutboxProcessedAsync(id, false, ex.Message);
+                            _logger.LogError(ex, "OutboxRelayWorker failed processing OutboxMessage {Id} ({EventName})", id, eventName);
+                            if (id > 0)
+                            {
+                                try
+                                {
+                                    await repo.MarkOutboxProcessedAsync(id, false, ex.Message);
+                                }
+                                catch (Exception markEx)
+                                {
+                                    _logger.LogError(markEx, "OutboxRelayWorker could not persist retry failure for OutboxMessage {Id}", id);
+                                }
+                            }
                         }
                     }
                 }
+                catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+                {
+                    break;
+                }
                 catch (Exception ex)
                 {
-                    _logger.LogDebug(ex, "OutboxRelayWorker skipped tick.");
+                    _logger.LogError(ex, "OutboxRelayWorker tick failed.");
                 }
 
-                await Task.Delay(TimeSpan.FromSeconds(15), stoppingToken);
+                try
+                {
+                    await Task.Delay(TimeSpan.FromSeconds(15), stoppingToken);
+                }
+                catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+                {
+                    break;
+                }
             }
         }
     }

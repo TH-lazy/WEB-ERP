@@ -12,11 +12,16 @@ namespace InventoryService.Services
     {
         private readonly InventoryBalanceRepository _repository;
         private readonly IHttpClientFactory? _httpFactory;
+        private readonly ILogger<InventoryBalanceService>? _logger;
 
-        public InventoryBalanceService(InventoryBalanceRepository repository, IHttpClientFactory? httpFactory = null)
+        public InventoryBalanceService(
+            InventoryBalanceRepository repository,
+            IHttpClientFactory? httpFactory = null,
+            ILogger<InventoryBalanceService>? logger = null)
         {
             _repository = repository;
             _httpFactory = httpFactory;
+            _logger = logger;
         }
 
         public Task<IEnumerable<InventoryBalance>> GetAllAsync(Guid? organizationId = null) => _repository.GetAllAsync(organizationId);
@@ -74,11 +79,16 @@ namespace InventoryService.Services
             }
             catch (SqlException ex) when (ex.Number == 50001)
             {
-                throw new BusinessException("Số lượng reserve không hợp lệ.", ErrorCodes.InvalidQuantity, ex);
+                throw new BusinessException(string.IsNullOrWhiteSpace(ex.Message) ? "Số lượng reserve không hợp lệ." : ex.Message, ErrorCodes.InvalidQuantity, ex);
             }
             catch (SqlException ex) when (ex.Number == 50002)
             {
-                throw new BusinessException("Không đủ tồn kho để reserve.", ErrorCodes.NotEnoughStock, ex);
+                throw new BusinessException(string.IsNullOrWhiteSpace(ex.Message) ? "Không đủ tồn kho để reserve." : ex.Message, ErrorCodes.NotEnoughStock, ex);
+            }
+            catch (SqlException ex)
+            {
+                if (TryMapV4SqlException(ex) is { } mapped) throw mapped;
+                throw;
             }
         }
 
@@ -92,11 +102,16 @@ namespace InventoryService.Services
             }
             catch (SqlException ex) when (ex.Number == 50001)
             {
-                throw new BusinessException("Số lượng release không hợp lệ.", ErrorCodes.InvalidQuantity, ex);
+                throw new BusinessException(string.IsNullOrWhiteSpace(ex.Message) ? "Số lượng release không hợp lệ." : ex.Message, ErrorCodes.InvalidQuantity, ex);
             }
             catch (SqlException ex) when (ex.Number == 50003)
             {
-                throw new BusinessException("Số lượng release vượt quá lượng đã reserve.", ErrorCodes.ValidationError, ex);
+                throw new BusinessException(string.IsNullOrWhiteSpace(ex.Message) ? "Số lượng release vượt quá lượng đã reserve." : ex.Message, ErrorCodes.ValidationError, ex);
+            }
+            catch (SqlException ex)
+            {
+                if (TryMapV4SqlException(ex) is { } mapped) throw mapped;
+                throw;
             }
         }
 
@@ -110,11 +125,16 @@ namespace InventoryService.Services
             }
             catch (SqlException ex) when (ex.Number == 50001)
             {
-                throw new BusinessException("Số lượng issue không hợp lệ.", ErrorCodes.InvalidQuantity, ex);
+                throw new BusinessException(string.IsNullOrWhiteSpace(ex.Message) ? "Số lượng issue không hợp lệ." : ex.Message, ErrorCodes.InvalidQuantity, ex);
             }
             catch (SqlException ex) when (ex.Number == 50002)
             {
-                throw new BusinessException("Không đủ tồn kho để xuất kho.", ErrorCodes.NotEnoughStock, ex);
+                throw new BusinessException(string.IsNullOrWhiteSpace(ex.Message) ? "Không đủ tồn kho để xuất kho." : ex.Message, ErrorCodes.NotEnoughStock, ex);
+            }
+            catch (SqlException ex)
+            {
+                if (TryMapV4SqlException(ex) is { } mapped) throw mapped;
+                throw;
             }
         }
 
@@ -128,50 +148,107 @@ namespace InventoryService.Services
 
             foreach (var line in request.Lines)
             {
+                if (line is null) throw new BusinessException("Dòng hàng nhập kho không được null.");
                 if (line.ProductRef == Guid.Empty) throw new BusinessException("ProductRef trên dòng hàng không hợp lệ.");
                 if (line.LineQty <= 0) throw new BusinessException("Số lượng nhập (LineQty) phải lớn hơn 0.", ErrorCodes.InvalidQuantity);
                 if (line.UnitCost < 0) throw new BusinessException("Đơn giá nhập (UnitCost) không được âm.");
             }
 
+            string? poStatus = null;
+            bool poSynced = false;
+            var poLinesPayload = request.Lines.Select(l => new { variantRef = l.VariantRef, receivedQty = l.LineQty }).ToList();
             try
             {
                 // V4.1: Nếu nhập kho theo mã PO thật (PO-...) -> kiểm tra & ghi nhận ReceivedQty sang PurchaseService trước để chặn Over-Receiving
-                string? poStatus = null;
                 if (_httpFactory != null && request.BusinessDocNo.StartsWith("PO-", StringComparison.OrdinalIgnoreCase))
                 {
+                    var purchaseClient = _httpFactory.CreateClient("PurchaseApi");
+                    HttpResponseMessage poRes;
                     try
                     {
-                        var purchaseClient = _httpFactory.CreateClient("PurchaseApi");
-                        var poRes = await purchaseClient.PostAsJsonAsync("/api/purchaseorders/record-receipt", new
+                        poRes = await purchaseClient.PostAsJsonAsync("/api/purchaseorders/record-receipt", new
                         {
                             poNo = request.BusinessDocNo.Trim(),
-                            lines = request.Lines.Select(l => new { variantRef = l.VariantRef, receivedQty = l.LineQty }).ToList()
+                            lines = poLinesPayload
                         });
+                    }
+                    catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+                    {
+                        _logger?.LogError(ex, "Không thể kết nối PurchaseService để đồng bộ PO {PoNo}.", request.BusinessDocNo);
+                        throw new ServiceUnavailableException($"Không thể kết nối PurchaseService để xác thực PO '{request.BusinessDocNo}'. Vui lòng thử lại.", ex);
+                    }
+
+                    using (poRes)
+                    {
                         if (poRes.IsSuccessStatusCode)
                         {
                             poStatus = "SYNCED";
+                            poSynced = true;
                         }
                         else if ((int)poRes.StatusCode == 400)
                         {
                             var errBody = await poRes.Content.ReadAsStringAsync();
                             throw new BusinessException($"Đồng bộ PO thất bại (Over-Receiving / PO đã đóng): {errBody}", ErrorCodes.ValidationError);
                         }
+                        else if ((int)poRes.StatusCode == 404)
+                        {
+                            throw new NotFoundException($"Không tìm thấy đơn mua hàng (PO) '{request.BusinessDocNo}' trên PurchaseService.");
+                        }
+                        else if ((int)poRes.StatusCode == 409)
+                        {
+                            var errBody = await poRes.Content.ReadAsStringAsync();
+                            throw new ConflictException($"Xung đột cập nhật PO '{request.BusinessDocNo}': {errBody}");
+                        }
+                        else
+                        {
+                            var errBody = await poRes.Content.ReadAsStringAsync();
+                            _logger?.LogError("PurchaseService record-receipt trả về HTTP {Status} cho PO {PoNo}: {Body}", (int)poRes.StatusCode, request.BusinessDocNo, errBody);
+                            throw new ServiceUnavailableException($"PurchaseService từ chối xác thực PO '{request.BusinessDocNo}' (HTTP {(int)poRes.StatusCode}).");
+                        }
                     }
-                    catch (BusinessException) { throw; }
-                    catch { /* Nếu PurchaseService chưa bật ở dev hoặc mã PO tự do -> vẫn cho phép nhập kho cục bộ */ }
                 }
 
                 var result = await _repository.CreateReceiptPoAsync(request);
                 result.PurchaseOrderStatus = poStatus;
                 return result;
             }
-            catch (SqlException ex) when (ex.Number == 50001)
+            catch (Exception ex) when (poSynced)
             {
-                throw new NotFoundException(ex.Message);
+                // CRITICAL-02 Saga Compensation: PurchaseService đã cộng ReceivedQty nhưng lưu GRN cục bộ thất bại -> ghi log Critical + bù trừ best-effort
+                _logger?.LogCritical(
+                    ex,
+                    "SAGA PARTIAL COMMIT ALERT: PurchaseService đã cộng ReceivedQty cho PO {PoNo} nhưng CreateReceiptPoAsync thất bại tại Shop_InventoryDb. Đang thử bù trừ revert-receipt.",
+                    request.BusinessDocNo);
+                if (_httpFactory != null)
+                {
+                    try
+                    {
+                        var purchaseClient = _httpFactory.CreateClient("PurchaseApi");
+                        using var compRes = await purchaseClient.PostAsJsonAsync("/api/purchaseorders/record-receipt", new
+                        {
+                            poNo = request.BusinessDocNo.Trim(),
+                            lines = request.Lines.Select(l => new { variantRef = l.VariantRef, receivedQty = -l.LineQty }).ToList()
+                        });
+                        if (!compRes.IsSuccessStatusCode)
+                        {
+                            _logger?.LogCritical(
+                                "SAGA COMPENSATION FAILED: Không thể hoàn tác ReceivedQty cho PO {PoNo} (HTTP {Status}). Cần đối soát thủ công.",
+                                request.BusinessDocNo, (int)compRes.StatusCode);
+                        }
+                    }
+                    catch (Exception compEx)
+                    {
+                        _logger?.LogCritical(compEx, "SAGA COMPENSATION EXCEPTION: Lỗi hoàn tác PO {PoNo}. Cần đối soát thủ công.", request.BusinessDocNo);
+                    }
+                }
+
+                if (ex is SqlException sqlEx && TryMapV4SqlException(sqlEx) is { } mapped) throw mapped;
+                throw;
             }
-            catch (SqlException ex) when (ex.Number == 50002)
+            catch (SqlException ex)
             {
-                throw new BusinessException(ex.Message, ErrorCodes.ValidationError, ex);
+                if (TryMapV4SqlException(ex) is { } mapped) throw mapped;
+                throw;
             }
         }
 
@@ -259,8 +336,20 @@ namespace InventoryService.Services
         public Task<object> GetDashboardInventorySummaryAsync(Guid? organizationId, string? warehouseRef = null, decimal lowThreshold = 10) =>
             _repository.GetDashboardInventorySummaryAsync(organizationId, warehouseRef, lowThreshold);
 
-        public Task<dynamic> UpsertCatalogSnapshotAsync(CatalogSnapshotSyncRequest req) =>
-            _repository.UpsertCatalogSnapshotAsync(req);
+        public async Task<dynamic> UpsertCatalogSnapshotAsync(CatalogSnapshotSyncRequest req)
+        {
+            if (req == null) throw new BusinessException("Payload đồng bộ CatalogSnapshot không được null.");
+            if (req.ProductVariantId == Guid.Empty) throw new BusinessException("ProductVariantId không hợp lệ.");
+            try
+            {
+                return await _repository.UpsertCatalogSnapshotAsync(req);
+            }
+            catch (SqlException ex)
+            {
+                if (TryMapV4SqlException(ex) is { } mapped) throw mapped;
+                throw;
+            }
+        }
 
         public Task<List<StorageLocationDto>> GetStorageLocationsAsync(Guid? organizationId, Guid? warehouseId = null, bool includeInactive = false) =>
             _repository.GetStorageLocationsAsync(organizationId, warehouseId, includeInactive);
@@ -346,13 +435,11 @@ namespace InventoryService.Services
             }
         }
 
-        private static Exception MapV4SqlException(SqlException ex) => ex.Number switch
-        {
-            50001 => new NotFoundException(ex.Message),
-            50003 => new BusinessException(ex.Message, ErrorCodes.Conflict, ex),
-            >= 50000 and <= 50099 => new BusinessException(ex.Message, ErrorCodes.ValidationError, ex),
-            _ => ex
-        };
+        private static AppException? TryMapV4SqlException(SqlException ex) =>
+            SqlErrorMapper.TryMap(ex.Number, ex.Message, ex);
+
+        private static Exception MapV4SqlException(SqlException ex) =>
+            TryMapV4SqlException(ex) ?? (Exception)ex;
 
         private static void ValidateCommon(Guid messageId, string refNo, string warehouseRef, int refLine, Guid variantRef, decimal qty)
         {

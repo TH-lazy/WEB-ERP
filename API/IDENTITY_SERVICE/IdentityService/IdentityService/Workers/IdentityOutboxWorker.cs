@@ -34,47 +34,87 @@ namespace IdentityService.Workers
                     var pending = await repo.GetPendingOutboxAsync(50);
                     foreach (var row in pending)
                     {
-                        Guid outboxId = (Guid)row.OutboxId;
-                        string eventType = row.EventType?.ToString() ?? "IdentityEvent";
-                        string payload = row.PayloadJson?.ToString() ?? "{}";
+                        if (stoppingToken.IsCancellationRequested) break;
+                        Guid outboxId = Guid.Empty;
+                        string eventType = "IdentityEvent";
 
                         try
                         {
+                            outboxId = (Guid)row.OutboxId;
+                            eventType = row.EventType?.ToString() ?? "IdentityEvent";
+                            string payload = row.PayloadJson?.ToString() ?? "{}";
+
+                            // Đồng bộ khóa thu hồi phiên / xóa cache quyền an toàn trước khi đánh dấu publish (tránh duplicate publish khi JSON hỏng)
+                            if (eventType is "UserSessionRevoked" or "RolePermissionsChanged")
+                            {
+                                try
+                                {
+                                    using var doc = JsonDocument.Parse(payload);
+                                    if (doc.RootElement.ValueKind == JsonValueKind.Object)
+                                    {
+                                        if (eventType == "UserSessionRevoked"
+                                            && doc.RootElement.TryGetProperty("sessionId", out var sidProp)
+                                            && sidProp.ValueKind == JsonValueKind.String
+                                            && !string.IsNullOrWhiteSpace(sidProp.GetString()))
+                                        {
+                                            await cache.SetAsync($"iam:revoked_sid:{sidProp.GetString()}", true, TimeSpan.FromMinutes(30));
+                                        }
+                                        else if (eventType == "RolePermissionsChanged"
+                                            && doc.RootElement.TryGetProperty("userId", out var uProp)
+                                            && uProp.ValueKind == JsonValueKind.String
+                                            && Guid.TryParse(uProp.GetString(), out var uid))
+                                        {
+                                            await cache.RemoveAsync($"iam:perm:{uid:N}");
+                                        }
+                                    }
+                                }
+                                catch (JsonException jex)
+                                {
+                                    _logger.LogWarning(jex, "IdentityOutboxWorker malformed JSON payload for OutboxId={OutboxId} ({EventType})", outboxId, eventType);
+                                }
+                            }
+
                             var ok = await publisher.PublishAsync(eventType, payload, outboxId, stoppingToken);
-
-                            // Đồng bộ khóa thu hồi phiên / xóa cache quyền tức thời
-                            if (eventType == "UserSessionRevoked")
-                            {
-                                using var doc = JsonDocument.Parse(payload);
-                                if (doc.RootElement.TryGetProperty("sessionId", out var sidProp) && !string.IsNullOrWhiteSpace(sidProp.GetString()))
-                                {
-                                    await cache.SetAsync($"iam:revoked_sid:{sidProp.GetString()}", true, TimeSpan.FromMinutes(30));
-                                }
-                            }
-                            else if (eventType == "RolePermissionsChanged")
-                            {
-                                using var doc = JsonDocument.Parse(payload);
-                                if (doc.RootElement.TryGetProperty("userId", out var uProp) && Guid.TryParse(uProp.GetString(), out var uid))
-                                {
-                                    await cache.RemoveAsync($"iam:perm:{uid:N}");
-                                }
-                            }
-
                             await repo.MarkOutboxProcessedAsync(outboxId, ok);
+                        }
+                        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+                        {
+                            break;
                         }
                         catch (Exception ex)
                         {
-                            _logger.LogDebug(ex, "IdentityOutboxWorker retry OutboxId={OutboxId}", outboxId);
-                            await repo.MarkOutboxProcessedAsync(outboxId, false);
+                            _logger.LogError(ex, "IdentityOutboxWorker failed processing OutboxId={OutboxId} ({EventType})", outboxId, eventType);
+                            if (outboxId != Guid.Empty)
+                            {
+                                try
+                                {
+                                    await repo.MarkOutboxProcessedAsync(outboxId, false);
+                                }
+                                catch (Exception markEx)
+                                {
+                                    _logger.LogError(markEx, "IdentityOutboxWorker could not mark failure for OutboxId={OutboxId}", outboxId);
+                                }
+                            }
                         }
                     }
                 }
+                catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+                {
+                    break;
+                }
                 catch (Exception ex)
                 {
-                    _logger.LogDebug(ex, "IdentityOutboxWorker skipped tick.");
+                    _logger.LogError(ex, "IdentityOutboxWorker tick failed.");
                 }
 
-                await Task.Delay(TimeSpan.FromSeconds(5), stoppingToken);
+                try
+                {
+                    await Task.Delay(TimeSpan.FromSeconds(5), stoppingToken);
+                }
+                catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+                {
+                    break;
+                }
             }
         }
     }

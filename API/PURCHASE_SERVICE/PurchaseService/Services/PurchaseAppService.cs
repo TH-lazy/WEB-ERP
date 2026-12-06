@@ -13,107 +13,135 @@ namespace PurchaseService.Services
 
         public PurchaseAppService(PurchaseRepository repo) => _repo = repo;
 
-        private static Exception MapSqlException(SqlException ex) => ex.Number switch
+        private static async Task<T> ExecSqlAsync<T>(Func<Task<T>> action)
         {
-            50001 => new NotFoundException(ex.Message),
-            50003 => new BusinessException(ex.Message, ErrorCodes.Conflict, ex),
-            >= 50000 and <= 50099 => new BusinessException(ex.Message, ErrorCodes.ValidationError, ex),
-            _ => ex
-        };
+            try
+            {
+                return await action();
+            }
+            catch (SqlException ex)
+            {
+                if (SqlErrorMapper.TryMap(ex.Number, ex.Message, ex) is { } mapped) throw mapped;
+                throw;
+            }
+        }
+
+        private static async Task ExecSqlAsync(Func<Task> action)
+        {
+            try
+            {
+                await action();
+            }
+            catch (SqlException ex)
+            {
+                if (SqlErrorMapper.TryMap(ex.Number, ex.Message, ex) is { } mapped) throw mapped;
+                throw;
+            }
+        }
 
         public Task<IEnumerable<dynamic>> GetSupplierCategoriesAsync(bool includeInactive = false) =>
-            _repo.GetSupplierCategoriesAsync(includeInactive);
+            ExecSqlAsync(() => _repo.GetSupplierCategoriesAsync(includeInactive));
 
-        public async Task<Guid> CreateSupplierCategoryAsync(CreateSupplierCategoryRequest req)
+        public Task<Guid> CreateSupplierCategoryAsync(CreateSupplierCategoryRequest req)
         {
             req.CategoryCode = MasterDataValidator.ValidateCode(req.CategoryCode, "Mã danh mục nhà cung cấp");
             if (string.IsNullOrWhiteSpace(req.CategoryName))
                 throw new BusinessException("Tên danh mục nhà cung cấp không được để trống.");
-            try { return await _repo.CreateSupplierCategoryAsync(Guid.NewGuid(), req); }
-            catch (SqlException ex) { throw MapSqlException(ex); }
+            return ExecSqlAsync(() => _repo.CreateSupplierCategoryAsync(Guid.NewGuid(), req));
         }
 
-        public async Task UpdateSupplierCategoryAsync(Guid categoryId, UpdateSupplierCategoryRequest req)
+        public Task UpdateSupplierCategoryAsync(Guid categoryId, UpdateSupplierCategoryRequest req)
         {
             if (string.IsNullOrWhiteSpace(req.CategoryName))
                 throw new BusinessException("Tên danh mục nhà cung cấp không được để trống.");
-            try { await _repo.UpdateSupplierCategoryAsync(categoryId, req); }
-            catch (SqlException ex) { throw MapSqlException(ex); }
+            return ExecSqlAsync(() => _repo.UpdateSupplierCategoryAsync(categoryId, req));
         }
 
         public Task<IEnumerable<dynamic>> GetSuppliersAsync(string? search = null, Guid? categoryId = null, Guid? organizationId = null, string? cooperationStatus = null) =>
-            _repo.GetSuppliersAsync(search, categoryId, organizationId, cooperationStatus);
+            ExecSqlAsync(() => _repo.GetSuppliersAsync(search, categoryId, organizationId, cooperationStatus));
 
-        public async Task<(Guid SupplierId, string SupplierCode)> CreateSupplierAsync(CreateSupplierRequest req, Guid? organizationId = null)
+        public Task<(Guid SupplierId, string SupplierCode)> CreateSupplierAsync(CreateSupplierRequest req, Guid? organizationId = null)
         {
             req.SupplierCode = MasterDataValidator.ValidateOptionalCode(req.SupplierCode, "Mã nhà cung cấp");
             if (string.IsNullOrWhiteSpace(req.SupplierName))
                 throw new BusinessException("Tên nhà cung cấp không được để trống.");
             MasterDataValidator.ValidateOptionalTaxCode(req.TaxCode);
             MasterDataValidator.ValidateSupplierMetrics(req.PaymentTermDays, req.CreditLimit, req.Rating, req.LeadTimeDays, req.MinOrderValue);
-
-            try { return await _repo.CreateSupplierAsync(Guid.NewGuid(), req, organizationId); }
-            catch (SqlException ex) { throw MapSqlException(ex); }
+            return ExecSqlAsync(() => _repo.CreateSupplierAsync(Guid.NewGuid(), req, organizationId));
         }
 
-        public async Task UpdateSupplierAsync(Guid supplierId, UpdateSupplierRequest req)
+        public Task UpdateSupplierAsync(Guid supplierId, UpdateSupplierRequest req)
         {
             if (string.IsNullOrWhiteSpace(req.SupplierName))
                 throw new BusinessException("Tên nhà cung cấp không được để trống.");
             MasterDataValidator.ValidateOptionalTaxCode(req.TaxCode);
             MasterDataValidator.ValidateSupplierMetrics(req.PaymentTermDays, req.CreditLimit, req.Rating, req.LeadTimeDays, req.MinOrderValue);
-            try { await _repo.UpdateSupplierAsync(supplierId, req); }
-            catch (SqlException ex) { throw MapSqlException(ex); }
+            return ExecSqlAsync(() => _repo.UpdateSupplierAsync(supplierId, req));
         }
 
-        public Task<PagedResult<dynamic>> GetPurchaseOrdersPagedAsync(string? search, string? poStatus, int page = 1, int pageSize = 50) =>
-            _repo.GetPurchaseOrdersPagedAsync(search, poStatus, page, pageSize);
-
-        public async Task<dynamic> CreatePurchaseOrderAsync(CreatePurchaseOrderRequest req)
+        public Task<PagedResult<dynamic>> GetPurchaseOrdersPagedAsync(string? search, string? poStatus, int page = 1, int pageSize = 50)
         {
+            var (validPage, validPageSize) = PaginationGuard.ValidateAndClamp(page, pageSize, 200);
+            return ExecSqlAsync(() => _repo.GetPurchaseOrdersPagedAsync(search, poStatus, validPage, validPageSize));
+        }
+
+        public Task<dynamic> CreatePurchaseOrderAsync(CreatePurchaseOrderRequest req)
+        {
+            if (req == null) throw new BusinessException("Payload tạo PO không được null.");
             if (req.SupplierId == Guid.Empty) throw new BusinessException("SupplierId không hợp lệ.");
+            if (string.IsNullOrWhiteSpace(req.WarehouseRef)) throw new BusinessException("WarehouseRef không được để trống.");
             if (req.Lines == null || req.Lines.Count == 0) throw new BusinessException("PO phải có ít nhất 1 dòng hàng.");
             foreach (var l in req.Lines)
             {
+                if (l is null) throw new BusinessException("Dòng hàng trên PO không được null.");
+                if (string.IsNullOrWhiteSpace(l.SkuCode)) throw new BusinessException("SkuCode trên dòng PO không được để trống.");
+                if (string.IsNullOrWhiteSpace(l.UnitCodeSnapshot)) throw new BusinessException("Đơn vị tính trên dòng PO không được để trống.");
                 if (l.OrderedQty <= 0) throw new BusinessException("Số lượng đặt hàng phải lớn hơn 0.", ErrorCodes.InvalidQuantity);
                 if (l.UnitCost < 0) throw new BusinessException("Đơn giá nhập không được âm.");
             }
 
-            var poNo = $"PO-{DateTime.UtcNow:yyyyMMddHHmmss}-{Random.Shared.Next(100, 999)}";
-            try { return await _repo.CreatePurchaseOrderAsync(Guid.NewGuid(), poNo, req); }
-            catch (SqlException ex) { throw MapSqlException(ex); }
+            var poNo = $"PO-{DateTime.UtcNow:yyyyMMddHHmmss}-{Guid.NewGuid().ToString("N")[..6].ToUpperInvariant()}";
+            return ExecSqlAsync(() => _repo.CreatePurchaseOrderAsync(Guid.NewGuid(), poNo, req));
         }
 
-        public async Task UpdatePoStatusAsync(Guid poId, string status)
+        public Task UpdatePoStatusAsync(Guid poId, string status)
         {
             if (string.IsNullOrWhiteSpace(status)) throw new BusinessException("PoStatus không được để trống.");
-            try { await _repo.UpdatePoStatusAsync(poId, status); }
-            catch (SqlException ex) { throw MapSqlException(ex); }
+            return ExecSqlAsync(() => _repo.UpdatePoStatusAsync(poId, status));
         }
 
         public async Task<object> GetPurchaseOrderByIdAsync(Guid poId)
         {
-            var res = await _repo.GetPurchaseOrderByIdAsync(poId);
+            var res = await ExecSqlAsync(() => _repo.GetPurchaseOrderByIdAsync(poId));
             if (res == null) throw new NotFoundException($"Không tìm thấy đơn mua hàng {poId}.");
             return res;
         }
 
-        public async Task<dynamic> RecordPoReceiptAsync(RecordPoReceiptRequest req)
+        public Task<dynamic> RecordPoReceiptAsync(RecordPoReceiptRequest req)
         {
+            if (req == null) throw new BusinessException("Payload nhập kho PO không được null.");
             if (string.IsNullOrWhiteSpace(req.PoNo)) throw new BusinessException("PoNo không được để trống.");
             if (req.Lines == null || req.Lines.Count == 0) throw new BusinessException("Danh sách dòng nhập kho không được trống.");
-            try { return await _repo.RecordPoReceiptAsync(req); }
-            catch (SqlException ex) { throw MapSqlException(ex); }
+            foreach (var l in req.Lines)
+            {
+                if (l is null) throw new BusinessException("Dòng nhập kho PO không được null.");
+                if (l.VariantRef == Guid.Empty) throw new BusinessException("VariantRef trên dòng nhập kho PO không hợp lệ.");
+                if (l.ReceivedQty == 0 || Math.Abs(l.ReceivedQty) > 999_999_999_999_999.999m)
+                    throw new BusinessException("Số lượng nhập kho (ReceivedQty) không hợp lệ.", ErrorCodes.InvalidQuantity);
+            }
+            return ExecSqlAsync(() => _repo.RecordPoReceiptAsync(req));
         }
 
-        public Task<PagedResult<dynamic>> GetSupplierDebtsPagedAsync(Guid? organizationId, string? status = null, int page = 1, int pageSize = 20) =>
-            _repo.GetSupplierDebtsPagedAsync(organizationId, status, page, pageSize);
-
-        public async Task<dynamic> PaySupplierDebtAsync(Guid supplierDebtId, PaySupplierDebtRequest req)
+        public Task<PagedResult<dynamic>> GetSupplierDebtsPagedAsync(Guid? organizationId, string? status = null, int page = 1, int pageSize = 20)
         {
-            if (req.PayAmount <= 0) throw new BusinessException("Số tiền thanh toán công nợ NCC phải lớn hơn 0.");
-            try { return await _repo.PaySupplierDebtAsync(supplierDebtId, req); }
-            catch (SqlException ex) { throw MapSqlException(ex); }
+            var (validPage, validPageSize) = PaginationGuard.ValidateAndClamp(page, pageSize, 200);
+            return ExecSqlAsync(() => _repo.GetSupplierDebtsPagedAsync(organizationId, status, validPage, validPageSize));
+        }
+
+        public Task<dynamic> PaySupplierDebtAsync(Guid supplierDebtId, PaySupplierDebtRequest req)
+        {
+            if (req == null || req.PayAmount <= 0) throw new BusinessException("Số tiền thanh toán công nợ NCC phải lớn hơn 0.");
+            return ExecSqlAsync(() => _repo.PaySupplierDebtAsync(supplierDebtId, req));
         }
     }
 }

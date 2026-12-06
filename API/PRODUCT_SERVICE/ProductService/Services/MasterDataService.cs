@@ -20,13 +20,8 @@ namespace ProductService.Services
             _cache = cache;
         }
 
-        private static Exception MapSqlException(SqlException ex) => ex.Number switch
-        {
-            50001 => new NotFoundException(ex.Message),
-            50003 => new BusinessException(ex.Message, ErrorCodes.Conflict, ex),
-            >= 50000 and <= 50099 => new BusinessException(ex.Message, ErrorCodes.ValidationError, ex),
-            _ => ex
-        };
+        private static Exception MapSqlException(SqlException ex) =>
+            SqlErrorMapper.TryMap(ex.Number, ex.Message, ex) ?? (Exception)ex;
 
         public async Task<List<CategoryDto>> GetCategoriesAsync(Guid? organizationId = null, string? industryCode = null, bool includeInactive = false)
         {
@@ -263,6 +258,8 @@ namespace ProductService.Services
                 throw new BusinessException("Danh sách mặt hàng công bố giá không được trống.");
             foreach (var it in request.Items)
             {
+                if (it is null)
+                    throw new BusinessException("Danh sách công bố giá chứa phần tử null không hợp lệ.");
                 if (string.IsNullOrWhiteSpace(it.ItemCode) || string.IsNullOrWhiteSpace(it.ItemName))
                     throw new BusinessException("Mã mặt hàng và Tên mặt hàng không được để trống.");
                 if (it.BuyPrice < 0 || it.SellPrice < 0)
@@ -369,20 +366,34 @@ namespace ProductService.Services
 
         public async Task<int> SyncCostSnapshotsAsync(SyncCostSnapshotsRequest request)
         {
-            if (request.OrganizationId == Guid.Empty || request.Items == null || request.Items.Count == 0)
+            if (request == null || request.OrganizationId == Guid.Empty || request.Items == null || request.Items.Count == 0)
                 return 0;
 
-            int synced = 0;
             foreach (var item in request.Items)
             {
-                if (item.ProductVariantId == Guid.Empty) continue;
-                await _repo.UpsertVariantCostSnapshotAsync(request.OrganizationId, item);
-                synced++;
+                if (item is null)
+                    throw new BusinessException("Danh sách đồng bộ giá vốn chứa phần tử null không hợp lệ.");
             }
-            return synced;
+
+            int synced = 0;
+            try
+            {
+                foreach (var item in request.Items)
+                {
+                    if (item.ProductVariantId == Guid.Empty) continue;
+                    await _repo.UpsertVariantCostSnapshotAsync(request.OrganizationId, item);
+                    synced++;
+                }
+                return synced;
+            }
+            catch (SqlException ex)
+            {
+                if (SqlErrorMapper.TryMap(ex.Number, ex.Message, ex) is { } mapped) throw mapped;
+                throw;
+            }
         }
 
-        public Task<object> GetPricingMatrixPagedAsync(
+        public async Task<object> GetPricingMatrixPagedAsync(
             Guid organizationId,
             string? branchCode,
             string? search,
@@ -390,15 +401,27 @@ namespace ProductService.Services
             string marginStatus = "ALL",
             decimal lowMarginThreshold = 10m,
             int page = 1,
-            int pageSize = 20) =>
-            _repo.GetPricingMatrixPagedAsync(organizationId, branchCode, search, categoryId, marginStatus, lowMarginThreshold, page, pageSize);
+            int pageSize = 20)
+        {
+            var (validPage, validPageSize) = PaginationGuard.ValidateAndClamp(page, pageSize, 200);
+            try
+            {
+                return await _repo.GetPricingMatrixPagedAsync(organizationId, branchCode, search, categoryId, marginStatus, lowMarginThreshold, validPage, validPageSize);
+            }
+            catch (SqlException ex)
+            {
+                if (SqlErrorMapper.TryMap(ex.Number, ex.Message, ex) is { } mapped) throw mapped;
+                throw;
+            }
+        }
 
         public async Task<int> BulkUpdatePricingAsync(Guid organizationId, BulkPriceUpdateRequest request, string changedBy)
         {
-            if (request.Items == null || request.Items.Count == 0)
+            if (request?.Items == null || request.Items.Count == 0)
                 throw new BusinessException("Danh sách sản phẩm cập nhật giá không được trống.");
             foreach (var it in request.Items)
             {
+                if (it is null) throw new BusinessException("Danh sách cập nhật giá chứa phần tử null không hợp lệ.");
                 if (it.ProductVariantId == Guid.Empty) throw new BusinessException("ProductVariantId không hợp lệ.");
                 if (it.NewSellingPrice < 0) throw new BusinessException("Giá bán mới không được âm.");
                 if (it.MinSellingPrice.HasValue && it.MinSellingPrice.Value < 0) throw new BusinessException("Giá sàn không được âm.");

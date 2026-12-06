@@ -101,13 +101,14 @@ namespace OrderService.Services
             return null;
         }
 
-        private static Exception MapSqlException(SqlException ex) => ex.Number switch
+        private static AppException? TryMapSqlException(SqlException ex)
         {
-            50001 => new NotFoundException(ex.Message),
-            50003 or 50009 => new ConflictException(ex.Message, ex),
-            >= 50000 and <= 50099 => new BusinessException(ex.Message, ErrorCodes.ValidationError, ex),
-            _ => ex
-        };
+            if (ex.Number == 50009) return new ConflictException(ex.Message, ex);
+            return SqlErrorMapper.TryMap(ex.Number, ex.Message, ex);
+        }
+
+        private static Exception MapSqlException(SqlException ex) =>
+            TryMapSqlException(ex) ?? (Exception)ex;
 
         /// <summary>
         /// Kiểm tra Replay Protection Timestamp Window cho Webhook IPN (±5 phút).
@@ -175,7 +176,7 @@ namespace OrderService.Services
                 bool orderPaidEventEnqueued = false;
                 if (ShouldEnqueueOrderPaidEvent(orderPayStatus, resolvedDirection))
                 {
-                    await EnqueueRealOrderPaidEventAsync(
+                    orderPaidEventEnqueued = await EnqueueRealOrderPaidEventAsync(
                         request.OrderId,
                         (decimal)result.PaidAmount,
                         request.ExpectedAmount,
@@ -183,7 +184,6 @@ namespace OrderService.Services
                         request.CreatedBy,
                         autoIssuedPos,
                         autoIssuedCogs);
-                    orderPaidEventEnqueued = true;
                 }
 
                 return (new
@@ -205,7 +205,8 @@ namespace OrderService.Services
             }
             catch (SqlException ex)
             {
-                throw MapSqlException(ex);
+                if (TryMapSqlException(ex) is { } mapped) throw mapped;
+                throw;
             }
         }
 
@@ -284,12 +285,15 @@ namespace OrderService.Services
                     });
                     await _orderRepo.EnqueueOutboxEventAsync(evtId, "SalesOrder", orderId, "PosAutoIssueFailed", payload);
                 }
-                catch { /* Best-effort alert */ }
+                catch (Exception outboxEx)
+                {
+                    _logger?.LogError(outboxEx, "Không thể ghi Outbox PosAutoIssueFailed cho đơn {OrderId}", orderId);
+                }
                 return (false, 0m, ex.Message);
             }
         }
 
-        private async Task EnqueueRealOrderPaidEventAsync(
+        private async Task<bool> EnqueueRealOrderPaidEventAsync(
             Guid orderId,
             decimal paidAmount,
             decimal fallbackGrandTotal,
@@ -342,10 +346,12 @@ namespace OrderService.Services
                     paymentMethod = string.IsNullOrWhiteSpace(paymentMethod) ? "BANK_TRANSFER" : paymentMethod
                 });
                 await _orderRepo.EnqueueOutboxEventAsync(evtId, "SalesOrder", orderId, "OrderPaid", payload);
+                return true;
             }
             catch (Exception ex)
             {
                 _logger?.LogError(ex, "Không thể enqueue sự kiện OrderPaid cho đơn {OrderId}", orderId);
+                return false;
             }
         }
 
@@ -409,14 +415,18 @@ namespace OrderService.Services
                                 autoIssuedPos: false);
                         }
                     }
-                    catch { /* Best effort */ }
+                    catch (Exception ex)
+                    {
+                        _logger?.LogError(ex, "Không thể tra cứu hoặc enqueue OrderPaid cho Webhook đơn {OrderNo}", request.OrderNo);
+                    }
                 }
 
                 return (new { processedStatus, request.OrderNo }, "Xử lý Webhook IPN thành công.");
             }
             catch (SqlException ex)
             {
-                throw MapSqlException(ex);
+                if (TryMapSqlException(ex) is { } mapped) throw mapped;
+                throw;
             }
         }
 

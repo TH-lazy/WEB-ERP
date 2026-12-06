@@ -136,8 +136,13 @@ namespace IdentityService.Repositories
             var brTvp = new DataTable();
             brTvp.Columns.Add("Code", typeof(string));
             brTvp.Columns.Add("DisplayName", typeof(string));
-            foreach (var b in req.Branches.Where(x => !string.IsNullOrWhiteSpace(x.Code)))
-                brTvp.Rows.Add(b.Code.Trim(), string.IsNullOrWhiteSpace(b.DisplayName) ? b.Code.Trim() : b.DisplayName.Trim());
+            var seenBranches = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var b in req.Branches.Where(x => x != null && !string.IsNullOrWhiteSpace(x.Code)))
+            {
+                var code = b.Code.Trim();
+                if (seenBranches.Add(code))
+                    brTvp.Rows.Add(code, string.IsNullOrWhiteSpace(b.DisplayName) ? code : b.DisplayName.Trim());
+            }
 
             var p = new DynamicParameters();
             p.Add("@UserId", userId);
@@ -272,8 +277,13 @@ namespace IdentityService.Repositories
             var tvp = new DataTable();
             tvp.Columns.Add("ModuleCode", typeof(string));
             tvp.Columns.Add("ScopeCode", typeof(string));
-            foreach (var s in scopes.Where(x => !string.IsNullOrWhiteSpace(x.ModuleCode) && !string.IsNullOrWhiteSpace(x.ScopeCode)))
-                tvp.Rows.Add(s.ModuleCode.Trim().ToUpperInvariant(), s.ScopeCode.Trim().ToUpperInvariant());
+            var seenModules = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var s in scopes.Where(x => x != null && !string.IsNullOrWhiteSpace(x.ModuleCode) && !string.IsNullOrWhiteSpace(x.ScopeCode)))
+            {
+                var modCode = s.ModuleCode.Trim().ToUpperInvariant();
+                if (seenModules.Add(modCode))
+                    tvp.Rows.Add(modCode, s.ScopeCode.Trim().ToUpperInvariant());
+            }
 
             var p = new DynamicParameters();
             p.Add("@RoleId", roleId);

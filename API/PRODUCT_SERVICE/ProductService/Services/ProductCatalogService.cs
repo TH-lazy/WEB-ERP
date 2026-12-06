@@ -10,24 +10,32 @@ namespace ProductService.Services
     public class ProductCatalogService
     {
         private readonly ProductRepository _repo;
+        private readonly ILogger<ProductCatalogService>? _logger;
 
-        public ProductCatalogService(ProductRepository repo)
+        public ProductCatalogService(ProductRepository repo, ILogger<ProductCatalogService>? logger = null)
         {
             _repo = repo;
+            _logger = logger;
         }
 
-        private static Exception MapSqlException(SqlException ex) => ex.Number switch
-        {
-            50001 => new NotFoundException(ex.Message),
-            50006 => new ForbiddenException(ex.Message),
-            50010 => new BusinessException(ex.Message, ErrorCodes.OverrideConfirmationRequired, ex),
-            50003 => new BusinessException(ex.Message, ErrorCodes.Conflict, ex),
-            >= 50000 and <= 50099 => new BusinessException(ex.Message, ErrorCodes.ValidationError, ex),
-            _ => ex
-        };
+        private static Exception MapSqlException(SqlException ex) =>
+            SqlErrorMapper.TryMap(ex.Number, ex.Message, ex) ?? (Exception)ex;
 
-        public Task<PagedResult<dynamic>> GetAllPagedAsync(ProductFilterQuery query) =>
-            _repo.GetAllPagedAsync(query);
+        public async Task<PagedResult<dynamic>> GetAllPagedAsync(ProductFilterQuery query)
+        {
+            var (validPage, validPageSize) = PaginationGuard.ValidateAndClamp(query.Page, query.PageSize, 200);
+            query.Page = validPage;
+            query.PageSize = validPageSize;
+            try
+            {
+                return await _repo.GetAllPagedAsync(query);
+            }
+            catch (SqlException ex)
+            {
+                if (SqlErrorMapper.TryMap(ex.Number, ex.Message, ex) is { } mapped) throw mapped;
+                throw;
+            }
+        }
 
         public async Task<object> GetDetailByIdAsync(Guid productId, Guid? organizationId = null, string? branchCode = null)
         {
@@ -527,11 +535,28 @@ namespace ProductService.Services
                 {
                     if (!visited.Add(next)) continue;
 
-                    var nextFactor = factor * edgeFactor;
+                    decimal nextFactor;
+                    try
+                    {
+                        nextFactor = factor * edgeFactor;
+                    }
+                    catch (OverflowException)
+                    {
+                        throw new BusinessException("Hệ số quy đổi đơn vị đa cấp vượt quá giới hạn tính toán.");
+                    }
                     var nextPath = new List<string>(path) { next };
 
                     if (string.Equals(next, to, StringComparison.OrdinalIgnoreCase))
                     {
+                        decimal outputQty;
+                        try
+                        {
+                            outputQty = Math.Round(qty * nextFactor, 6, MidpointRounding.AwayFromZero);
+                        }
+                        catch (OverflowException)
+                        {
+                            throw new BusinessException("Số lượng sau quy đổi vượt quá giới hạn tính toán.");
+                        }
                         var roundedFactor = Math.Round(nextFactor, 6, MidpointRounding.AwayFromZero);
                         return new UnitConversionResult
                         {
@@ -540,7 +565,7 @@ namespace ProductService.Services
                             ToUnitCode = to,
                             InputQty = qty,
                             ConversionFactor = roundedFactor,
-                            OutputQty = Math.Round(qty * nextFactor, 6, MidpointRounding.AwayFromZero),
+                            OutputQty = outputQty,
                             Path = nextPath
                         };
                     }
@@ -731,7 +756,13 @@ namespace ProductService.Services
             }
             catch (SqlException ex) when (ex.Number == 2812 || ex.Number == 208)
             {
+                _logger?.LogWarning(ex, "StorefrontDisplayConfig DB object missing (SqlError={ErrorNumber}) for Org={OrgId} Industry={Industry}. Returning null fallback.", ex.Number, organizationId, normalizedIndustry);
                 return null;
+            }
+            catch (SqlException ex)
+            {
+                if (SqlErrorMapper.TryMap(ex.Number, ex.Message, ex) is { } mapped) throw mapped;
+                throw;
             }
         }
 

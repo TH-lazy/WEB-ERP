@@ -292,13 +292,14 @@ namespace OrderService.Services
             return false;
         }
 
-        private static Exception MapSqlException(SqlException ex) => ex.Number switch
+        private static AppException? TryMapSqlException(SqlException ex)
         {
-            50001 => new NotFoundException(ex.Message),
-            50003 or 50009 => new ConflictException(ex.Message, ex),
-            >= 50000 and <= 50099 => new BusinessException(ex.Message, ErrorCodes.ValidationError, ex),
-            _ => ex
-        };
+            if (ex.Number == 50009) return new ConflictException(ex.Message, ex);
+            return SqlErrorMapper.TryMap(ex.Number, ex.Message, ex);
+        }
+
+        private static Exception MapSqlException(SqlException ex) =>
+            TryMapSqlException(ex) ?? (Exception)ex;
 
         public Task<IEnumerable<dynamic>> GetAllAsync(Guid? organizationId = null, int top = 100) => _repo.GetAllAsync(organizationId, top);
 
@@ -547,24 +548,34 @@ namespace OrderService.Services
                 {
                     foreach (var (line, _, unitCostSnapshot, baseQtySnapshot) in preparedLines.Where(x => x.Line.IsBuyback))
                     {
+                        var buybackPayload = new
+                        {
+                            refNo = orderNo,
+                            organizationId = request.OrganizationId,
+                            warehouseRef = line.WarehouseRef,
+                            productRef = line.Raw.ProductRef,
+                            variantRef = line.Raw.VariantRef,
+                            skuCode = line.Raw.SkuCode,
+                            productName = line.Raw.ProductNameSnapshot,
+                            unitCode = line.Raw.BaseUnitCodeSnapshot ?? line.Raw.UnitCodeSnapshot,
+                            qty = Math.Round(baseQtySnapshot, 3, MidpointRounding.AwayFromZero),
+                            unitCost = unitCostSnapshot ?? line.Raw.UnitPrice,
+                            reason = $"Thu mua/Thu đổi từ chứng từ {orderNo}"
+                        };
                         try
                         {
-                            await invInternalClient.PostAsJsonAsync("/api/InventoryBalance/buyback-receive", new
+                            using var bbRes = await invInternalClient.PostAsJsonAsync("/api/InventoryBalance/buyback-receive", buybackPayload);
+                            if (!bbRes.IsSuccessStatusCode)
                             {
-                                refNo = orderNo,
-                                organizationId = request.OrganizationId,
-                                warehouseRef = line.WarehouseRef,
-                                productRef = line.Raw.ProductRef,
-                                variantRef = line.Raw.VariantRef,
-                                skuCode = line.Raw.SkuCode,
-                                productName = line.Raw.ProductNameSnapshot,
-                                unitCode = line.Raw.BaseUnitCodeSnapshot ?? line.Raw.UnitCodeSnapshot,
-                                qty = Math.Round(baseQtySnapshot, 3, MidpointRounding.AwayFromZero),
-                                unitCost = unitCostSnapshot ?? line.Raw.UnitPrice,
-                                reason = $"Thu mua/Thu đổi từ chứng từ {orderNo}"
-                            });
+                                _logger?.LogError("Buyback-receive thất bại HTTP {Status} cho đơn {OrderNo} SKU {Sku}. Đẩy Outbox đối soát.", (int)bbRes.StatusCode, orderNo, line.Raw.SkuCode);
+                                await TryEnqueueCompensationOutboxAsync("SalesOrder", orderId, "BuybackReceiveFailed", buybackPayload);
+                            }
                         }
-                        catch { /* Best-effort inbound sync */ }
+                        catch (Exception ex)
+                        {
+                            _logger?.LogError(ex, "Buyback-receive ném ngoại lệ cho đơn {OrderNo} SKU {Sku}. Đẩy Outbox đối soát.", orderNo, line.Raw.SkuCode);
+                            await TryEnqueueCompensationOutboxAsync("SalesOrder", orderId, "BuybackReceiveFailed", buybackPayload);
+                        }
                     }
                 }
 
@@ -594,7 +605,14 @@ namespace OrderService.Services
             catch (SqlException ex)
             {
                 await ReleaseReservedLinesAsync(inventoryClient, orderNo, reservedSuccess);
-                throw MapSqlException(ex);
+                if (TryMapSqlException(ex) is { } mapped) throw mapped;
+                throw;
+            }
+            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+            {
+                await ReleaseReservedLinesAsync(inventoryClient, orderNo, reservedSuccess);
+                _logger?.LogError(ex, "Lỗi kết nối InventoryService khi tạo đơn {OrderNo}", orderNo);
+                throw new ServiceUnavailableException("Dịch vụ Tồn kho tạm thời không phản hồi khi giữ chỗ đơn hàng. Vui lòng thử lại.", ex);
             }
             catch
             {
@@ -694,7 +712,14 @@ namespace OrderService.Services
             catch (SqlException ex)
             {
                 await ReleaseConfirmedLinesAsync(invInternalClient, orderNo, reservedConfirm);
-                throw MapSqlException(ex);
+                if (TryMapSqlException(ex) is { } mapped) throw mapped;
+                throw;
+            }
+            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+            {
+                await ReleaseConfirmedLinesAsync(invInternalClient, orderNo, reservedConfirm);
+                _logger?.LogError(ex, "Lỗi kết nối InventoryService khi xác nhận đơn {OrderNo}", orderNo);
+                throw new ServiceUnavailableException("Dịch vụ Tồn kho tạm thời không phản hồi khi xác nhận đơn hàng. Vui lòng thử lại.", ex);
             }
             catch
             {
@@ -718,26 +743,36 @@ namespace OrderService.Services
             }
         }
 
-        private static async Task ReleaseConfirmedLinesAsync(
+        private async Task ReleaseConfirmedLinesAsync(
             HttpClient inventoryClient,
             string orderNo,
             List<(string WarehouseRef, int LineNumber, Guid VariantRef, decimal Qty)> reservedLines)
         {
             foreach (var item in reservedLines)
             {
+                var payload = new
+                {
+                    messageId = Guid.NewGuid(),
+                    refNo = orderNo,
+                    warehouseRef = item.WarehouseRef,
+                    refLine = item.LineNumber,
+                    variantRef = item.VariantRef,
+                    qty = item.Qty
+                };
                 try
                 {
-                    await inventoryClient.PostAsJsonAsync("/api/InventoryBalance/release", new
+                    using var res = await inventoryClient.PostAsJsonAsync("/api/InventoryBalance/release", payload);
+                    if (!res.IsSuccessStatusCode)
                     {
-                        messageId = Guid.NewGuid(),
-                        refNo = orderNo,
-                        warehouseRef = item.WarehouseRef,
-                        refLine = item.LineNumber,
-                        variantRef = item.VariantRef,
-                        qty = item.Qty
-                    });
+                        _logger?.LogError("Hoàn tác release thất bại HTTP {Status} cho đơn {OrderNo} line {Line}", (int)res.StatusCode, orderNo, item.LineNumber);
+                        await TryEnqueueCompensationOutboxAsync("SalesOrder", Guid.Empty, "SagaReleaseFailed", payload);
+                    }
                 }
-                catch { /* Best-effort compensating release */ }
+                catch (Exception ex)
+                {
+                    _logger?.LogError(ex, "Hoàn tác release ném ngoại lệ cho đơn {OrderNo} line {Line}", orderNo, item.LineNumber);
+                    await TryEnqueueCompensationOutboxAsync("SalesOrder", Guid.Empty, "SagaReleaseFailed", payload);
+                }
             }
         }
 
@@ -779,7 +814,7 @@ namespace OrderService.Services
                 decimal remainingToRelease = (decimal)line.Qty - (decimal)line.ShippedQty - (decimal)line.CancelledQty;
                 if (remainingToRelease <= 0) continue;
 
-                var releaseRes = await inventoryClient.PostAsJsonAsync("/api/InventoryBalance/release", new
+                var releasePayload = new
                 {
                     messageId = Guid.NewGuid(),
                     refNo = (string)order.OrderNo,
@@ -787,10 +822,23 @@ namespace OrderService.Services
                     refLine = (int)line.LineNumber,
                     variantRef = (Guid)line.VariantRef,
                     qty = remainingToRelease
-                });
-                if (!releaseRes.IsSuccessStatusCode)
+                };
+
+                try
                 {
-                    releaseFailures.Add($"Line {(int)line.LineNumber} (HTTP {(int)releaseRes.StatusCode})");
+                    using var releaseRes = await inventoryClient.PostAsJsonAsync("/api/InventoryBalance/release", releasePayload);
+                    if (!releaseRes.IsSuccessStatusCode)
+                    {
+                        releaseFailures.Add($"Line {(int)line.LineNumber} (HTTP {(int)releaseRes.StatusCode})");
+                        _logger?.LogError("Nhả tồn kho khi hủy đơn {OrderNo} dòng {Line} trả HTTP {Status}", (string)order.OrderNo, (int)line.LineNumber, (int)releaseRes.StatusCode);
+                        await TryEnqueueCompensationOutboxAsync("SalesOrder", orderId, "InventoryReleaseRetry", releasePayload);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    releaseFailures.Add($"Line {(int)line.LineNumber} ({ex.GetType().Name})");
+                    _logger?.LogError(ex, "Nhả tồn kho khi hủy đơn {OrderNo} dòng {Line} gặp ngoại lệ", (string)order.OrderNo, (int)line.LineNumber);
+                    await TryEnqueueCompensationOutboxAsync("SalesOrder", orderId, "InventoryReleaseRetry", releasePayload);
                 }
             }
 
@@ -928,7 +976,10 @@ namespace OrderService.Services
                             item.CostMethod,
                             item.AllocationsJson);
                     }
-                    catch { /* Best-effort snapshot */ }
+                    catch (Exception ex)
+                    {
+                        _logger?.LogError(ex, "Không thể cập nhật UnitCostSnapshot cho ShipmentLine {ShipmentLineId} (Order {OrderNo})", item.ShipmentLineId, (string)order.OrderNo);
+                    }
                 }
 
                 // V7.0: Với đơn giao hàng tách bạch (WEB / B2B / Manual Ship), phát sự kiện OrderShipped để AccountingService ghi Nợ 632 / Có 156
@@ -950,7 +1001,10 @@ namespace OrderService.Services
                         });
                         await _repo.EnqueueOutboxEventAsync(evtId, "Shipment", shipmentId, "OrderShipped", payload);
                     }
-                    catch { /* Best-effort outbox */ }
+                    catch (Exception ex)
+                    {
+                        _logger?.LogError(ex, "Không thể enqueue Outbox OrderShipped cho Shipment {ShipmentNo} (Order {OrderNo})", shipmentNo, (string)order.OrderNo);
+                    }
                 }
 
                 return new { shipmentId, shipmentNo, orderStatus = nextStatus, totalCogs = shipmentTotalCogs };
@@ -958,7 +1012,14 @@ namespace OrderService.Services
             catch (SqlException ex)
             {
                 await CompensateIssuedLinesAsync(inventoryClient, (string)order.OrderNo, issuedSuccess);
-                throw MapSqlException(ex);
+                if (TryMapSqlException(ex) is { } mapped) throw mapped;
+                throw;
+            }
+            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+            {
+                await CompensateIssuedLinesAsync(inventoryClient, (string)order.OrderNo, issuedSuccess);
+                _logger?.LogError(ex, "Lỗi kết nối InventoryService khi xuất kho đơn {OrderNo}", (string)order.OrderNo);
+                throw new ServiceUnavailableException("Dịch vụ Tồn kho tạm thời không phản hồi khi xuất kho. Vui lòng thử lại.", ex);
             }
             catch
             {
@@ -1090,7 +1151,10 @@ namespace OrderService.Services
                     });
                     await _repo.EnqueueOutboxEventAsync(evtId, "SalesReturn", returnId, "OrderReturned", payload);
                 }
-                catch { /* Không làm fail phiếu trả hàng chính */ }
+                catch (Exception ex)
+                {
+                    _logger?.LogError(ex, "Không thể enqueue Outbox OrderReturned cho phiếu trả hàng {ReturnNo}", returnNo);
+                }
 
                 return new { returnId, returnNo, refundAmount = totalRefund, netReturnRevenue, returnTaxAmount, returnedCogsAmount, inventoryRestockedLines = restockedCount };
             }
@@ -1126,53 +1190,86 @@ namespace OrderService.Services
         public Task<object> GetDailyClosingReportAsync(Guid? organizationId, DateTime? reportDate = null) =>
             _repo.GetDailyClosingReportAsync(organizationId, reportDate);
 
-        private static async Task CompensateIssuedLinesAsync(
+        private async Task TryEnqueueCompensationOutboxAsync(string aggregateType, Guid aggregateId, string eventName, object payloadObj)
+        {
+            try
+            {
+                var evtId = Guid.NewGuid();
+                await _repo.EnqueueOutboxEventAsync(evtId, aggregateType, aggregateId, eventName, JsonSerializer.Serialize(payloadObj));
+            }
+            catch (Exception ex)
+            {
+                _logger?.LogCritical(ex, "Không thể ghi sự kiện bù trừ {EventName} vào Outbox cho {AggregateType}/{AggregateId}", eventName, aggregateType, aggregateId);
+            }
+        }
+
+        private async Task CompensateIssuedLinesAsync(
             HttpClient inventoryClient,
             string orderNo,
             List<(ShipOrderLineRequest ShipLine, dynamic OrdLine, Guid IssueMsgId, Guid ShipmentLineId, decimal BaseQtyIssued, decimal TotalCost, decimal UnitCostPerSaleUnit, string CostMethod, string? AllocationsJson)> issuedSuccess)
         {
             foreach (var item in issuedSuccess)
             {
+                var baseUnitCost = item.BaseQtyIssued > 0m
+                    ? Math.Round(item.TotalCost / item.BaseQtyIssued, 4, MidpointRounding.AwayFromZero)
+                    : (decimal?)null;
+                var restockPayload = new
+                {
+                    refNo = $"COMP-{orderNo}",
+                    warehouseRef = (string)item.OrdLine.WarehouseRef,
+                    variantRef = (Guid)item.OrdLine.VariantRef,
+                    qty = item.BaseQtyIssued > 0m ? item.BaseQtyIssued : item.ShipLine.ShipQty,
+                    restockType = "SELLABLE",
+                    originalUnitCost = baseUnitCost,
+                    reason = $"Hoàn tác xuất kho do lỗi lưu Shipment của đơn {orderNo}"
+                };
                 try
                 {
-                    var baseUnitCost = item.BaseQtyIssued > 0m
-                        ? Math.Round(item.TotalCost / item.BaseQtyIssued, 4, MidpointRounding.AwayFromZero)
-                        : (decimal?)null;
-                    await inventoryClient.PostAsJsonAsync("/api/InventoryBalance/restock", new
+                    using var res = await inventoryClient.PostAsJsonAsync("/api/InventoryBalance/restock", restockPayload);
+                    if (!res.IsSuccessStatusCode)
                     {
-                        refNo = $"COMP-{orderNo}",
-                        warehouseRef = (string)item.OrdLine.WarehouseRef,
-                        variantRef = (Guid)item.OrdLine.VariantRef,
-                        qty = item.BaseQtyIssued > 0m ? item.BaseQtyIssued : item.ShipLine.ShipQty,
-                        restockType = "SELLABLE",
-                        originalUnitCost = baseUnitCost,
-                        reason = $"Hoàn tác xuất kho do lỗi lưu Shipment của đơn {orderNo}"
-                    });
+                        _logger?.LogError("Hoàn tác xuất kho (restock) thất bại HTTP {Status} cho đơn {OrderNo}", (int)res.StatusCode, orderNo);
+                        await TryEnqueueCompensationOutboxAsync("SalesOrder", Guid.Empty, "SagaRestockFailed", restockPayload);
+                    }
                 }
-                catch { /* Best-effort compensating restock */ }
+                catch (Exception ex)
+                {
+                    _logger?.LogError(ex, "Hoàn tác xuất kho (restock) ném ngoại lệ cho đơn {OrderNo}", orderNo);
+                    await TryEnqueueCompensationOutboxAsync("SalesOrder", Guid.Empty, "SagaRestockFailed", restockPayload);
+                }
             }
         }
 
-        private static async Task ReleaseReservedLinesAsync(
+        private async Task ReleaseReservedLinesAsync(
             HttpClient inventoryClient,
             string orderNo,
             List<(ComputedOrderLine Line, Guid MsgId, decimal ReserveQty)> reservedSuccess)
         {
             foreach (var (line, _, reserveQty) in reservedSuccess)
             {
+                var releasePayload = new
+                {
+                    messageId = Guid.NewGuid(),
+                    refNo = orderNo,
+                    warehouseRef = line.WarehouseRef,
+                    refLine = line.LineNumber,
+                    variantRef = line.Raw.VariantRef,
+                    qty = reserveQty
+                };
                 try
                 {
-                    await inventoryClient.PostAsJsonAsync("/api/InventoryBalance/release", new
+                    using var res = await inventoryClient.PostAsJsonAsync("/api/InventoryBalance/release", releasePayload);
+                    if (!res.IsSuccessStatusCode)
                     {
-                        messageId = Guid.NewGuid(),
-                        refNo = orderNo,
-                        warehouseRef = line.WarehouseRef,
-                        refLine = line.LineNumber,
-                        variantRef = line.Raw.VariantRef,
-                        qty = reserveQty
-                    });
+                        _logger?.LogError("Hoàn tác giữ chỗ thất bại HTTP {Status} cho đơn {OrderNo} line {Line}", (int)res.StatusCode, orderNo, line.LineNumber);
+                        await TryEnqueueCompensationOutboxAsync("SalesOrder", Guid.Empty, "SagaReleaseFailed", releasePayload);
+                    }
                 }
-                catch { /* Best-effort compensating release */ }
+                catch (Exception ex)
+                {
+                    _logger?.LogError(ex, "Hoàn tác giữ chỗ ném ngoại lệ cho đơn {OrderNo} line {Line}", orderNo, line.LineNumber);
+                    await TryEnqueueCompensationOutboxAsync("SalesOrder", Guid.Empty, "SagaReleaseFailed", releasePayload);
+                }
             }
         }
     }
