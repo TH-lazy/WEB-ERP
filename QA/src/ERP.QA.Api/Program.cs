@@ -116,13 +116,53 @@ builder.Services.AddHostedService<QaBackgroundExecutionWorker>();
 var app = builder.Build();
 app.UseCors("QaDashboard");
 
-// OWASP headers for QA Control Plane
+// Global Exception Handling Middleware + OWASP headers for QA Control Plane
 app.Use(async (ctx, next) =>
 {
     ctx.Response.Headers["X-Content-Type-Options"] = "nosniff";
     ctx.Response.Headers["X-Frame-Options"] = "DENY";
     ctx.Response.Headers["Referrer-Policy"] = "strict-origin-when-cross-origin";
-    await next();
+    try
+    {
+        await next();
+    }
+    catch (OperationCanceledException) when (ctx.RequestAborted.IsCancellationRequested)
+    {
+        if (!ctx.Response.HasStarted)
+            ctx.Response.StatusCode = 499;
+    }
+    catch (BadHttpRequestException badEx)
+    {
+        if (!ctx.Response.HasStarted)
+        {
+            ctx.Response.Clear();
+            ctx.Response.StatusCode = badEx.StatusCode is >= 400 and < 500 ? badEx.StatusCode : 400;
+            ctx.Response.ContentType = "application/json";
+            await ctx.Response.WriteAsJsonAsync(new
+            {
+                success = false,
+                errorCode = "ERR_QA_BAD_REQUEST",
+                message = "Yêu cầu HTTP tới QA Control Plane không hợp lệ."
+            });
+        }
+    }
+    catch (Exception ex)
+    {
+        var reqLogger = ctx.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger("ERP.QA.Api");
+        reqLogger.LogError(ex, "Unhandled QA Control Plane exception on {Method} {Path}", ctx.Request.Method, ctx.Request.Path);
+        if (!ctx.Response.HasStarted)
+        {
+            ctx.Response.Clear();
+            ctx.Response.StatusCode = StatusCodes.Status500InternalServerError;
+            ctx.Response.ContentType = "application/json";
+            await ctx.Response.WriteAsJsonAsync(new
+            {
+                success = false,
+                errorCode = "ERR_QA_INTERNAL",
+                message = "Đã xảy ra lỗi nội bộ trên QA Control Plane."
+            });
+        }
+    }
 });
 
 static QaPrincipal ExtractPrincipal(HttpContext ctx)
@@ -1295,11 +1335,11 @@ public sealed class QaBackgroundExecutionWorker : BackgroundService
         }
 
         // 4. Optional AutoStartSmokeTest (runs once per fresh API startup when enabled & not paused)
-        var autoStartSmoke = _config.GetValue<bool>("QaPlatform:AutoStartSmokeTest", true);
-        var ctrl0 = await _repo.GetControlStateAsync();
-        if (autoStartSmoke && !ctrl0.IsEmergencyStopped && !ctrl0.IsSchedulingPaused)
+        try
         {
-            try
+            var autoStartSmoke = _config.GetValue<bool>("QaPlatform:AutoStartSmokeTest", true);
+            var ctrl0 = await _repo.GetControlStateAsync();
+            if (autoStartSmoke && !ctrl0.IsEmergencyStopped && !ctrl0.IsSchedulingPaused)
             {
                 ctrl0.AutoStartSmokeExecuted = true;
                 await _repo.SaveControlStateAsync(ctrl0);
@@ -1316,70 +1356,90 @@ public sealed class QaBackgroundExecutionWorker : BackgroundService
                     new QaPrincipal("qa-startup-autobot", "QA_ARCHITECT"),
                     stoppingToken);
             }
-            catch (Exception ex)
-            {
-                _logger.LogWarning(ex, "AutoStartSmokeTest dispatch failed.");
-            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "AutoStartSmokeTest dispatch failed.");
         }
 
         // 5. Continuous Queue Processing + Scheduled Continuous QA Loop
-        while (!stoppingToken.IsCancellationRequested)
+        try
+        {
+            while (!stoppingToken.IsCancellationRequested)
+            {
+                try
+                {
+                    var ctrl = await _repo.GetControlStateAsync();
+                    if (ctrl.IsEmergencyStopped || ctrl.IsSchedulingPaused)
+                    {
+                        await HeartbeatAsync("PAUSED", null, ctrl.IsEmergencyStopped ? "Emergency Stopped" : "Scheduling Paused");
+                        await Task.Delay(TimeSpan.FromSeconds(2), stoppingToken);
+                        continue;
+                    }
+
+                    // Trigger Continuous QA if enabled and interval elapsed
+                    if (ctrl.ContinuousQaEnabled && (!ctrl.LastContinuousRunUtc.HasValue || (DateTime.UtcNow - ctrl.LastContinuousRunUtc.Value).TotalMinutes >= ctrl.ContinuousIntervalMinutes))
+                    {
+                        ctrl.LastContinuousRunUtc = DateTime.UtcNow;
+                        await _repo.SaveControlStateAsync(ctrl);
+                        await _autonomous.StartAutonomousRunAsync(
+                            new StartAutonomousAuditRequest { Mode = "CONTINUOUS_QA", ExecuteSynchronously = false, CommitHash = "continuous-qa" },
+                            new QaPrincipal("qa-scheduler", "QA_ARCHITECT"),
+                            stoppingToken);
+                    }
+
+                    await HeartbeatAsync("ONLINE", null, "Polling execution queue");
+                    var job = await _repo.AcquireNextJobAsync(_workerId, leaseSeconds: 180);
+                    if (job != null)
+                    {
+                        using var linked = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
+                        _cancels[job.TestRunId] = linked;
+                        await HeartbeatAsync("BUSY", job.TestRunId, $"Running job {job.JobId:N}");
+                        try
+                        {
+                            var run = await _repo.GetTestRunByIdAsync(job.TestRunId);
+                            var principal = new QaPrincipal(run?.TriggeredBy ?? "qa-worker", "QA_ARCHITECT");
+                            var result = await _orchestrator.ExecuteRunAsync(job.TestRunId, principal, job.AttemptNo, linked.Token, workerId: _workerId);
+                            await _repo.CompleteJobAsync(job.JobId, result.State == TestRunState.COMPLETED ? "COMPLETED" : "FAILED");
+                            _completedJobs++;
+                            await HeartbeatAsync("ONLINE", null, $"Finished run {result.RunCode}");
+                        }
+                        finally
+                        {
+                            _cancels.TryRemove(job.TestRunId, out _);
+                        }
+                        continue;
+                    }
+                }
+                catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+                {
+                    break;
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogWarning(ex, "QA background worker loop error.");
+                }
+
+                try
+                {
+                    await Task.Delay(TimeSpan.FromSeconds(2), stoppingToken);
+                }
+                catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+                {
+                    break;
+                }
+            }
+        }
+        finally
         {
             try
             {
-                var ctrl = await _repo.GetControlStateAsync();
-                if (ctrl.IsEmergencyStopped || ctrl.IsSchedulingPaused)
-                {
-                    await HeartbeatAsync("PAUSED", null, ctrl.IsEmergencyStopped ? "Emergency Stopped" : "Scheduling Paused");
-                    await Task.Delay(TimeSpan.FromSeconds(2), stoppingToken);
-                    continue;
-                }
-
-                // Trigger Continuous QA if enabled and interval elapsed
-                if (ctrl.ContinuousQaEnabled && (!ctrl.LastContinuousRunUtc.HasValue || (DateTime.UtcNow - ctrl.LastContinuousRunUtc.Value).TotalMinutes >= ctrl.ContinuousIntervalMinutes))
-                {
-                    ctrl.LastContinuousRunUtc = DateTime.UtcNow;
-                    await _repo.SaveControlStateAsync(ctrl);
-                    await _autonomous.StartAutonomousRunAsync(
-                        new StartAutonomousAuditRequest { Mode = "CONTINUOUS_QA", ExecuteSynchronously = false, CommitHash = "continuous-qa" },
-                        new QaPrincipal("qa-scheduler", "QA_ARCHITECT"),
-                        stoppingToken);
-                }
-
-                await HeartbeatAsync("ONLINE", null, "Polling execution queue");
-                var job = await _repo.AcquireNextJobAsync(_workerId, leaseSeconds: 180);
-                if (job != null)
-                {
-                    using var linked = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
-                    _cancels[job.TestRunId] = linked;
-                    await HeartbeatAsync("BUSY", job.TestRunId, $"Running job {job.JobId:N}");
-                    try
-                    {
-                        var run = await _repo.GetTestRunByIdAsync(job.TestRunId);
-                        var principal = new QaPrincipal(run?.TriggeredBy ?? "qa-worker", "QA_ARCHITECT");
-                        var result = await _orchestrator.ExecuteRunAsync(job.TestRunId, principal, job.AttemptNo, linked.Token, workerId: _workerId);
-                        await _repo.CompleteJobAsync(job.JobId, result.State == TestRunState.COMPLETED ? "COMPLETED" : "FAILED");
-                        _completedJobs++;
-                        await HeartbeatAsync("ONLINE", null, $"Finished run {result.RunCode}");
-                    }
-                    finally
-                    {
-                        _cancels.TryRemove(job.TestRunId, out _);
-                    }
-                    continue;
-                }
+                await HeartbeatAsync("OFFLINE", null, "Shutting down");
             }
-            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+            catch (Exception shutEx)
             {
-                break;
+                _logger.LogWarning(shutEx, "QA background worker failed to publish OFFLINE heartbeat.");
             }
-            catch (Exception ex)
-            {
-                _logger.LogWarning(ex, "QA background worker loop error.");
-            }
-            await Task.Delay(TimeSpan.FromSeconds(2), stoppingToken);
         }
-
-        await HeartbeatAsync("OFFLINE", null, "Shutting down");
     }
 }
