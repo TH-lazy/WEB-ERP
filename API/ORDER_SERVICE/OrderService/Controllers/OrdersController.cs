@@ -48,7 +48,49 @@ namespace OrderService.Controllers
             [FromQuery] Guid? cursorOrderId = null)
         {
             var paged = await _service.GetPagedAsync(_tenant.OrganizationId ?? organizationId, search, orderStatus, channel, page, pageSize, cursorCreatedAtUtc, cursorOrderId);
-            return Ok(ApiResponse<PagedResult<dynamic>>.Ok(paged, "Lấy danh sách đơn hàng phân trang thành công."));
+            return Ok(ApiResponse<OrderPagedResult>.Ok(paged, "Lấy danh sách đơn hàng phân trang thành công."));
+        }
+
+        /// <summary>
+        /// Customer Self-Service (ERP-SPEC-004): Danh sách đơn hàng thật của chính khách đang đăng nhập (Fail-Closed, Zero-IDOR).
+        /// </summary>
+        [HttpGet("my-orders")]
+        [Authorize]
+        public async Task<IActionResult> GetMyOrders([FromQuery] int page = 1, [FromQuery] int pageSize = 20)
+        {
+            if (!_tenant.OrganizationId.HasValue || _tenant.OrganizationId.Value == Guid.Empty || string.IsNullOrWhiteSpace(_current.Username))
+                return Forbid();
+
+            var paged = await _service.GetMyOrdersPagedAsync(_tenant.OrganizationId.Value, _current.Username, page, pageSize);
+            return Ok(ApiResponse<PagedResult<dynamic>>.Ok(paged, "Lấy danh sách đơn hàng của bạn thành công."));
+        }
+
+        /// <summary>
+        /// Customer Self-Service (ERP-SPEC-004): Chi tiết 1 đơn hàng của chính khách (chặn IDOR — trả 404 nếu không thuộc sở hữu).
+        /// </summary>
+        [HttpGet("my-orders/{orderId:guid}")]
+        [Authorize]
+        public async Task<IActionResult> GetMyOrderById(Guid orderId)
+        {
+            if (!_tenant.OrganizationId.HasValue || _tenant.OrganizationId.Value == Guid.Empty || string.IsNullOrWhiteSpace(_current.Username))
+                return Forbid();
+
+            var detail = await _service.GetMyOrderByIdAsync(orderId, _tenant.OrganizationId.Value, _current.Username);
+            return Ok(ApiResponse<object>.Ok(detail, "Lấy chi tiết đơn hàng thành công."));
+        }
+
+        /// <summary>
+        /// Customer Self-Service (ERP-SPEC-004): Khách tự hủy yêu cầu đặt hàng khi đơn vẫn đang ở trạng thái PENDING_CONFIRMATION.
+        /// </summary>
+        [HttpPost("my-orders/{orderId:guid}/cancel")]
+        [Authorize]
+        public async Task<IActionResult> CancelMyOrder(Guid orderId, [FromBody] CancelOrderRequest? request = null)
+        {
+            if (!_tenant.OrganizationId.HasValue || _tenant.OrganizationId.Value == Guid.Empty || string.IsNullOrWhiteSpace(_current.Username))
+                return Forbid();
+
+            var data = await _service.CancelMyOrderAsync(orderId, _tenant.OrganizationId.Value, _current.Username, request?.Reason);
+            return Ok(ApiResponse<object>.Ok(data, "Đã hủy yêu cầu đặt hàng thành công."));
         }
 
         [HttpGet("{orderId:guid}")]
@@ -100,11 +142,12 @@ namespace OrderService.Controllers
             request.OrganizationId = scope.OrganizationId;
             request.BranchCode = scope.BranchCode;
 
-            // Khách hàng Storefront không được mạo danh CustomerRef người khác hoặc tự bơm chiết khấu âm
+            // Khách hàng Storefront không được mạo danh CustomerRef người khác, không được giả mạo kênh POS để khóa kho, và không tự bơm chiết khấu âm
             if (_current.IsCustomer)
             {
                 if (!string.IsNullOrWhiteSpace(_current.Username))
                     request.CustomerRef = _current.Username;
+                request.Channel = "WEB";
                 if (request.OrderDiscountAmount < 0)
                     return BadRequest(ApiResponse<object>.Fail("Chiết khấu đơn hàng không hợp lệ.", ErrorCodes.ValidationError));
             }
@@ -115,6 +158,32 @@ namespace OrderService.Controllers
 
             var (data, message) = await _service.CreateAsync(request, hasBelowCostOverride, canViewCost);
             return Ok(ApiResponse<object>.Ok(data, message));
+        }
+
+        /// <summary>
+        /// Admin Xác nhận đơn Web (PENDING_CONFIRMATION -> CONFIRMED) kèm Saga giữ chỗ tồn kho tại kho đã chọn.
+        /// </summary>
+        [HttpPost("{orderId:guid}/confirm")]
+        [Authorize(Policy = "order.orders.update")]
+        public async Task<IActionResult> Confirm(Guid orderId, [FromBody] ConfirmOrderRequest request)
+        {
+            if (!await EnsureOrderWithinCurrentTenantAsync(orderId)) return Forbid();
+            var actor = !string.IsNullOrWhiteSpace(_current.Username) ? _current.Username : (request.Actor ?? "admin");
+            var data = await _service.ConfirmAsync(orderId, request, actor);
+            return Ok(ApiResponse<object>.Ok(data, "Xác nhận đơn hàng và giữ chỗ tồn kho thành công."));
+        }
+
+        /// <summary>
+        /// Admin Chốt hoàn tất đơn hàng (SHIPPED -> COMPLETED, hoặc đơn CONFIRMED đã thanh toán đủ).
+        /// </summary>
+        [HttpPost("{orderId:guid}/complete")]
+        [Authorize(Policy = "order.orders.update")]
+        public async Task<IActionResult> Complete(Guid orderId, [FromBody] CompleteOrderRequest? request = null)
+        {
+            if (!await EnsureOrderWithinCurrentTenantAsync(orderId)) return Forbid();
+            var actor = !string.IsNullOrWhiteSpace(_current.Username) ? _current.Username : (request?.Actor ?? "admin");
+            var data = await _service.CompleteAsync(orderId, request ?? new CompleteOrderRequest(), actor);
+            return Ok(ApiResponse<object>.Ok(data, "Hoàn tất đơn hàng thành công."));
         }
 
         /// <summary>

@@ -23,6 +23,35 @@ namespace IdentityService.Repositories
                 commandType: CommandType.StoredProcedure);
         }
 
+        public async Task<dynamic> RegisterCustomerAsync(
+            Guid userId,
+            Guid organizationId,
+            Guid? ecosystemId,
+            string customerAuthMode,
+            string username,
+            string passwordHash,
+            string fullName,
+            string phone,
+            string? email)
+        {
+            using var conn = _db.CreateConnection();
+            return await conn.QueryFirstAsync<dynamic>(
+                "iam.usp_Customer_Register",
+                new
+                {
+                    UserId = userId,
+                    OrganizationId = organizationId,
+                    EcosystemId = ecosystemId,
+                    CustomerAuthMode = customerAuthMode,
+                    Username = username,
+                    PasswordHash = passwordHash,
+                    FullName = fullName,
+                    Phone = phone,
+                    Email = email
+                },
+                commandType: CommandType.StoredProcedure);
+        }
+
         public async Task RecordLoginFailureAsync(Guid userId)
         {
             using var conn = _db.CreateConnection();

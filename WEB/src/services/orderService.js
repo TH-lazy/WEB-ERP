@@ -21,6 +21,37 @@ export const orderService = {
     return res?.data ?? null;
   },
 
+  async getMyOrders(page = 1, pageSize = 20) {
+    const res = await apiRequest(`/api/orders/my-orders?page=${page}&pageSize=${pageSize}`);
+    return res?.data ?? { items: [], page: 1, pageSize, totalCount: 0, totalPages: 0 };
+  },
+
+  async getMyOrderById(orderId) {
+    const res = await apiRequest(`/api/orders/my-orders/${encodeURIComponent(orderId)}`);
+    return res?.data ?? null;
+  },
+
+  cancelMyOrder(orderId, reason = 'Khách hàng tự hủy yêu cầu đặt hàng') {
+    return apiRequest(`/api/orders/my-orders/${encodeURIComponent(orderId)}/cancel`, {
+      method: 'POST',
+      body: { reason },
+    });
+  },
+
+  confirmOrder(orderId, payload = {}) {
+    return apiRequest(`/api/orders/${encodeURIComponent(orderId)}/confirm`, {
+      method: 'POST',
+      body: payload,
+    });
+  },
+
+  completeOrder(orderId, payload = {}) {
+    return apiRequest(`/api/orders/${encodeURIComponent(orderId)}/complete`, {
+      method: 'POST',
+      body: payload,
+    });
+  },
+
   createOrder(payload) {
     return apiRequest('/api/orders', {
       method: 'POST',

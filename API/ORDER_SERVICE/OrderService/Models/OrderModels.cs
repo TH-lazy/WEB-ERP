@@ -45,6 +45,7 @@ namespace OrderService.Models
         public decimal ShippingFee { get; set; }
         public int ReservationMinutes { get; set; } = 30;
         public string? Notes { get; set; }
+        public string? PreferredPaymentMethod { get; set; }
         public string? BelowCostReason { get; set; }
         public string? BelowCostPolicy { get; set; }
         public string? CostingMethodOverride { get; set; }
@@ -57,6 +58,38 @@ namespace OrderService.Models
     {
         public string? Reason { get; set; }
         public string? Actor { get; set; } = "system";
+    }
+
+    public class ConfirmOrderRequest
+    {
+        public string? WarehouseRef { get; set; }
+        public decimal? ShippingFee { get; set; }
+        public decimal? OrderDiscountAmount { get; set; }
+        public string? AdminNote { get; set; }
+        public string? Actor { get; set; }
+    }
+
+    public class CompleteOrderRequest
+    {
+        public string? Note { get; set; }
+        public string? Actor { get; set; }
+    }
+
+    public class OrderQueueSummaryDto
+    {
+        public int PendingWebCount { get; set; }
+        public int PendingConfirmationCount { get; set; }
+        public int ConfirmedCount { get; set; }
+        public int ReservedCount { get; set; }
+        public int ShippedCount { get; set; }
+        public int CompletedCount { get; set; }
+        public int CancelledCount { get; set; }
+        public int AllCount { get; set; }
+    }
+
+    public class OrderPagedResult : ERP.BuildingBlocks.Common.PagedResult<dynamic>
+    {
+        public OrderQueueSummaryDto? Summary { get; set; }
     }
 
     public class ShipOrderLineRequest

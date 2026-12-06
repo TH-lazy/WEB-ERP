@@ -104,7 +104,7 @@ namespace OrderService.Services
         private static Exception MapSqlException(SqlException ex) => ex.Number switch
         {
             50001 => new NotFoundException(ex.Message),
-            50003 or 50009 => new BusinessException(ex.Message, ErrorCodes.Conflict, ex),
+            50003 or 50009 => new ConflictException(ex.Message, ex),
             >= 50000 and <= 50099 => new BusinessException(ex.Message, ErrorCodes.ValidationError, ex),
             _ => ex
         };
@@ -131,6 +131,18 @@ namespace OrderService.Services
 
             if (request.IdempotencyKey == Guid.Empty)
                 request.IdempotencyKey = Guid.NewGuid();
+
+            // DEF-V10-001 (Defense-in-Depth): Chặn ghi nhận thanh toán đơn PENDING_CONFIRMATION trước khi gọi SP
+            var existingOrder = await _orderRepo.GetForCancelAsync(request.OrderId);
+            if (existingOrder != null)
+            {
+                string currentOrderStatus = existingOrder.OrderStatus;
+                if (!OrderDomainRules.CanRecordPaymentForOrderStatus(currentOrderStatus))
+                {
+                    throw new ConflictException(
+                        "Đơn hàng đang ở trạng thái chờ xác nhận (PENDING_CONFIRMATION). Vui lòng xác nhận đơn và giữ chỗ tồn kho trước khi ghi nhận thanh toán.");
+                }
+            }
 
             try
             {
@@ -370,6 +382,13 @@ namespace OrderService.Services
                 var processedStatus = await _repo.HandleWebhookAsync(request);
                 if (processedStatus == "DUPLICATE_IGNORED")
                     return (new { status = "DUPLICATE_IGNORED" }, "Webhook đã được xử lý trước đó.");
+
+                // DEF-V10-001: Không đẩy OrderPaid nếu webhook bị từ chối do đơn đang PENDING_CONFIRMATION hoặc FAILED
+                if (string.Equals(processedStatus, "REJECTED_PENDING_CONFIRMATION", StringComparison.OrdinalIgnoreCase))
+                {
+                    throw new ConflictException(
+                        $"Đơn hàng {request.OrderNo} đang ở trạng thái chờ xác nhận (PENDING_CONFIRMATION). Webhook thanh toán đã được ghi log đối soát và tạm từ chối hạch toán.");
+                }
 
                 // V7.0: Tra cứu đúng OrderId & OrganizationId thật từ OrderNo thay vì hardcode Guid.Empty
                 if (request.Amount > 0 && !string.Equals(processedStatus, "FAILED", StringComparison.OrdinalIgnoreCase))

@@ -17,9 +17,10 @@ namespace OrderService.Services
     {
         private static readonly Dictionary<string, HashSet<string>> AllowedOrderTransitions = new(StringComparer.OrdinalIgnoreCase)
         {
+            ["PENDING_CONFIRMATION"] = new() { "CONFIRMED", "CANCELLED" },
             ["PENDING_RESERVE"] = new() { "RESERVED", "CANCELLED" },
             ["RESERVED"] = new() { "CONFIRMED", "PARTIAL_SHIPPED", "SHIPPED", "CANCELLED" },
-            ["CONFIRMED"] = new() { "PARTIAL_SHIPPED", "SHIPPED", "CANCELLED" },
+            ["CONFIRMED"] = new() { "PARTIAL_SHIPPED", "SHIPPED", "COMPLETED", "CANCELLED" },
             ["PARTIAL_SHIPPED"] = new() { "PARTIAL_SHIPPED", "SHIPPED", "COMPLETED", "RETURNED" },
             ["SHIPPED"] = new() { "COMPLETED", "RETURNED" },
             ["COMPLETED"] = new() { "RETURNED" },
@@ -30,6 +31,36 @@ namespace OrderService.Services
         public static bool CanTransitionOrder(string fromStatus, string toStatus)
         {
             return AllowedOrderTransitions.TryGetValue(fromStatus, out var targets) && targets.Contains(toStatus);
+        }
+
+        public static bool IsDeferredReserveChannel(string? channel, string? transactionType)
+        {
+            var ch = (channel ?? string.Empty).Trim().ToUpperInvariant();
+            var tx = (transactionType ?? "SALE").Trim().ToUpperInvariant();
+            return ch == "WEB" && tx != "BUYBACK";
+        }
+
+        public static bool CanCustomerCancelOrder(string? currentStatus)
+        {
+            return string.Equals((currentStatus ?? string.Empty).Trim(), "PENDING_CONFIRMATION", StringComparison.OrdinalIgnoreCase);
+        }
+
+        public static bool RequiresInventoryReleaseOnCancel(string? fromStatus)
+        {
+            var st = (fromStatus ?? string.Empty).Trim().ToUpperInvariant();
+            return st is not ("PENDING_CONFIRMATION" or "PENDING_RESERVE");
+        }
+
+        /// <summary>
+        /// DEF-V10-001: Chặn tuyệt đối ghi nhận thanh toán đối với đơn đang ở trạng thái PENDING_CONFIRMATION
+        /// hoặc PENDING_RESERVE (chưa xác nhận & chưa giữ chỗ tồn kho) nhằm bảo toàn đồng nhất GL/BI/Inventory.
+        /// </summary>
+        public static bool CanRecordPaymentForOrderStatus(string? orderStatus)
+        {
+            var st = (orderStatus ?? string.Empty).Trim().ToUpperInvariant();
+            if (string.IsNullOrEmpty(st))
+                return false;
+            return st is not ("PENDING_CONFIRMATION" or "PENDING_RESERVE");
         }
 
         public static string ResolveTransactionType(string? requestedType, IReadOnlyList<CreateOrderLineRequest> lines)

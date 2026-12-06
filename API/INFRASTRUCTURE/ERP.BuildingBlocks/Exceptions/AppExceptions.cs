@@ -38,4 +38,10 @@ namespace ERP.BuildingBlocks.Exceptions
         public ForbiddenException(string message = "Bạn không có quyền thao tác trong phạm vi này.")
             : base(message, ErrorCodes.Forbidden, 403) { }
     }
+
+    public class ConflictException : AppException
+    {
+        public ConflictException(string message, Exception? inner = null)
+            : base(message, ErrorCodes.Conflict, 409, inner) { }
+    }
 }
