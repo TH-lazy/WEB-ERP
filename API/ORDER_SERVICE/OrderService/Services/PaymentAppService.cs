@@ -32,6 +32,38 @@ namespace OrderService.Services
         }
 
         /// <summary>
+        /// V8.0 (IMP-UX-003): Chuẩn hóa danh sách kênh bán tại quầy được phép kích hoạt Auto-Issue POS.
+        /// Bổ sung POS_FORMULA (FormulaPosPage) bên cạnh POS và FORMULA.
+        /// </summary>
+        public static bool IsPosAutoIssueChannel(string? channel) =>
+            string.Equals(channel, "POS", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(channel, "FORMULA", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(channel, "POS_FORMULA", StringComparison.OrdinalIgnoreCase);
+
+        /// <summary>
+        /// V8.0 (Split Payment Idempotency): Chỉ kích hoạt Auto-Issue POS một lần duy nhất khi đơn đã thanh toán đủ (PAID / OVERPAID),
+        /// tránh xuất kho sớm khi mới thanh toán chặng 1 của Split Payment (PARTIAL_PAID).
+        /// </summary>
+        public static bool ShouldTriggerPosAutoIssue(string? channel, string? orderPaymentStatus) =>
+            IsPosAutoIssueChannel(channel) &&
+            (string.Equals(orderPaymentStatus, "PAID", StringComparison.OrdinalIgnoreCase) ||
+             string.Equals(orderPaymentStatus, "OVERPAID", StringComparison.OrdinalIgnoreCase));
+
+        /// <summary>
+        /// DEF-V8-001 (Split Payment GL Idempotency & Outbound Payout Guard):
+        /// - OUTBOUND payout (cửa hàng chi tiền trả khách khi thu mua/thu đổi) TUYỆT ĐỐI KHÔNG phát sự kiện thu doanh thu OrderPaid.
+        /// - INBOUND Split Payment chỉ phát sự kiện OrderPaid ĐÚNG 1 LẦN DUY NHẤT khi đơn đạt PAID hoặc OVERPAID (bỏ qua PARTIAL_PAID chặng 1).
+        /// </summary>
+        public static bool ShouldEnqueueOrderPaidEvent(string? orderPaymentStatus, string? paymentDirection)
+        {
+            if (string.Equals(paymentDirection, "OUTBOUND", StringComparison.OrdinalIgnoreCase))
+                return false;
+
+            return string.Equals(orderPaymentStatus, "PAID", StringComparison.OrdinalIgnoreCase) ||
+                   string.Equals(orderPaymentStatus, "OVERPAID", StringComparison.OrdinalIgnoreCase);
+        }
+
+        /// <summary>
         /// DEF-V7-004: Chỉ gộp COGS vào OrderPaid khi chính giao dịch thanh toán này vừa thực hiện Auto-Issue POS
         /// (emitAccountingShippedEvent = false). Với đơn PARTIAL_SHIPPED hoặc đơn đã xuất kho trước đó,
         /// sự kiện OrderShipped đã ghi nhận COGS riêng -> TUYỆT ĐỐI đặt IncludeCogs = false để tránh ghi đúp TK 632/156!
@@ -115,29 +147,46 @@ namespace OrderService.Services
                     }, "Giao dịch trùng IdempotencyKey — không thu tiền lặp.");
                 }
 
-                // V7.0 + DEF-V7-003 + DEF-V7-004: Với đơn bán tại quầy (POS), tự động xuất kho (Auto-Issue) dùng System Token & lấy Exact COGS đúng phần vừa xuất
-                var (autoIssuedPos, autoIssuedCogs, autoIssueWarning) = await TryAutoIssuePosOrderAsync(request.OrderId, request.CreatedBy);
+                string orderPayStatus = (string)result.OrderPaymentStatus;
+                string resolvedDirection = ((IDictionary<string, object>)result).TryGetValue("PaymentDirection", out var pdVal) && pdVal != null
+                    ? pdVal.ToString() ?? "INBOUND"
+                    : (string.IsNullOrWhiteSpace(request.PaymentDirection) ? "INBOUND" : request.PaymentDirection.Trim().ToUpperInvariant());
 
-                await EnqueueRealOrderPaidEventAsync(
-                    request.OrderId,
-                    (decimal)result.PaidAmount,
-                    request.ExpectedAmount,
-                    request.PaymentMethod,
-                    request.CreatedBy,
-                    autoIssuedPos,
-                    autoIssuedCogs);
+                // V7.0 + V8.0: Chỉ kích hoạt Auto-Issue POS khi đơn đã thanh toán đủ (PAID/OVERPAID — tương thích Split Payment) & kênh thuộc POS/FORMULA/POS_FORMULA
+                var (autoIssuedPos, autoIssuedCogs, autoIssueWarning) =
+                    (string.Equals(orderPayStatus, "PAID", StringComparison.OrdinalIgnoreCase) ||
+                     string.Equals(orderPayStatus, "OVERPAID", StringComparison.OrdinalIgnoreCase))
+                        ? await TryAutoIssuePosOrderAsync(request.OrderId, request.CreatedBy)
+                        : (false, 0m, (string?)null);
+
+                // DEF-V8-001: Chỉ phát sự kiện kế toán OrderPaid đúng 1 lần khi INBOUND đạt PAID/OVERPAID (không hạch toán đúp Split Payment và không đẩy OUTBOUND payout vào doanh thu 511)
+                bool orderPaidEventEnqueued = false;
+                if (ShouldEnqueueOrderPaidEvent(orderPayStatus, resolvedDirection))
+                {
+                    await EnqueueRealOrderPaidEventAsync(
+                        request.OrderId,
+                        (decimal)result.PaidAmount,
+                        request.ExpectedAmount,
+                        request.PaymentMethod,
+                        request.CreatedBy,
+                        autoIssuedPos,
+                        autoIssuedCogs);
+                    orderPaidEventEnqueued = true;
+                }
 
                 return (new
                 {
                     paymentId = (Guid)result.PaymentId,
                     paymentStatus = (string)result.PaymentStatus,
-                    orderPaymentStatus = (string)result.OrderPaymentStatus,
+                    paymentDirection = resolvedDirection,
+                    orderPaymentStatus = orderPayStatus,
                     orderStatus = autoIssuedPos ? "SHIPPED" : (string)result.OrderStatus,
                     paidAmount = (decimal)result.PaidAmount,
                     changeAmount = (decimal?)result.ChangeAmount,
                     autoIssuedPos,
                     autoIssuedCogs,
-                    autoIssueWarning
+                    autoIssueWarning,
+                    orderPaidEventEnqueued
                 }, string.IsNullOrEmpty(autoIssueWarning)
                     ? "Ghi nhận thanh toán thành công."
                     : $"Ghi nhận thanh toán thành công (Cảnh báo xuất kho POS: {autoIssueWarning}).");
@@ -159,8 +208,7 @@ namespace OrderService.Services
                 var orderDict = order as IDictionary<string, object>;
                 string channel = orderDict != null && orderDict.TryGetValue("Channel", out var chVal) && chVal != null
                     ? chVal.ToString() ?? "" : "";
-                if (!string.Equals(channel, "POS", StringComparison.OrdinalIgnoreCase) &&
-                    !string.Equals(channel, "FORMULA", StringComparison.OrdinalIgnoreCase))
+                if (!IsPosAutoIssueChannel(channel))
                 {
                     return (false, 0m, null);
                 }

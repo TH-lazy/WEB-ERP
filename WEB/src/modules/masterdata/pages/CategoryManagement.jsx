@@ -28,6 +28,8 @@ function CategoryManagement() {
   const indCfg = useMemo(() => getIndustryMasterConfig(activeOrg?.primaryIndustryCode), [activeOrg?.primaryIndustryCode]);
 
   const [categories, setCategories] = useState([]);
+  const [formulas, setFormulas] = useState([]);
+  const [priceBoardItems, setPriceBoardItems] = useState([]);
   const [loading, setLoading] = useState(true);
   const [includeInactive, setIncludeInactive] = useState(false);
   const [selectedIndustry, setSelectedIndustry] = useState('ALL');
@@ -64,11 +66,17 @@ function CategoryManagement() {
   const loadCategories = useCallback(async () => {
     setLoading(true);
     try {
-      const data = await catalogService.getCategories({
-        includeInactive,
-        industryCode: selectedIndustry === 'ALL' ? undefined : selectedIndustry,
-      });
+      const [data, fList, boardRes] = await Promise.all([
+        catalogService.getCategories({
+          includeInactive,
+          industryCode: selectedIndustry === 'ALL' ? undefined : selectedIndustry,
+        }),
+        catalogService.getPricingFormulas({ includeInactive: false }).catch(() => []),
+        catalogService.getDailyPriceBoard({}).catch(() => ({ items: [] })),
+      ]);
       setCategories(Array.isArray(data) ? data : []);
+      setFormulas(Array.isArray(fList) ? fList : []);
+      setPriceBoardItems(Array.isArray(boardRes?.items) ? boardRes.items : []);
     } catch (err) {
       showToast('error', err?.message || 'Không thể tải danh sách danh mục.');
     } finally {
@@ -136,6 +144,8 @@ function CategoryManagement() {
       defaultVatRate: cfg.category.defaultVatRate ?? 10,
       showOnBackoffice: true,
       showOnStorefront: true,
+      defaultPricingFormulaId: '',
+      defaultPriceScheduleItemCode: '',
       isActive: true,
       attributeFields: cfg.category.presets[0]?.fields?.map((f) => ({ ...f })) || [],
     });
@@ -155,6 +165,8 @@ function CategoryManagement() {
       defaultVatRate: Number(cat.defaultVatRate ?? 10),
       showOnBackoffice: cat.showOnBackoffice ?? true,
       showOnStorefront: cat.showOnStorefront ?? true,
+      defaultPricingFormulaId: cat.defaultPricingFormulaId || '',
+      defaultPriceScheduleItemCode: cat.defaultPriceScheduleItemCode || '',
       isActive: Boolean(cat.isActive),
       attributeFields: Array.isArray(parsedFields) ? parsedFields : [],
     });
@@ -198,6 +210,8 @@ function CategoryManagement() {
         defaultVatRate: vat,
         showOnBackoffice: Boolean(editModal.showOnBackoffice),
         showOnStorefront: Boolean(editModal.showOnStorefront),
+        defaultPricingFormulaId: editModal.defaultPricingFormulaId || null,
+        defaultPriceScheduleItemCode: editModal.defaultPriceScheduleItemCode || null,
         isActive: Boolean(editModal.isActive),
       };
       if (editModal.mode === 'create') {
@@ -390,6 +404,20 @@ function CategoryManagement() {
                           {pathParts.join(' → ')}
                         </div>
                       )}
+                      {(cat.defaultFormulaCode || cat.defaultPriceScheduleItemCode) && (
+                        <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', marginTop: 3 }}>
+                          {cat.defaultFormulaCode && (
+                            <span className="badge badge-info" style={{ fontSize: '0.7rem' }}>
+                              CT: {cat.defaultFormulaCode}
+                            </span>
+                          )}
+                          {cat.defaultPriceScheduleItemCode && (
+                            <span className="badge badge-warning" style={{ fontSize: '0.7rem' }}>
+                              Giá ngày: {cat.defaultPriceScheduleItemCode}
+                            </span>
+                          )}
+                        </div>
+                      )}
                     </td>
                     <td>
                       {attrs.length > 0 ? (
@@ -549,6 +577,34 @@ function CategoryManagement() {
                       value={editModal.displayOrder}
                       onChange={(e) => setEditModal({ ...editModal, displayOrder: e.target.value })}
                     />
+                  </div>
+                  <div className="input-field">
+                    <label>Công thức tính giá mặc định (V8.0)</label>
+                    <select
+                      value={editModal.defaultPricingFormulaId || ''}
+                      onChange={(e) => setEditModal({ ...editModal, defaultPricingFormulaId: e.target.value })}
+                    >
+                      <option value="">— Không gắn công thức (Giá cố định) —</option>
+                      {formulas.map((f) => (
+                        <option key={f.formulaId} value={f.formulaId}>
+                          {f.formulaCode} — {f.formulaName} ({f.calculationMode})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="input-field">
+                    <label>Mã Bảng Giá Ngày mặc định (V8.0)</label>
+                    <select
+                      value={editModal.defaultPriceScheduleItemCode || ''}
+                      onChange={(e) => setEditModal({ ...editModal, defaultPriceScheduleItemCode: e.target.value })}
+                    >
+                      <option value="">— Theo công thức / Giá sản phẩm —</option>
+                      {priceBoardItems.map((s) => (
+                        <option key={s.itemCode} value={s.itemCode}>
+                          {s.itemCode} — {s.itemName} ({s.unitCode})
+                        </option>
+                      ))}
+                    </select>
                   </div>
                   <div className="input-field" style={{ gridColumn: '1 / -1' }}>
                     <label>Phạm vi hiển thị & Trạng thái</label>

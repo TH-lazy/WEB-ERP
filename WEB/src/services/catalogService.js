@@ -242,6 +242,42 @@ export const catalogService = {
     return res?.data ?? null;
   },
 
+  async bindFormulaCategories(formulaId, payload) {
+    const res = await apiRequest(`/api/pricing/formulas/${encodeURIComponent(formulaId)}/bind-categories`, {
+      method: 'POST',
+      body: payload,
+    });
+    return res?.data ?? null;
+  },
+
+  async getDailyPriceBoard(paramsObj = {}) {
+    const params = new URLSearchParams();
+    Object.entries(paramsObj).forEach(([k, v]) => {
+      if (v !== undefined && v !== null && v !== '') params.set(k, String(v));
+    });
+    const q = params.toString() ? `?${params.toString()}` : '';
+    const res = await apiRequest(`/api/pricing/daily-board${q}`);
+    return res?.data ?? { organization: null, items: [], updatedTodayCount: 0, carriedForwardCount: 0, publishedCount: 0 };
+  },
+
+  async bulkPublishPriceSchedules(payload) {
+    const res = await apiRequest('/api/pricing/schedules/bulk-publish', {
+      method: 'POST',
+      body: payload,
+    });
+    return res?.data ?? null;
+  },
+
+  async getPublicPriceBoard(paramsObj = {}) {
+    const params = new URLSearchParams();
+    Object.entries(paramsObj).forEach(([k, v]) => {
+      if (v !== undefined && v !== null && v !== '') params.set(k, String(v));
+    });
+    const q = params.toString() ? `?${params.toString()}` : '';
+    const res = await apiRequest(`/api/pricing/public/price-board${q}`);
+    return res?.data ?? { organization: null, items: [], updatedTodayCount: 0, carriedForwardCount: 0 };
+  },
+
   async calculateFormulaPrice(payload) {
     const res = await apiRequest('/api/pricing/calculate', { method: 'POST', body: payload });
     return res?.data ?? null;

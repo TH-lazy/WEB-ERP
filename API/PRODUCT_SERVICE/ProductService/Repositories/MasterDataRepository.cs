@@ -46,7 +46,9 @@ namespace ProductService.Repositories
                     request.DefaultVatRate,
                     request.ShowOnBackoffice,
                     request.ShowOnStorefront,
-                    request.IsActive
+                    request.IsActive,
+                    request.DefaultPricingFormulaId,
+                    DefaultPriceScheduleItemCode = string.IsNullOrWhiteSpace(request.DefaultPriceScheduleItemCode) ? null : request.DefaultPriceScheduleItemCode.Trim().ToUpperInvariant()
                 },
                 commandType: CommandType.StoredProcedure);
         }
@@ -68,7 +70,9 @@ namespace ProductService.Repositories
                     request.DefaultVatRate,
                     request.ShowOnBackoffice,
                     request.ShowOnStorefront,
-                    request.IsActive
+                    request.IsActive,
+                    request.DefaultPricingFormulaId,
+                    DefaultPriceScheduleItemCode = string.IsNullOrWhiteSpace(request.DefaultPriceScheduleItemCode) ? null : request.DefaultPriceScheduleItemCode.Trim().ToUpperInvariant()
                 },
                 commandType: CommandType.StoredProcedure);
         }
@@ -131,8 +135,86 @@ namespace ProductService.Repositories
                     request.EffectiveFromUtc,
                     request.EffectiveToUtc,
                     request.Note,
-                    CreatedBy = createdBy
+                    CreatedBy = createdBy,
+                    request.IsPublishedToBoard,
+                    request.DisplayOrder,
+                    request.BoardGroupName
                 },
+                commandType: CommandType.StoredProcedure);
+        }
+
+        public async Task<(List<DailyPriceBoardItemDto> Items, PriceBoardOrgInfoDto? Org)> GetEffectivePriceBoardAsync(
+            Guid? organizationId,
+            string? orgCode,
+            string? branchCode,
+            string? industryCode,
+            DateTime? businessDate,
+            bool publishedOnly,
+            bool changedTodayOnly)
+        {
+            using var conn = _db.CreateConnection();
+            using var multi = await conn.QueryMultipleAsync(
+                "cat.usp_PriceSchedule_GetEffectiveBoard",
+                new
+                {
+                    OrganizationId = organizationId,
+                    OrgCode = string.IsNullOrWhiteSpace(orgCode) ? null : orgCode.Trim(),
+                    BranchCode = string.IsNullOrWhiteSpace(branchCode) ? null : branchCode.Trim().ToUpperInvariant(),
+                    IndustryCode = string.IsNullOrWhiteSpace(industryCode) ? null : industryCode.Trim().ToUpperInvariant(),
+                    BusinessDate = businessDate?.Date,
+                    PublishedOnly = publishedOnly,
+                    ChangedTodayOnly = changedTodayOnly
+                },
+                commandType: CommandType.StoredProcedure);
+
+            var items = (await multi.ReadAsync<DailyPriceBoardItemDto>()).ToList();
+            var org = multi.IsConsumed ? null : await multi.ReadFirstOrDefaultAsync<PriceBoardOrgInfoDto>();
+            return (items, org);
+        }
+
+        public async Task<dynamic> BulkPublishPriceSchedulesAsync(Guid organizationId, BulkPublishPriceScheduleRequest request, string actor)
+        {
+            var dt = new DataTable();
+            dt.Columns.Add("ItemCode", typeof(string));
+            dt.Columns.Add("ItemName", typeof(string));
+            dt.Columns.Add("UnitCode", typeof(string));
+            dt.Columns.Add("BuyPrice", typeof(decimal));
+            dt.Columns.Add("SellPrice", typeof(decimal));
+            dt.Columns.Add("GoldPurityPercent", typeof(decimal));
+            dt.Columns.Add("PricingMode", typeof(string));
+            dt.Columns.Add("IsPublishedToBoard", typeof(bool));
+            dt.Columns.Add("DisplayOrder", typeof(int));
+            dt.Columns.Add("BoardGroupName", typeof(string));
+            dt.Columns.Add("Note", typeof(string));
+
+            foreach (var it in request.Items)
+            {
+                dt.Rows.Add(
+                    it.ItemCode.Trim().ToUpperInvariant(),
+                    it.ItemName.Trim(),
+                    string.IsNullOrWhiteSpace(it.UnitCode) ? "KG" : it.UnitCode.Trim().ToUpperInvariant(),
+                    it.BuyPrice,
+                    it.SellPrice,
+                    it.GoldPurityPercent.HasValue ? it.GoldPurityPercent.Value : DBNull.Value,
+                    string.IsNullOrWhiteSpace(it.PricingMode) ? "DAILY_MARKET" : it.PricingMode.Trim().ToUpperInvariant(),
+                    it.IsPublishedToBoard,
+                    it.DisplayOrder,
+                    string.IsNullOrWhiteSpace(it.BoardGroupName) ? DBNull.Value : it.BoardGroupName.Trim(),
+                    string.IsNullOrWhiteSpace(it.Note) ? DBNull.Value : it.Note.Trim());
+            }
+
+            var p = new DynamicParameters();
+            p.Add("@OrganizationId", organizationId, DbType.Guid);
+            p.Add("@BranchCode", string.IsNullOrWhiteSpace(request.BranchCode) ? null : request.BranchCode.Trim().ToUpperInvariant(), DbType.String);
+            p.Add("@IndustryCode", request.IndustryCode.Trim().ToUpperInvariant(), DbType.String);
+            p.Add("@EffectiveFromUtc", request.EffectiveFromUtc, DbType.DateTime2);
+            p.Add("@Actor", string.IsNullOrWhiteSpace(actor) ? "admin" : actor.Trim(), DbType.String);
+            p.Add("@Items", dt.AsTableValuedParameter("cat.tt_BulkPriceScheduleItem"));
+
+            using var conn = _db.CreateConnection();
+            return await conn.QueryFirstAsync<dynamic>(
+                "cat.usp_PriceSchedule_BulkPublish",
+                p,
                 commandType: CommandType.StoredProcedure);
         }
 
@@ -180,9 +262,38 @@ namespace ProductService.Repositories
                     request.DefaultPrepFee,
                     request.DefaultWastagePct,
                     request.DefaultTaxRate,
-                    request.IsActive
+                    request.IsActive,
+                    request.CalculationMode,
+                    request.FormulaGroupName,
+                    DefaultScheduleItemCode = string.IsNullOrWhiteSpace(request.DefaultScheduleItemCode) ? null : request.DefaultScheduleItemCode.Trim().ToUpperInvariant(),
+                    request.DefaultGoldPurityPercent,
+                    request.ApplyPurityFactor,
+                    request.VisibleFieldsJson,
+                    request.AllowManualPriceEdit
                 },
                 commandType: CommandType.StoredProcedure);
+        }
+
+        public async Task<int> BindFormulaCategoriesAsync(Guid organizationId, Guid formulaId, BindFormulaCategoriesRequest request)
+        {
+            var dt = new DataTable();
+            dt.Columns.Add("Id", typeof(Guid));
+            foreach (var cid in (request.CategoryIds ?? new List<Guid>()).Where(id => id != Guid.Empty).Distinct())
+                dt.Rows.Add(cid);
+
+            var p = new DynamicParameters();
+            p.Add("@OrganizationId", organizationId, DbType.Guid);
+            p.Add("@FormulaId", formulaId, DbType.Guid);
+            p.Add("@DefaultScheduleItemCode", string.IsNullOrWhiteSpace(request.DefaultScheduleItemCode) ? null : request.DefaultScheduleItemCode.Trim().ToUpperInvariant(), DbType.String);
+            p.Add("@ApplyScheduleCode", request.ApplyScheduleCode, DbType.Boolean);
+            p.Add("@CategoryIds", dt.AsTableValuedParameter("cat.tt_GuidIdList"));
+
+            using var conn = _db.CreateConnection();
+            var row = await conn.QueryFirstAsync<dynamic>(
+                "cat.usp_PricingFormula_BindCategories",
+                p,
+                commandType: CommandType.StoredProcedure);
+            return (int)row.BoundCategoryCount;
         }
 
         public async Task<IEnumerable<dynamic>> GetBrandsAsync(Guid? organizationId = null, string? industryCode = null, bool includeInactive = false)

@@ -11,6 +11,7 @@ import {
   Mail,
   Phone,
   Plus,
+  QrCode,
   RefreshCw,
   Search,
   Star,
@@ -20,6 +21,7 @@ import {
 import { crmService } from '../../../services/crmService';
 import { useTenantAuth } from '../../../context/TenantAuthContext';
 import Pagination from '../../../components/Pagination';
+import CccdQrScannerModal from '../../../components/pos/CccdQrScannerModal';
 import { formatVnd } from '../../../data/multiIndustrySeed';
 import {
   LOYALTY_TIER_OPTIONS,
@@ -46,6 +48,12 @@ const EMPTY_CUSTOMER_FORM = {
   phone: '',
   email: '',
   identityNo: '',
+  oldIdentityNo: '',
+  dateOfBirth: '',
+  gender: '',
+  permanentAddress: '',
+  identityIssuedDate: '',
+  identityIssuedPlace: 'Cục Cảnh sát QLHC về TTXH',
   addressLine: '',
   notes: '',
   isActive: true,
@@ -81,6 +89,7 @@ function CustomerList() {
   const [feedback, setFeedback] = useState(null);
 
   const [showCustForm, setShowCustForm] = useState(false);
+  const [showCccdQrModal, setShowCccdQrModal] = useState(false);
   const [custFormTab, setCustFormTab] = useState('basic'); // basic | company | loyalty
   const [savingCust, setSavingCust] = useState(false);
   const [custForm, setCustForm] = useState(EMPTY_CUSTOMER_FORM);
@@ -112,6 +121,12 @@ function CustomerList() {
         phone: c.phone || c.Phone || '',
         email: c.email || c.Email || '',
         identityNo: c.identityNo || c.IdentityNo || '',
+        oldIdentityNo: c.oldIdentityNo || c.OldIdentityNo || '',
+        dateOfBirth: (c.dateOfBirth || c.DateOfBirth) ? String(c.dateOfBirth || c.DateOfBirth).slice(0, 10) : '',
+        gender: c.gender || c.Gender || '',
+        permanentAddress: c.permanentAddress || c.PermanentAddress || '',
+        identityIssuedDate: (c.identityIssuedDate || c.IdentityIssuedDate) ? String(c.identityIssuedDate || c.IdentityIssuedDate).slice(0, 10) : '',
+        identityIssuedPlace: c.identityIssuedPlace || c.IdentityIssuedPlace || '',
         customerType: c.customerType || c.CustomerType || 'INDIVIDUAL',
         companyName: c.companyName || c.CompanyName || '',
         taxCode: c.taxCode || c.TaxCode || '',
@@ -219,7 +234,13 @@ function CustomerList() {
         phone: custForm.phone.trim() || null,
         email: custForm.email.trim() || null,
         identityNo: custForm.identityNo.trim() || null,
-        addressLine: custForm.addressLine.trim() || null,
+        oldIdentityNo: custForm.oldIdentityNo.trim() || null,
+        dateOfBirth: custForm.dateOfBirth || null,
+        gender: custForm.gender || null,
+        permanentAddress: custForm.permanentAddress.trim() || null,
+        identityIssuedDate: custForm.identityIssuedDate || null,
+        identityIssuedPlace: custForm.identityIssuedPlace.trim() || null,
+        addressLine: custForm.addressLine.trim() || custForm.permanentAddress.trim() || null,
         notes: custForm.notes.trim() || null,
         isActive: Boolean(custForm.isActive),
       };
@@ -340,6 +361,9 @@ function CustomerList() {
           </button>
           <button type="button" className="btn-outline" onClick={openCreateGroup}>
             <FolderTree size={15} /> Thêm Nhóm KH
+          </button>
+          <button type="button" className="btn-outline" onClick={() => setShowCccdQrModal(true)}>
+            <QrCode size={15} /> Quét QR CCCD
           </button>
           <button type="button" className="btn-primary" onClick={openCreateCustomer}>
             <Plus size={16} /> Thêm Khách hàng
@@ -463,10 +487,57 @@ function CustomerList() {
               </div>
               <div className="input-field">
                 <label>Số CCCD / CMND</label>
+                <div style={{ display: 'flex', gap: 6 }}>
+                  <input
+                    value={custForm.identityNo}
+                    onChange={(e) => setCustForm({ ...custForm, identityNo: e.target.value })}
+                    placeholder="VD: 079092001234"
+                    style={{ flex: 1 }}
+                  />
+                  <button type="button" className="btn-outline btn-sm" onClick={() => setShowCccdQrModal(true)} title="Quét QR CCCD điền tự động">
+                    <QrCode size={14} />
+                  </button>
+                </div>
+              </div>
+              <div className="input-field">
+                <label>CMND cũ (9 số)</label>
                 <input
-                  value={custForm.identityNo}
-                  onChange={(e) => setCustForm({ ...custForm, identityNo: e.target.value })}
-                  placeholder="VD: 079092001234"
+                  value={custForm.oldIdentityNo}
+                  onChange={(e) => setCustForm({ ...custForm, oldIdentityNo: e.target.value })}
+                  placeholder="Nếu có từ QR CCCD"
+                />
+              </div>
+              <div className="input-field">
+                <label>Ngày sinh</label>
+                <input
+                  type="date"
+                  value={custForm.dateOfBirth}
+                  onChange={(e) => setCustForm({ ...custForm, dateOfBirth: e.target.value })}
+                />
+              </div>
+              <div className="input-field">
+                <label>Giới tính</label>
+                <select value={custForm.gender} onChange={(e) => setCustForm({ ...custForm, gender: e.target.value })}>
+                  <option value="">-- Chọn giới tính --</option>
+                  <option value="MALE">Nam</option>
+                  <option value="FEMALE">Nữ</option>
+                  <option value="OTHER">Khác</option>
+                </select>
+              </div>
+              <div className="input-field">
+                <label>Ngày cấp CCCD</label>
+                <input
+                  type="date"
+                  value={custForm.identityIssuedDate}
+                  onChange={(e) => setCustForm({ ...custForm, identityIssuedDate: e.target.value })}
+                />
+              </div>
+              <div className="input-field">
+                <label>Nơi cấp CCCD</label>
+                <input
+                  value={custForm.identityIssuedPlace}
+                  onChange={(e) => setCustForm({ ...custForm, identityIssuedPlace: e.target.value })}
+                  placeholder="Cục Cảnh sát QLHC về TTXH"
                 />
               </div>
               <div className="input-field">
@@ -475,6 +546,14 @@ function CustomerList() {
                   <option value="1">Đang hoạt động</option>
                   <option value="0">Tạm khóa</option>
                 </select>
+              </div>
+              <div className="input-field" style={{ gridColumn: '1 / -1' }}>
+                <label>Nơi thường trú (theo CCCD)</label>
+                <input
+                  value={custForm.permanentAddress}
+                  onChange={(e) => setCustForm({ ...custForm, permanentAddress: e.target.value })}
+                  placeholder="Nơi thường trú ghi trên CCCD..."
+                />
               </div>
               <div className="input-field" style={{ gridColumn: '1 / -1' }}>
                 <label>Địa chỉ giao hàng / bảo hành</label>
@@ -796,6 +875,79 @@ function CustomerList() {
           </table>
         </div>
       )}
+
+      <CccdQrScannerModal
+        isOpen={showCccdQrModal}
+        onClose={() => setShowCccdQrModal(false)}
+        onParsed={async (cccd) => {
+          setFeedback(null);
+          try {
+            const existing = await crmService.lookupCustomerByIdentity(cccd.identityNo, '');
+            if (existing) {
+              setCustForm({
+                ...EMPTY_CUSTOMER_FORM,
+                customerId: existing.customerId || existing.CustomerId,
+                customerCode: existing.customerCode || existing.CustomerCode || '',
+                fullName: existing.fullName || existing.FullName || cccd.fullName,
+                phone: existing.phone || existing.Phone || '',
+                email: existing.email || existing.Email || '',
+                identityNo: existing.identityNo || existing.IdentityNo || cccd.identityNo,
+                oldIdentityNo: existing.oldIdentityNo || existing.OldIdentityNo || cccd.oldIdentityNo || '',
+                dateOfBirth: (existing.dateOfBirth || existing.DateOfBirth) ? String(existing.dateOfBirth || existing.DateOfBirth).slice(0, 10) : (cccd.dateOfBirth || ''),
+                gender: existing.gender || existing.Gender || cccd.gender || '',
+                permanentAddress: existing.permanentAddress || existing.PermanentAddress || cccd.permanentAddress || '',
+                identityIssuedDate: (existing.identityIssuedDate || existing.IdentityIssuedDate) ? String(existing.identityIssuedDate || existing.IdentityIssuedDate).slice(0, 10) : (cccd.identityIssuedDate || ''),
+                identityIssuedPlace: existing.identityIssuedPlace || existing.IdentityIssuedPlace || cccd.identityIssuedPlace || '',
+                addressLine: existing.addressLine || existing.AddressLine || cccd.permanentAddress || '',
+                customerType: existing.customerType || existing.CustomerType || 'INDIVIDUAL',
+                companyName: existing.companyName || existing.CompanyName || '',
+                taxCode: existing.taxCode || existing.TaxCode || '',
+                invoiceEmail: existing.invoiceEmail || existing.InvoiceEmail || '',
+                creditLimit: Number(existing.creditLimit ?? existing.CreditLimit ?? 0),
+                loyaltyTier: existing.loyaltyTier || existing.LoyaltyTier || 'BRONZE',
+                preferenceNotes: existing.preferenceNotes || existing.PreferenceNotes || '',
+                groupId: existing.groupId || existing.GroupId || '',
+                notes: existing.notes || existing.Notes || '',
+                isActive: existing.isActive ?? existing.IsActive ?? true,
+              });
+              setCustFormTab('basic');
+              setShowCustForm(true);
+              setActiveTab('customers');
+              setFeedback({
+                type: 'success',
+                text: `Đã tìm thấy khách hàng cũ (${existing.customerCode || existing.CustomerCode}) trùng CCCD ${cccd.identityNo} — Mở chế độ cập nhật chống tạo trùng!`,
+              });
+              return;
+            }
+          } catch {
+            // Fall through to prefill create
+          }
+
+          const prefix = (activeOrg?.organizationCode || 'KH').replace('STORE-', 'KH-');
+          setCustForm((prev) => ({
+            ...EMPTY_CUSTOMER_FORM,
+            ...(showCustForm ? prev : {}),
+            customerCode: (showCustForm && prev.customerCode) ? prev.customerCode : `${prefix}-${String(cccd.identityNo).slice(-6)}`,
+            fullName: cccd.fullName || prev.fullName,
+            identityNo: cccd.identityNo || '',
+            oldIdentityNo: cccd.oldIdentityNo || '',
+            dateOfBirth: cccd.dateOfBirth || '',
+            gender: cccd.gender || '',
+            permanentAddress: cccd.permanentAddress || '',
+            addressLine: prev.addressLine || cccd.permanentAddress || '',
+            identityIssuedDate: cccd.identityIssuedDate || '',
+            identityIssuedPlace: cccd.identityIssuedPlace || 'Cục Cảnh sát QLHC về TTXH',
+            groupId: prev.groupId || selectedGroupId || groups[0]?.groupId || '',
+          }));
+          setCustFormTab('basic');
+          setShowCustForm(true);
+          setActiveTab('customers');
+          setFeedback({
+            type: 'success',
+            text: `Đã giải mã QR CCCD ${cccd.identityNo} (${cccd.fullName}) cục bộ — bổ sung SĐT rồi bấm Lưu Khách hàng.`,
+          });
+        }}
+      />
     </div>
   );
 }

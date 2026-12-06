@@ -26,6 +26,15 @@ export const crmService = {
     return res?.data ?? { items: [], page: 1, pageSize: 50, totalCount: 0, totalPages: 0 };
   },
 
+  async lookupCustomerByIdentity(identityNo = '', phone = '') {
+    const params = new URLSearchParams();
+    if (identityNo) params.set('identityNo', String(identityNo).trim());
+    if (phone) params.set('phone', String(phone).trim());
+    const q = params.toString() ? `?${params.toString()}` : '';
+    const res = await apiRequest(`/api/customers/lookup-identity${q}`);
+    return res?.data ?? null;
+  },
+
   createCustomer(payload) {
     return apiRequest('/api/customers', { method: 'POST', body: payload });
   },

@@ -59,6 +59,19 @@ namespace CrmService.Controllers
             return Ok(ApiResponse<PagedResult<dynamic>>.Ok(paged, "Lấy danh sách khách hàng thành công."));
         }
 
+        [HttpGet("lookup-identity")]
+        [Authorize(Policy = "crm.customers.view")]
+        public async Task<IActionResult> LookupByIdentity(
+            [FromQuery] string? identityNo = null,
+            [FromQuery] string? phone = null)
+        {
+            var orgId = _tenant.OrganizationId ?? Guid.Empty;
+            var customer = await _service.LookupCustomerByIdentityAsync(orgId, identityNo, phone);
+            return Ok(ApiResponse<object?>.Ok(customer, customer == null
+                ? "Không tìm thấy khách hàng trùng CCCD/SĐT."
+                : "Tìm thấy hồ sơ khách hàng khớp CCCD/SĐT."));
+        }
+
         [HttpPost]
         [Authorize(Policy = "crm.customers.create")]
         public async Task<IActionResult> Create([FromBody] CreateCustomerRequest request)

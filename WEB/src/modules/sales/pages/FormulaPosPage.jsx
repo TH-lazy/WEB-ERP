@@ -1,1171 +1,1356 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import {
+  AlertCircle,
   Banknote,
-  Calculator,
-  CalendarClock,
-  CheckCircle,
-  Clock,
+  Barcode,
+  CheckCircle2,
   CreditCard,
-  Gem,
+  ExternalLink,
+  Monitor,
   Plus,
   Printer,
   RefreshCw,
   Scale,
-  ShoppingCart,
-  Sliders,
+  SlidersHorizontal,
+  Split,
   Trash2,
+  Tv,
+  Volume2,
+  VolumeX,
+  Warehouse,
 } from 'lucide-react';
-import { catalogService } from '../../../services/catalogService';
-import { orderService } from '../../../services/orderService';
-import { inventoryService } from '../../../services/inventoryService';
 import { useTenantAuth } from '../../../context/TenantAuthContext';
-import { formatVnd } from '../../../data/multiIndustrySeed';
+import { catalogService } from '../../../services/catalogService';
+import { inventoryService } from '../../../services/inventoryService';
+import { orderService } from '../../../services/orderService';
+import { settingsService } from '../../../services/settingsService';
+import {
+  buildOrderLinePayloadAmounts,
+  calculateFormulaLine,
+  normalizeTaxRatePercent,
+  parseVisibleFields,
+} from '../../../utils/formulaCalcEngine';
+import { parseScaleEan13 } from '../../../utils/scaleBarcodeParser';
+import { playScanErrorBuzz, playScanSuccessBeep, speakPaymentConfirmed } from '../../../utils/posAudioFeedback';
+import CustomerQuickPicker from '../../../components/pos/CustomerQuickPicker';
+import HoldOrderTabs from '../../../components/pos/HoldOrderTabs';
+import VietQrPaymentBox from '../../../components/pos/VietQrPaymentBox';
+import ReceiptPrintModal from '../../../components/pos/ReceiptPrintModal';
+import { POS_DISPLAY_CHANNEL_NAME } from './CustomerDisplayPage';
 
-const PREP_PRESETS = [
-  { label: 'Không sơ chế (0₫)', fee: 0 },
-  { label: 'Cắt miếng / lát (+10.000₫)', fee: 10000 },
-  { label: 'Làm sạch / rút chỉ (+15.000₫)', fee: 15000 },
-  { label: 'Phi-lê & hút chân không (+25.000₫)', fee: 25000 },
-];
+const fmt = (n) => `${Math.round(Number(n) || 0).toLocaleString('vi-VN')}đ`;
 
-function getIndustryFormulaProfile(industryCode, orgName) {
-  if (industryCode === 'IND-JEWELRY') {
-    return {
-      formulaType: 'JEWELRY_GOLD_CRAFT',
-      pageTitle: 'Bán Vàng Bạc & Chế Tác Theo Bảng Giá Phiên',
-      pageSubtitle: `Cửa hàng ${orgName}: Tính giá theo Trọng lượng × Đơn giá vàng phiên + Tiền công + Tiền hột/đá + Tiền chế tác.`,
-      defaultUnit: 'CHI',
-      unitOptions: [
-        { value: 'CHI', label: 'Chỉ (3.75g)' },
-        { value: 'GRAM', label: 'Gram (g)' },
-        { value: 'LUONG', label: 'Lượng / Cây' },
-      ],
-      defaultPricingMode: 'SPOT_MARKET',
-      pricingModes: [
-        { value: 'SPOT_MARKET', label: 'Giá vàng phiên (Mua / Bán)' },
-        { value: 'FIXED', label: 'Giá niêm yết cố định' },
-      ],
-      itemPlaceholder: 'VD: Nhẫn Kim Cương Vàng Trắng 18K (1.85 chỉ)',
-      schedCodePlaceholder: 'VD: GOLD-9999-PM',
-      schedNamePlaceholder: 'VD: Vàng nhẫn 9999 phiên chiều',
-      formulaCodePlaceholder: 'VD: JEW-DIAMOND-VIP',
-      defaultExpression: '(Trọng lượng × Đơn giá vàng phiên) + Tiền công + Tiền hột/đá + Tiền chế tác − Chiết khấu',
-      certLabel: 'Số giấy kiểm định GIA / Tem vàng',
-      certPlaceholder: 'GIA-2026-...',
-      requireIdCard: true,
-      icon: Gem,
-      defaultForm: { weight: 1.0, unitPrice: 6240000, laborFee: 450000, stoneFee: 1200000, craftFee: 350000, prepFee: 0, taxRate: 0.1 },
-    };
-  }
-  if (industryCode === 'IND-FNB') {
-    return {
-      formulaType: 'FRESH_WEIGHT_PREP',
-      pageTitle: 'Bán Hàng Cân Ký & Bảng Giá Chợ Theo Ngày / Khung Giờ',
-      pageSubtitle: `Cửa hàng ${orgName}: Tính giá theo Trọng lượng thực cân × Đơn giá ngày/giờ + Phí sơ chế / cắt nhỏ / đóng khay.`,
-      defaultUnit: 'KG',
-      unitOptions: [
-        { value: 'KG', label: 'Kilogram (kg)' },
-        { value: 'GRAM', label: 'Gram (g)' },
-        { value: 'PCS', label: 'Khay / Gói' },
-      ],
-      defaultPricingMode: 'DAILY_MARKET',
-      pricingModes: [
-        { value: 'DAILY_MARKET', label: 'Giá thực phẩm theo ngày' },
-        { value: 'FLASH_MARKDOWN', label: 'Giảm giá xả hàng cuối ngày' },
-        { value: 'FIXED', label: 'Giá niêm yết cố định' },
-      ],
-      itemPlaceholder: 'VD: Cá hồi Na Uy Fillet cắt sashimi (0.65 kg)',
-      schedCodePlaceholder: 'VD: FRESH-SALMON-TODAY',
-      schedNamePlaceholder: 'VD: Cá hồi Na Uy tươi giá hôm nay',
-      formulaCodePlaceholder: 'VD: FNB-CUT-PREP',
-      defaultExpression: '(Trọng lượng thực cân × Đơn giá ngày) + Phí sơ chế / cắt nhỏ − Chiết khấu',
-      certLabel: 'Mã lô / Hạn sử dụng (FEFO)',
-      certPlaceholder: 'LOT-20261127',
-      requireIdCard: false,
-      icon: Scale,
-      defaultForm: { weight: 0.5, unitPrice: 168000, laborFee: 0, stoneFee: 0, craftFee: 0, prepFee: 15000, taxRate: 0.08 },
-    };
-  }
+const GOLD_UNITS = ['LY', 'PHAN', 'CHI', 'LUONG', 'GRAM', 'KG', 'M', 'PCS'];
+
+function buildInitialRow(hit, scheduleMap, lineType = 'SALE', forcedQty = null) {
+  const calcMode = hit.effectiveCalculationMode || (hit.pricingMode === 'JEWELRY_GOLD_CRAFT' ? 'GOLD_TLV_PLUS_LABOR' : hit.pricingMode === 'FRESH_WEIGHT_PREP' ? 'FRESH_WEIGHT_PLUS_PREP' : 'FIXED_UNIT_PRICE');
+  const visibleFields = parseVisibleFields(hit.visibleFieldsJson, calcMode);
+  const schedItem = hit.priceScheduleItemCode ? scheduleMap[hit.priceScheduleItemCode] : null;
+  const unitCode = hit.formulaDefaultUnitCode || hit.scheduleUnitCode || hit.baseUnitCode || 'CHI';
+  const scheduleUnitCode = hit.scheduleUnitCode || schedItem?.unitCode || '';
+  const unitPrice =
+    lineType === 'BUYBACK'
+      ? Number(hit.scheduleBuyPrice ?? schedItem?.buyPrice ?? hit.buyPrice ?? hit.currentPrice ?? 0)
+      : Number(hit.scheduleSellPrice ?? schedItem?.sellPrice ?? hit.currentPrice ?? 0);
+
+  const initialQty = forcedQty != null ? forcedQty : (calcMode === 'GOLD_TLV_PLUS_LABOR' ? 1 : 1);
+
   return {
-    formulaType: 'CUSTOM_WEIGHT_FEE',
-    pageTitle: 'Bán Hàng Theo Bảng Giá Thời Điểm & Phụ Phí Tùy Biến',
-    pageSubtitle: `Cửa hàng ${orgName}: Áp dụng bảng giá linh hoạt theo khung giờ/đợt mở bán kèm phụ phí gia công, lắp đặt hoặc dịch vụ cộng thêm.`,
-    defaultUnit: 'PCS',
-    unitOptions: [
-      { value: 'PCS', label: 'Chiếc / Sản phẩm' },
-      { value: 'SET', label: 'Bộ / Combo' },
-      { value: 'BOX', label: 'Hộp / Thùng' },
-      { value: 'M2', label: 'Mét vuông (m²)' },
-    ],
-    defaultPricingMode: 'DAILY_MARKET',
-    pricingModes: [
-      { value: 'DAILY_MARKET', label: 'Giá theo ngày / đợt bán' },
-      { value: 'FLASH_MARKDOWN', label: 'Giá ưu đãi theo khung giờ' },
-      { value: 'FIXED', label: 'Giá niêm yết cố định' },
-    ],
-    itemPlaceholder: `Nhập tên mặt hàng thuộc ${orgName}...`,
-    schedCodePlaceholder: 'VD: PRICE-PROMO-01',
-    schedNamePlaceholder: `Tên mặt hàng áp giá thời điểm (${orgName})`,
-    formulaCodePlaceholder: 'VD: STD-CUSTOM-FEE',
-    defaultExpression: '(Số lượng × Đơn giá theo thời điểm) + Phụ phí dịch vụ / lắp đặt − Chiết khấu',
-    certLabel: 'Mã Serial / Ghi chú kỹ thuật',
-    certPlaceholder: 'SN-2026-...',
-    requireIdCard: false,
-    icon: Calculator,
-    defaultForm: { weight: 1, unitPrice: 500000, laborFee: 50000, stoneFee: 0, craftFee: 0, prepFee: 0, taxRate: 0.1 },
+    id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+    lineType, // SALE | BUYBACK
+    productRef: hit.productId || hit.ProductId,
+    variantRef: hit.variantId || hit.VariantId || hit.defaultVariantId || hit.DefaultVariantId,
+    skuCode: hit.skuCode || hit.SkuCode || hit.productCode || hit.ProductCode || '',
+    matchedCode: hit.matchedCode || hit.skuCode || hit.productCode || '',
+    productName: hit.variantName || hit.productName || hit.ProductName || '',
+    calculationMode: calcMode,
+    formulaCode: hit.effectiveFormulaCode || '',
+    formulaName: hit.effectiveFormulaName || '',
+    visibleFields,
+    allowManualPriceEdit: hit.allowManualPriceEdit !== false,
+    scheduleItemCode: hit.priceScheduleItemCode || '',
+    schedulePriceSourceStatus: hit.schedulePriceSourceStatus || schedItem?.priceSourceStatus || null,
+    scheduleUnitCode,
+    unitCode,
+    baseUnitCode: hit.baseUnitCode || unitCode,
+    totalWeight: calcMode === 'GOLD_TLV_PLUS_LABOR' ? initialQty : null,
+    stoneWeight: calcMode === 'GOLD_TLV_PLUS_LABOR' ? 0 : null,
+    qty: initialQty,
+    unitPrice,
+    goldPurityPercent: hit.scheduleGoldPurityPercent ?? hit.formulaDefaultGoldPurityPercent ?? schedItem?.goldPurityPercent ?? null,
+    applyPurityFactor: Boolean(hit.formulaApplyPurityFactor),
+    wastagePercent: Number(hit.formulaDefaultWastagePct || 0),
+    laborFee: lineType === 'BUYBACK' ? 0 : Number(hit.formulaDefaultLaborFee || 0),
+    stoneFee: lineType === 'BUYBACK' ? 0 : Number(hit.formulaDefaultStoneFee || 0),
+    craftFee: lineType === 'BUYBACK' ? 0 : Number(hit.formulaDefaultCraftFee || 0),
+    prepFee: lineType === 'BUYBACK' ? 0 : Number(hit.formulaDefaultPrepFee || 0),
+    deductionAmount: 0,
+    lineDiscount: 0,
+    taxRate: lineType === 'BUYBACK' ? 0 : normalizeTaxRatePercent(hit.formulaDefaultTaxRate ?? hit.defaultVatRate ?? 10),
   };
 }
 
-function computeFormulaLocal(f) {
-  const weight = Math.max(0, Number(f.weight) || 0);
-  const unitPrice = Math.max(0, Number(f.unitPrice) || 0);
-  const buyPrice = Math.max(0, Number(f.buyPrice) || 0);
-  const purityPct = f.goldPurityPercent !== '' && f.goldPurityPercent !== null && f.goldPurityPercent !== undefined
-    ? Math.max(0, Math.min(100, Number(f.goldPurityPercent) || 0))
-    : null;
-  const purityFactor = f.applyPurityFactor && purityPct ? purityPct / 100 : 1;
+/**
+ * Màn hình Bán hàng Công thức / Vàng bạc / Cân ký — 100% Grid-First POS (ERP-SPEC-002 / IMP-UX-003).
+ * - Đã tách quản trị Bảng Giá Ngày -> /admin/pricing/daily-schedules & Công thức -> /admin/pricing/formulas.
+ * - Hỗ trợ TLT / TLH / TLV, ĐVT vàng (LY/PHAN/CHI/LUONG/GRAM), Scale EAN-13 (B1), VietQR (B2),
+ *   Customer Display BroadcastChannel (B3), Audio/TTS (B4), Hold Orders, Split Payment, CCCD QR & In K80/A5.
+ */
+export default function FormulaPosPage() {
+  const { activeOrg, activeOrgId, adminUser, hasPermission } = useTenantAuth();
+  const canOverridePrice = hasPermission('pricing.prices.override') || hasPermission('pricing.prices.manage');
 
-  if (f.lineType === 'BUYBACK') {
-    const effBuy = Math.round(buyPrice * purityFactor);
-    const gross = Math.round(weight * effBuy);
-    const deduction = Math.min(Math.max(0, Number(f.discountAmount) || 0), gross);
-    const net = Math.max(0, gross - deduction);
-    const purityLabel = purityPct ? ` [Tuổi ${f.goldAgeLabel || `${purityPct}%`}]` : '';
-    const parts = [`Thu mua ${weight} ${f.unitCode}${purityLabel} × BuyPrice ${formatVnd(effBuy)} = ${formatVnd(gross)}`];
-    if (deduction > 0) parts.push(`Khấu trừ (-${formatVnd(deduction)})`);
-    return {
-      baseMaterial: gross,
-      wastage: 0,
-      totalFees: 0,
-      subTotal: gross,
-      effDiscount: deduction,
-      taxable: net,
-      taxAmount: 0,
-      grandTotal: net,
-      effectiveUnitPrice: effBuy,
-      breakdownText: `${parts.join(' | ')} => ${formatVnd(net)}`,
-    };
-  }
+  const industryCode = activeOrg?.primaryIndustryCode || 'IND-JEWELRY';
+  const orgCode = activeOrg?.organizationCode || 'STORE-JEWELRY';
+  const isJewelry = industryCode === 'IND-JEWELRY';
+  const holdStorageKey = `erp_pos_hold_orders_${activeOrgId || 'default'}_formula`;
 
-  const effSell = Math.round(unitPrice * purityFactor);
-  const wastagePct = Math.max(0, Math.min(30, Number(f.wastagePercent) || 0));
-  const laborFee = Math.max(0, Number(f.laborFee) || 0);
-  const stoneFee = Math.max(0, Number(f.stoneFee) || 0);
-  const craftFee = Math.max(0, Number(f.craftFee) || 0);
-  const prepFee = Math.max(0, Number(f.prepFee) || 0);
-  const discountAmount = Math.max(0, Number(f.discountAmount) || 0);
-  const taxRate = Math.max(0, Math.min(0.3, Number(f.taxRate) || 0));
+  const scanInputRef = useRef(null);
+  const displayChannelRef = useRef(null);
 
-  const baseMaterial = Math.round(weight * effSell);
-  const wastage = Math.round(baseMaterial * (wastagePct / 100));
-  const totalFees = Math.round(laborFee + stoneFee + craftFee + prepFee);
-  const subTotal = baseMaterial + wastage + totalFees;
-  const effDiscount = Math.min(Math.round(discountAmount), subTotal);
-  const taxable = Math.max(0, subTotal - effDiscount);
-  const taxAmount = Math.round(taxable * taxRate);
-  const grandTotal = taxable + taxAmount;
-
-  const purityLabel = purityPct ? ` [Tuổi ${f.goldAgeLabel || `${purityPct}%`}]` : '';
-  const parts = [`${weight} ${f.unitCode}${purityLabel} × ${formatVnd(effSell)} = ${formatVnd(baseMaterial)}`];
-  if (wastage > 0) parts.push(`Hao hụt ${wastagePct}% (+${formatVnd(wastage)})`);
-  if (laborFee > 0) parts.push(`${f.formulaType === 'JEWELRY_GOLD_CRAFT' ? 'Công' : 'Phụ phí dịch vụ'} (+${formatVnd(laborFee)})`);
-  if (stoneFee > 0) parts.push(`Hột/Đá (+${formatVnd(stoneFee)})`);
-  if (craftFee > 0) parts.push(`Chế tác (+${formatVnd(craftFee)})`);
-  if (prepFee > 0) parts.push(`Sơ chế/Cắt nhỏ (+${formatVnd(prepFee)})`);
-  if (effDiscount > 0) parts.push(`Giảm (-${formatVnd(effDiscount)})`);
-  if (taxAmount > 0) parts.push(`VAT ${(taxRate * 100).toFixed(0)}% (+${formatVnd(taxAmount)})`);
-
-  return {
-    baseMaterial,
-    wastage,
-    totalFees,
-    subTotal,
-    effDiscount,
-    taxable,
-    taxAmount,
-    grandTotal,
-    effectiveUnitPrice: effSell,
-    breakdownText: `${parts.join(' | ')} => ${formatVnd(grandTotal)}`,
-  };
-}
-
-function FormulaPosPage() {
-  const { activeOrg, activeOrgId, adminUser } = useTenantAuth();
-  const primaryInd = activeOrg?.primaryIndustryCode || 'IND-MOBILE';
-  const profile = useMemo(
-    () => getIndustryFormulaProfile(primaryInd, activeOrg?.organizationName || activeOrg?.organizationCode || 'Cửa hàng'),
-    [primaryInd, activeOrg?.organizationName, activeOrg?.organizationCode]
-  );
-  const PageIcon = profile.icon;
-
-  const [activeTab, setActiveTab] = useState('pos');
-  const [schedules, setSchedules] = useState([]);
-  const [formulas, setFormulas] = useState([]);
+  const [scanText, setScanText] = useState('');
+  const [newRowType, setNewRowType] = useState('SALE'); // SALE | BUYBACK
+  const [products, setProducts] = useState([]);
   const [warehouses, setWarehouses] = useState([]);
-  const [catalogProducts, setCatalogProducts] = useState([]);
-  const [scanCode, setScanCode] = useState('');
-  const [includeHistory, setIncludeHistory] = useState(false);
-  const [loading, setLoading] = useState(false);
-  const [toast, setToast] = useState(null);
+  const [selectedWarehouse, setSelectedWarehouse] = useState('');
+  const [dailyBoard, setDailyBoard] = useState([]);
+  const [posSettings, setPosSettings] = useState({
+    scalePrefix: '20',
+    scalePluLength: 5,
+    scaleWeightDivisor: 1000,
+    enableAudio: true,
+    enableTts: false,
+    bankBin: '970436',
+    bankAccountNo: '',
+    bankAccountName: '',
+  });
 
-  const [calcForm, setCalcForm] = useState(() => ({
-    formulaType: profile.formulaType,
-    lineType: 'SALE', // SALE | BUYBACK
-    productRef: '',
-    variantRef: '',
-    matchedCode: '',
-    itemCode: '',
-    itemName: '',
-    unitCode: profile.defaultUnit,
-    baseUnitCode: profile.defaultUnit,
-    conversionFactor: 1,
-    buyPrice: 0,
-    goldPurityPercent: primaryInd === 'IND-JEWELRY' ? 99.99 : '',
-    goldAgeLabel: primaryInd === 'IND-JEWELRY' ? '24K (9999)' : '',
-    applyPurityFactor: false,
-    wastagePercent: 0,
-    discountAmount: 0,
-    certOrBatch: '',
-    ...profile.defaultForm,
-  }));
-
-  const [cart, setCart] = useState([]);
-  const [customerName, setCustomerName] = useState('Khách lẻ tại quầy');
-  const [customerPhone, setCustomerPhone] = useState('');
-  const [customerIdCard, setCustomerIdCard] = useState('');
-  const [paymentMethod, setPaymentMethod] = useState('CASH');
+  const [rows, setRows] = useState([]);
+  const [selectedCustomer, setSelectedCustomer] = useState(null);
+  const [orderDiscount, setOrderDiscount] = useState(0);
+  const [paymentMethod, setPaymentMethod] = useState('CASH'); // CASH | VIETQR | CARD | SPLIT
+  const [payoutMethod, setPayoutMethod] = useState('CASH_PAYOUT'); // CASH_PAYOUT | BANK_TRANSFER_OUT
+  const [splitSecondMethod, setSplitSecondMethod] = useState('VIETQR');
+  const [splitFirstAmount, setSplitFirstAmount] = useState('');
   const [tenderedAmount, setTenderedAmount] = useState('');
+  const [variantPicker, setVariantPicker] = useState(null);
+  const [heldOrders, setHeldOrders] = useState(() => {
+    try {
+      const raw = localStorage.getItem(holdStorageKey);
+      return raw ? JSON.parse(raw) : [];
+    } catch {
+      return [];
+    }
+  });
+
   const [submitting, setSubmitting] = useState(false);
-  const [lastOrder, setLastOrder] = useState(null);
+  const [feedback, setFeedback] = useState(null);
+  const [receiptData, setReceiptData] = useState(null);
 
-  const [newSched, setNewSched] = useState(() => ({
-    itemCode: '',
-    itemName: '',
-    unitCode: profile.defaultUnit,
-    buyPrice: '',
-    sellPrice: '',
-    pricingMode: profile.defaultPricingMode,
-    effectiveFromLocal: new Date().toISOString().slice(0, 16),
-    effectiveToLocal: '',
-    note: '',
-  }));
-
-  const [newFormula, setNewFormula] = useState(() => ({
-    formulaCode: '',
-    formulaName: '',
-    formulaType: profile.formulaType,
-    expressionText: profile.defaultExpression,
-    defaultUnitCode: profile.defaultUnit,
-    defaultLaborFee: profile.defaultForm.laborFee,
-    defaultStoneFee: profile.defaultForm.stoneFee,
-    defaultCraftFee: profile.defaultForm.craftFee,
-    defaultPrepFee: profile.defaultForm.prepFee,
-    defaultWastagePct: 0,
-    defaultTaxRate: profile.defaultForm.taxRate,
-  }));
-
-  const showToast = (type, text) => {
-    setToast({ type, text });
-    setTimeout(() => setToast(null), 5000);
-  };
-
-  const loadData = useCallback(async () => {
-    setLoading(true);
+  // Persist held orders
+  useEffect(() => {
     try {
-      const [schedData, formData, whData, prodPaged] = await Promise.all([
-        catalogService.getPriceSchedules({ industryCode: primaryInd, includeHistory }).catch(() => []),
-        catalogService.getPricingFormulas({ industryCode: primaryInd, includeInactive: false }).catch(() => []),
+      localStorage.setItem(holdStorageKey, JSON.stringify(heldOrders));
+    } catch {
+      // ignore quota
+    }
+  }, [holdStorageKey, heldOrders]);
+
+  // Setup BroadcastChannel for Dual-purpose Customer Display (B3)
+  useEffect(() => {
+    if (typeof BroadcastChannel === 'undefined') return undefined;
+    const ch = new BroadcastChannel(POS_DISPLAY_CHANNEL_NAME);
+    displayChannelRef.current = ch;
+    return () => {
+      ch.close();
+      displayChannelRef.current = null;
+    };
+  }, []);
+
+  const loadPosBootstrap = useCallback(async () => {
+    try {
+      const [prodRes, whList, boardRes, effSettings] = await Promise.all([
+        catalogService.getProductsPaged({ page: 1, pageSize: 80 }),
         inventoryService.getWarehouses().catch(() => []),
-        catalogService.getProductsPaged({ page: 1, pageSize: 100, industryCode: primaryInd }).catch(() => ({ items: [] })),
+        catalogService.getDailyPriceBoard({}).catch(() => ({ items: [] })),
+        settingsService.getEffective().catch(() => []),
       ]);
-      setSchedules(Array.isArray(schedData) ? schedData : []);
-      setFormulas(Array.isArray(formData) ? formData : []);
-      setWarehouses(Array.isArray(whData) ? whData : []);
-      setCatalogProducts(Array.isArray(prodPaged?.items) ? prodPaged.items : []);
-    } finally {
-      setLoading(false);
-    }
-  }, [primaryInd, includeHistory]);
-
-  const handleLookupCatalogItem = async () => {
-    if (!scanCode.trim()) return;
-    try {
-      const hit = await catalogService.lookupByCode(scanCode.trim());
-      if (!hit) return;
-      const chosenVar = hit.variantId
-        ? hit
-        : (hit.variants && hit.variants.length > 0 ? { ...hit, ...hit.variants[0] } : hit);
-      setCalcForm((prev) => ({
-        ...prev,
-        productRef: hit.productId,
-        variantRef: chosenVar.variantId || '',
-        matchedCode: hit.matchedCode || scanCode.trim().toUpperCase(),
-        itemCode: chosenVar.skuCode || hit.productCode,
-        itemName: chosenVar.variantName || hit.productName,
-        unitCode: hit.baseUnitCode || prev.unitCode,
-        baseUnitCode: hit.baseUnitCode || prev.unitCode,
-        unitPrice: Number(chosenVar.scheduleSellPrice ?? chosenVar.currentPrice ?? prev.unitPrice),
-        buyPrice: Number(chosenVar.scheduleBuyPrice ?? chosenVar.buyPrice ?? prev.buyPrice),
-        goldPurityPercent: chosenVar.scheduleGoldPurityPercent ?? prev.goldPurityPercent,
+      setProducts(prodRes?.items || []);
+      const normWh = (Array.isArray(whList) ? whList : []).map((w) => ({
+        warehouseCode: w.warehouseCode || w.WarehouseCode,
+        warehouseName: w.warehouseName || w.WarehouseName,
       }));
-      showToast('success', `Đã gắn định danh SP thật (${hit.productCode}) từ ${hit.matchedScope === 'BRANCH' ? 'mã chi nhánh' : 'mã chung'}.`);
-    } catch (err) {
-      showToast('error', err?.message || 'Không tra cứu được mã sản phẩm.');
+      setWarehouses(normWh);
+      if (normWh.length > 0) {
+        setSelectedWarehouse((prev) => (normWh.some((w) => w.warehouseCode === prev) ? prev : normWh[0].warehouseCode));
+      }
+      setDailyBoard(boardRes?.items || []);
+
+      const settingMap = {};
+      (Array.isArray(effSettings) ? effSettings : []).forEach((s) => {
+        const k = String(s.settingKey ?? s.SettingKey ?? '').toLowerCase();
+        const v = s.value ?? s.Value ?? s.effectiveValue ?? '';
+        if (k) settingMap[k] = String(v);
+      });
+      setPosSettings((prev) => ({
+        ...prev,
+        scalePrefix: settingMap['pos.scalebarcodeprefix'] || prev.scalePrefix,
+        scalePluLength: Number(settingMap['pos.scaleplulength'] || prev.scalePluLength),
+        scaleWeightDivisor: Number(settingMap['pos.scaleweightdivisor'] || prev.scaleWeightDivisor),
+        enableAudio: settingMap['pos.enableaudiofeedback'] !== 'false',
+        bankBin: settingMap['payment.bankbin'] || prev.bankBin,
+        bankAccountNo: settingMap['payment.bankaccountno'] || '',
+        bankAccountName: settingMap['payment.bankaccountname'] || '',
+      }));
+    } catch {
+      // keep existing state
     }
-  };
+  }, []);
 
   useEffect(() => {
-    loadData();
-  }, [loadData, activeOrgId]);
+    loadPosBootstrap();
+  }, [loadPosBootstrap, activeOrgId]);
 
-  const liveCalc = useMemo(() => computeFormulaLocal(calcForm), [calcForm]);
+  const scheduleMap = useMemo(() => {
+    const m = {};
+    dailyBoard.forEach((it) => {
+      if (it.itemCode) m[it.itemCode.toUpperCase()] = it;
+    });
+    return m;
+  }, [dailyBoard]);
 
-  const applyScheduleToCalculator = (sched) => {
-    const matchedFormula = formulas[0];
-    setCalcForm((prev) => ({
-      ...prev,
-      formulaType: profile.formulaType,
-      itemCode: prev.itemCode || sched.itemCode,
-      itemName: prev.productRef ? prev.itemName : sched.itemName,
-      unitCode: sched.unitCode || profile.defaultUnit,
-      unitPrice: Number(sched.sellPrice || 0),
-      buyPrice: Number(sched.buyPrice || 0),
-      goldPurityPercent: sched.goldPurityPercent ?? prev.goldPurityPercent,
-      weight: profile.defaultForm.weight,
-      laborFee: matchedFormula ? Number(matchedFormula.defaultLaborFee || 0) : profile.defaultForm.laborFee,
-      stoneFee: matchedFormula ? Number(matchedFormula.defaultStoneFee || 0) : profile.defaultForm.stoneFee,
-      craftFee: matchedFormula ? Number(matchedFormula.defaultCraftFee || 0) : profile.defaultForm.craftFee,
-      prepFee: matchedFormula ? Number(matchedFormula.defaultPrepFee || 0) : profile.defaultForm.prepFee,
-      taxRate: matchedFormula ? Number(matchedFormula.defaultTaxRate || 0) : profile.defaultForm.taxRate,
-    }));
-  };
+  // Compute every row reactively via client formulaCalcEngine (matches backend 1-1)
+  const computedRows = useMemo(() => {
+    return rows.map((r) => {
+      const calc = calculateFormulaLine(r);
+      return { ...r, calc };
+    });
+  }, [rows]);
 
-  const applyFormulaTemplate = (tpl) => {
-    setCalcForm((prev) => ({
-      ...prev,
-      formulaType: tpl.formulaType || profile.formulaType,
-      unitCode: tpl.defaultUnitCode || prev.unitCode,
-      laborFee: Number(tpl.defaultLaborFee || 0),
-      stoneFee: Number(tpl.defaultStoneFee || 0),
-      craftFee: Number(tpl.defaultCraftFee || 0),
-      prepFee: Number(tpl.defaultPrepFee || 0),
-      wastagePercent: Number(tpl.defaultWastagePct || 0),
-      taxRate: Number(tpl.defaultTaxRate || 0),
-    }));
-  };
+  const summary = useMemo(() => {
+    let saleSubTotal = 0;
+    let saleDiscount = 0;
+    let saleTax = 0;
+    let saleGrandTotal = 0;
+    let buybackTotal = 0;
+    let hasErrors = false;
 
-  const handleAddCalculatedLine = async () => {
-    if (!calcForm.productRef || !calcForm.variantRef) {
-      showToast('error', 'Vui lòng quét mã hoặc chọn đúng Sản phẩm/Biến thể danh mục (ProductRef & VariantRef) trước khi thêm vào phiếu.');
-      return;
-    }
-    if (!calcForm.itemName.trim()) {
-      showToast('error', 'Vui lòng chọn mặt hàng từ bảng giá hoặc nhập tên sản phẩm.');
-      return;
-    }
-    if (Number(calcForm.weight) <= 0) {
-      showToast('error', 'Trọng lượng / số lượng phải lớn hơn 0.');
-      return;
-    }
-
-    let verified = liveCalc;
-    try {
-      if (calcForm.lineType === 'BUYBACK') {
-        const serverBuyback = await catalogService.calculateBuybackPrice({
-          itemName: calcForm.itemName.trim(),
-          unitCode: calcForm.unitCode,
-          weight: Number(calcForm.weight),
-          buyPrice: Number(calcForm.buyPrice),
-          goldPurityPercent: calcForm.goldPurityPercent !== '' ? Number(calcForm.goldPurityPercent) : null,
-          goldAgeLabel: calcForm.goldAgeLabel || null,
-          applyPurityFactor: Boolean(calcForm.applyPurityFactor),
-          deductionAmount: Number(calcForm.discountAmount) || 0,
-        });
-        if (serverBuyback) {
-          verified = {
-            ...liveCalc,
-            taxable: Number(serverBuyback.netBuybackAmount),
-            taxAmount: 0,
-            grandTotal: Number(serverBuyback.netBuybackAmount),
-            effectiveUnitPrice: Number(serverBuyback.effectiveBuyPrice),
-            breakdownText: serverBuyback.breakdownText,
-          };
-        }
+    computedRows.forEach((r) => {
+      if (r.calc.validationError) hasErrors = true;
+      if (r.lineType === 'BUYBACK') {
+        buybackTotal += r.calc.lineTotal;
       } else {
-        const serverCalc = await catalogService.calculateFormulaPrice({
-          formulaType: profile.formulaType,
-          itemName: calcForm.itemName.trim(),
-          unitCode: calcForm.unitCode,
-          baseUnitCode: calcForm.baseUnitCode || calcForm.unitCode,
-          conversionFactor: Number(calcForm.conversionFactor) || 1,
-          weight: Number(calcForm.weight),
-          unitPrice: Number(calcForm.unitPrice),
-          goldPurityPercent: calcForm.goldPurityPercent !== '' ? Number(calcForm.goldPurityPercent) : null,
-          goldAgeLabel: calcForm.goldAgeLabel || null,
-          applyPurityFactor: Boolean(calcForm.applyPurityFactor),
-          wastagePercent: Number(calcForm.wastagePercent) || 0,
-          laborFee: Number(calcForm.laborFee) || 0,
-          stoneFee: Number(calcForm.stoneFee) || 0,
-          craftFee: Number(calcForm.craftFee) || 0,
-          prepFee: Number(calcForm.prepFee) || 0,
-          discountAmount: Number(calcForm.discountAmount) || 0,
-          taxRate: Number(calcForm.taxRate) || 0,
-        });
-        if (serverCalc) {
-          verified = {
-            ...liveCalc,
-            taxable: Number(serverCalc.taxableAmount),
-            taxAmount: Number(serverCalc.taxAmount),
-            grandTotal: Number(serverCalc.grandTotal),
-            effectiveUnitPrice: Number(serverCalc.effectiveUnitPrice),
-            breakdownText: serverCalc.breakdownText,
-          };
-        }
+        saleSubTotal += r.calc.subTotalBeforeDiscount;
+        saleDiscount += r.calc.discountAmount;
+        saleTax += r.calc.taxAmount;
+        saleGrandTotal += r.calc.lineTotal;
       }
-    } catch {
-      // Fallback sang liveCalc đồng nhất công thức
+    });
+
+    const effOrderDiscount = Math.min(Math.max(0, Number(orderDiscount) || 0), saleGrandTotal);
+    const netSale = Math.max(0, saleGrandTotal - effOrderDiscount);
+    const netSettlement = netSale - buybackTotal;
+    const transactionType =
+      saleGrandTotal > 0 && buybackTotal > 0
+        ? 'TRADE_IN'
+        : buybackTotal > 0
+          ? 'BUYBACK'
+          : 'SALE';
+
+    return {
+      saleSubTotal,
+      saleDiscount: saleDiscount + effOrderDiscount,
+      saleTax,
+      saleGrandTotal: netSale,
+      buybackTotal,
+      netSettlement,
+      transactionType,
+      hasErrors,
+    };
+  }, [computedRows, orderDiscount]);
+
+  // Broadcast live cart updates to Customer Display (B3 — strictly sanitized, 0 cost fields!)
+  useEffect(() => {
+    if (!displayChannelRef.current) return;
+    if (computedRows.length === 0) {
+      displayChannelRef.current.postMessage({ type: 'IDLE', orgCode });
+      return;
+    }
+    const qrAmount =
+      paymentMethod === 'VIETQR'
+        ? summary.netSettlement
+        : paymentMethod === 'SPLIT' && splitSecondMethod === 'VIETQR'
+          ? Math.max(0, summary.netSettlement - (Number(splitFirstAmount) || 0))
+          : 0;
+
+    displayChannelRef.current.postMessage({
+      type: qrAmount > 0 ? 'PAYMENT_QR' : 'CART_UPDATE',
+      orgCode,
+      orgName: activeOrg?.organizationName || orgCode,
+      customerName: selectedCustomer?.fullName || selectedCustomer?.FullName || 'Khách lẻ',
+      items: computedRows.map((r) => ({
+        id: r.id,
+        name: r.productName,
+        qty: r.calc.effectiveWeight,
+        unitCode: r.unitCode,
+        unitPrice: r.unitPrice,
+        lineType: r.lineType,
+        lineTotal: r.calc.lineTotal,
+      })),
+      subTotal: summary.saleSubTotal,
+      discountTotal: summary.saleDiscount,
+      taxAmount: summary.saleTax,
+      buybackTotal: summary.buybackTotal,
+      netSettlementAmount: summary.netSettlement,
+      vietQr:
+        qrAmount > 0 && posSettings.bankAccountNo
+          ? {
+              bankBin: posSettings.bankBin,
+              bankAccountNo: posSettings.bankAccountNo,
+              bankAccountName: posSettings.bankAccountName,
+              amount: qrAmount,
+              addInfo: `POS ${orgCode}`,
+            }
+          : null,
+    });
+  }, [computedRows, summary, orgCode, activeOrg?.organizationName, selectedCustomer, paymentMethod, splitSecondMethod, splitFirstAmount, posSettings]);
+
+  const addHitToGrid = useCallback(
+    (hit, forcedQty = null) => {
+      const row = buildInitialRow(hit, scheduleMap, newRowType, forcedQty);
+      if (!row.productRef || !row.variantRef) {
+        playScanErrorBuzz(posSettings.enableAudio);
+        setFeedback({ type: 'error', text: `Không thể thêm "${hit.productName}" vì thiếu biến thể hoạt động.` });
+        return;
+      }
+      setRows((prev) => [...prev, row]);
+      playScanSuccessBeep(posSettings.enableAudio);
+      setFeedback({
+        type: 'success',
+        text: `Đã thêm [${row.lineType === 'BUYBACK' ? 'THU MUA' : 'BÁN'}] ${row.productName} (${row.calculationMode}${forcedQty != null ? ` · Cân ${forcedQty} ${row.unitCode}` : ''}).`,
+      });
+    },
+    [scheduleMap, newRowType, posSettings.enableAudio]
+  );
+
+  const handleScanOrSearch = async (e) => {
+    e?.preventDefault();
+    const raw = scanText.trim();
+    if (!raw) return;
+
+    // Benchmark B1: Kiểm tra mã vạch cân điện tử EAN-13 trước
+    const scaleParsed = parseScaleEan13(raw, {
+      prefix: posSettings.scalePrefix,
+      pluLength: posSettings.scalePluLength,
+      weightDivisor: posSettings.scaleWeightDivisor,
+    });
+
+    const lookupCandidates = scaleParsed.isScaleBarcode
+      ? [scaleParsed.pluCode, scaleParsed.pluTrimmed, raw]
+      : [raw];
+
+    let foundHit = null;
+    let lastError = null;
+    for (const code of lookupCandidates) {
+      try {
+        const hit = await catalogService.lookupByCode(code);
+        if (hit) {
+          foundHit = hit;
+          break;
+        }
+      } catch (err) {
+        lastError = err;
+        if (err?.errorCode === 'ERR_AMBIGUOUS_CODE' || err?.status === 403) break;
+      }
     }
 
-    setCart((prev) => [
-      ...prev,
-      {
-        lineKey: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-        ...calcForm,
-        itemCode: calcForm.itemCode || calcForm.matchedCode,
-        taxableAmount: verified.taxable,
-        taxAmount: verified.taxAmount,
-        grandTotal: verified.grandTotal,
-        effectiveUnitPrice: verified.effectiveUnitPrice,
-        breakdownText: verified.breakdownText,
-      },
-    ]);
-    showToast(
-      'success',
-      `Đã thêm [${calcForm.lineType === 'BUYBACK' ? 'THU MUA' : 'BÁN'}] "${calcForm.itemName}" (${formatVnd(verified.grandTotal)}) vào phiếu.`
+    if (!foundHit) {
+      playScanErrorBuzz(posSettings.enableAudio);
+      setFeedback({ type: 'error', text: lastError?.message || `Không tìm thấy sản phẩm với mã "${raw}".` });
+      return;
+    }
+
+    if (foundHit.requiresVariantSelection || foundHit.resolutionStatus === 'REQUIRES_VARIANT_SELECTION') {
+      setVariantPicker({ hit: foundHit, forcedQty: scaleParsed.isScaleBarcode ? scaleParsed.weight : null });
+      return;
+    }
+
+    addHitToGrid(foundHit, scaleParsed.isScaleBarcode ? scaleParsed.weight : null);
+    setScanText('');
+  };
+
+  const updateRow = (id, patch) => {
+    setRows((prev) => prev.map((r) => (r.id === id ? { ...r, ...patch } : r)));
+  };
+
+  const handleScheduleChange = (rowId, schedCode) => {
+    const s = scheduleMap[schedCode];
+    setRows((prev) =>
+      prev.map((r) => {
+        if (r.id !== rowId) return r;
+        if (!s) return { ...r, scheduleItemCode: '' };
+        return {
+          ...r,
+          scheduleItemCode: s.itemCode,
+          scheduleUnitCode: s.unitCode,
+          schedulePriceSourceStatus: s.priceSourceStatus,
+          unitPrice: r.lineType === 'BUYBACK' ? Number(s.buyPrice || 0) : Number(s.sellPrice || 0),
+          goldPurityPercent: s.goldPurityPercent ?? r.goldPurityPercent,
+        };
+      })
     );
   };
 
-  const cartSummary = useMemo(() => {
-    const saleLines = cart.filter((i) => i.lineType !== 'BUYBACK');
-    const buybackLines = cart.filter((i) => i.lineType === 'BUYBACK');
-    const subTotal = saleLines.reduce((s, i) => s + i.taxableAmount, 0);
-    const totalTax = saleLines.reduce((s, i) => s + i.taxAmount, 0);
-    const grandTotal = saleLines.reduce((s, i) => s + i.grandTotal, 0);
-    const buybackTotal = buybackLines.reduce((s, i) => s + i.grandTotal, 0);
-    const netSettlement = grandTotal - buybackTotal;
-    const transactionType = saleLines.length > 0 && buybackLines.length > 0
-      ? 'TRADE_IN'
-      : (buybackLines.length > 0 ? 'BUYBACK' : 'SALE');
-    return { subTotal, totalTax, grandTotal, buybackTotal, netSettlement, transactionType };
-  }, [cart]);
+  const handleHoldCurrent = useCallback(() => {
+    if (rows.length === 0 || heldOrders.length >= 5) return;
+    const holdEntry = {
+      id: `hold-${Date.now()}`,
+      createdAt: new Date().toLocaleTimeString('vi-VN'),
+      label: `${selectedCustomer?.fullName || selectedCustomer?.FullName || 'Khách lẻ'} (${rows.length} dòng)`,
+      itemCount: rows.length,
+      rows,
+      selectedCustomer,
+      orderDiscount,
+    };
+    setHeldOrders((prev) => [...prev, holdEntry]);
+    setRows([]);
+    setSelectedCustomer(null);
+    setOrderDiscount(0);
+    setFeedback({ type: 'success', text: `Đã lưu tạm đơn hàng (${holdEntry.label}).` });
+  }, [rows, heldOrders.length, selectedCustomer, orderDiscount]);
 
-  const handleCheckoutFormulaOrder = async () => {
-    if (cart.length === 0) return;
-    if (profile.requireIdCard && !customerIdCard.trim()) {
-      showToast('error', 'Ngành Vàng bạc / Đá quý bắt buộc nhập Số CCCD của khách mua để in phiếu đảm bảo.');
+  const handleRestoreHold = (holdId) => {
+    const target = heldOrders.find((h) => h.id === holdId);
+    if (!target) return;
+    setRows(target.rows || []);
+    setSelectedCustomer(target.selectedCustomer || null);
+    setOrderDiscount(target.orderDiscount || 0);
+    setHeldOrders((prev) => prev.filter((h) => h.id !== holdId));
+    setFeedback({ type: 'success', text: `Đã khôi phục đơn treo: ${target.label}.` });
+  };
+
+  const handleCheckout = useCallback(async () => {
+    if (computedRows.length === 0) {
+      setFeedback({ type: 'error', text: 'Vui lòng quét hoặc thêm ít nhất 1 mặt hàng vào lưới POS.' });
+      return;
+    }
+    if (summary.hasErrors) {
+      setFeedback({ type: 'error', text: 'Có dòng hàng bị lỗi nhập liệu (VD: TLH > TLT). Hãy sửa trước khi thanh toán.' });
       return;
     }
 
+    const absSettlement = Math.abs(summary.netSettlement);
+    const isStorePays = summary.netSettlement < 0;
+
+    if (!isStorePays && paymentMethod === 'SPLIT') {
+      const p1 = Number(splitFirstAmount) || 0;
+      if (p1 <= 0 || p1 >= absSettlement) {
+        setFeedback({ type: 'error', text: 'Thanh toán hỗn hợp (Split Payment) cần nhập số tiền đợt 1 lớn hơn 0 và nhỏ hơn tổng cần thu.' });
+        return;
+      }
+    }
+
     setSubmitting(true);
+    setFeedback(null);
     try {
-      const whCode = warehouses[0]?.warehouseCode || warehouses[0]?.WarehouseCode || activeOrg?.organizationCode || 'WH-MAIN';
-      const formulaNotes = cart.map((i, idx) => `#${idx + 1} [${i.lineType || 'SALE'}] ${i.itemName}: ${i.breakdownText}${i.certOrBatch ? ` [Mã: ${i.certOrBatch}]` : ''}`);
+      const custName = selectedCustomer?.fullName || selectedCustomer?.FullName || 'Khách lẻ';
+      const custPhone = selectedCustomer?.phone || selectedCustomer?.Phone || null;
+      const custIdNo = selectedCustomer?.identityNo || selectedCustomer?.IdentityNo || null;
+      const custAddr =
+        selectedCustomer?.permanentAddress ||
+        selectedCustomer?.PermanentAddress ||
+        selectedCustomer?.addressLine ||
+        selectedCustomer?.AddressLine ||
+        null;
 
       const orderRes = await orderService.createOrder({
         organizationId: activeOrgId,
         channel: 'POS_FORMULA',
-        transactionType: cartSummary.transactionType,
-        warehouseRef: whCode,
-        customerName: customerName.trim() || 'Khách lẻ tại quầy',
-        customerPhone: customerPhone.trim() || null,
-        orderDiscountAmount: 0,
+        transactionType: summary.transactionType,
+        warehouseRef: selectedWarehouse || warehouses[0]?.warehouseCode || 'HCM-MAIN',
+        customerRef: selectedCustomer?.customerCode || selectedCustomer?.CustomerCode || null,
+        customerName: custName,
+        customerPhone: custPhone,
+        shippingAddress: custAddr,
+        orderDiscountAmount: Math.max(0, Number(orderDiscount) || 0),
         shippingFee: 0,
         notes: [
-          `POS Công thức / ${cartSummary.transactionType} (${paymentMethod})`,
-          customerIdCard.trim() ? `CCCD=${customerIdCard.trim()}` : null,
-          ...formulaNotes,
-        ].filter(Boolean).join(' | '),
-        createdBy: adminUser?.username || 'formula-pos',
-        lines: cart.map((item) => {
-          const qtyVal = Number(item.weight);
-          const convFactor = Number(item.conversionFactor) || 1;
-          const isBuyback = item.lineType === 'BUYBACK';
-          const perUnitAmount = qtyVal > 0 ? Math.round((item.taxableAmount / qtyVal) * 100) / 100 : item.taxableAmount;
+          `POS_FORMULA (${summary.transactionType})`,
+          custIdNo ? `CCCD=${custIdNo}` : null,
+        ]
+          .filter(Boolean)
+          .join(' | '),
+        createdBy: adminUser?.username || 'cashier-pos',
+        lines: computedRows.map((r) => {
+          // DEF-V8-002 & DEF-V8-004: Dùng subTotalBeforeDiscount/qty làm unitPrice (tránh Double-Discount) & chuẩn hóa VAT % [0..30]
+          const lineAmounts = buildOrderLinePayloadAmounts(r.calc, r.unitPrice, r.taxRate, r.lineType);
           return {
-            warehouseRef: whCode,
-            lineType: isBuyback ? 'BUYBACK' : 'SALE',
-            productRef: item.productRef,
-            variantRef: item.variantRef,
-            skuCode: item.itemCode,
-            matchedCodeSnapshot: item.matchedCode || item.itemCode,
-            productNameSnapshot: `${item.itemName} (${qtyVal} ${item.unitCode})`,
-            unitCodeSnapshot: item.unitCode,
-            baseUnitCodeSnapshot: item.baseUnitCode || item.unitCode,
-            conversionFactorSnapshot: convFactor,
-            baseQtySnapshot: qtyVal * convFactor,
-            pricingModeSnapshot: isBuyback ? 'JEWELRY_BUYBACK' : (item.formulaType || profile.formulaType),
+            warehouseRef: selectedWarehouse || warehouses[0]?.warehouseCode || 'HCM-MAIN',
+            lineType: r.lineType,
+            productRef: r.productRef,
+            variantRef: r.variantRef,
+            skuCode: r.skuCode,
+            matchedCodeSnapshot: r.matchedCode || r.skuCode,
+            productNameSnapshot: r.productName,
+            unitCodeSnapshot: r.unitCode,
+            baseUnitCodeSnapshot: r.baseUnitCode || r.unitCode,
+            conversionFactorSnapshot: 1,
+            baseQtySnapshot: r.calc.effectiveWeight,
+            pricingModeSnapshot: r.calculationMode,
             pricingParametersJson: JSON.stringify({
-              lineType: isBuyback ? 'BUYBACK' : 'SALE',
-              formulaType: item.formulaType,
-              weight: qtyVal,
-              unitCode: item.unitCode,
-              sellUnitPrice: Number(item.unitPrice) || 0,
-              buyPrice: Number(item.buyPrice) || 0,
-              effectiveUnitPrice: Number(item.effectiveUnitPrice) || 0,
-              goldPurityPercent: item.goldPurityPercent !== '' ? Number(item.goldPurityPercent) : null,
-              goldAgeLabel: item.goldAgeLabel || null,
-              applyPurityFactor: Boolean(item.applyPurityFactor),
-              laborFee: Number(item.laborFee) || 0,
-              stoneFee: Number(item.stoneFee) || 0,
-              craftFee: Number(item.craftFee) || 0,
-              prepFee: Number(item.prepFee) || 0,
-              wastagePercent: Number(item.wastagePercent) || 0,
-              discountAmount: Number(item.discountAmount) || 0,
-              certOrBatch: item.certOrBatch || null,
-              breakdownText: item.breakdownText,
+              calculationMode: r.calculationMode,
+              formulaCode: r.formulaCode,
+              scheduleItemCode: r.scheduleItemCode,
+              scheduleUnitCode: r.scheduleUnitCode,
+              totalWeight: r.calc.totalWeight,
+              stoneWeight: r.calc.stoneWeight,
+              goldWeight: r.calc.goldWeight,
+              goldPurityPercent: r.goldPurityPercent,
+              laborFee: r.laborFee,
+              stoneFee: r.stoneFee,
+              craftFee: r.craftFee,
+              prepFee: r.prepFee,
             }),
-            qty: qtyVal,
-            originalUnitPrice: perUnitAmount,
-            unitPrice: perUnitAmount,
-            unitCostSnapshot: isBuyback ? perUnitAmount : undefined,
-            lineDiscount: 0,
-            taxRate: isBuyback ? 0 : (Number(item.taxRate) || 0) * 100,
+            qty: lineAmounts.qty,
+            originalUnitPrice: r.unitPrice,
+            unitPrice: lineAmounts.unitPrice,
+            lineDiscount: lineAmounts.lineDiscount,
+            taxRate: lineAmounts.taxRate,
           };
         }),
       });
 
       const created = orderRes?.data;
-      const netSettle = Number(created?.netSettlementAmount ?? cartSummary.netSettlement);
+      const recordedPayments = [];
+      let changeAmt = 0;
+      let autoIssueWarn = '';
 
-      if (netSettle > 0) {
-        await orderService.recordPayment({
-          orderId: created.orderId,
-          paymentMethod,
-          providerName: paymentMethod === 'CASH' ? 'POS_CASH' : paymentMethod,
-          expectedAmount: netSettle,
-          actualReceivedAmount: netSettle,
-          tenderedAmount: paymentMethod === 'CASH' ? Math.max(netSettle, Number(tenderedAmount) || netSettle) : null,
-          gatewayFee: 0,
-          createdBy: adminUser?.username || 'formula-pos',
-        });
+      if (absSettlement > 0) {
+        if (isStorePays) {
+          const payRes = await orderService.recordPayment({
+            orderId: created.orderId,
+            paymentMethod: payoutMethod,
+            paymentDirection: 'OUTBOUND',
+            providerName: payoutMethod,
+            expectedAmount: absSettlement,
+            actualReceivedAmount: absSettlement,
+            createdBy: adminUser?.username || 'cashier-pos',
+          });
+          recordedPayments.push({ method: payoutMethod, amount: absSettlement });
+          autoIssueWarn = payRes?.data?.autoIssueWarning || '';
+        } else if (paymentMethod === 'SPLIT') {
+          const leg1 = Math.round(Number(splitFirstAmount) || 0);
+          const leg2 = Math.max(0, absSettlement - leg1);
+          await orderService.recordPayment({
+            orderId: created.orderId,
+            paymentMethod: 'CASH',
+            paymentDirection: 'INBOUND',
+            providerName: 'POS_CASH',
+            expectedAmount: leg1,
+            actualReceivedAmount: leg1,
+            tenderedAmount: leg1,
+            createdBy: adminUser?.username || 'cashier-pos',
+          });
+          const pay2 = await orderService.recordPayment({
+            orderId: created.orderId,
+            paymentMethod: splitSecondMethod,
+            paymentDirection: 'INBOUND',
+            providerName: splitSecondMethod,
+            expectedAmount: leg2,
+            actualReceivedAmount: leg2,
+            createdBy: adminUser?.username || 'cashier-pos',
+          });
+          recordedPayments.push({ method: 'CASH', amount: leg1 }, { method: splitSecondMethod, amount: leg2 });
+          autoIssueWarn = pay2?.data?.autoIssueWarning || '';
+        } else {
+          const payRes = await orderService.recordPayment({
+            orderId: created.orderId,
+            paymentMethod,
+            paymentDirection: 'INBOUND',
+            providerName: paymentMethod === 'CASH' ? 'POS_CASH' : paymentMethod,
+            expectedAmount: absSettlement,
+            actualReceivedAmount: absSettlement,
+            tenderedAmount: paymentMethod === 'CASH' ? Math.max(absSettlement, Number(tenderedAmount) || absSettlement) : null,
+            createdBy: adminUser?.username || 'cashier-pos',
+          });
+          changeAmt = Number(payRes?.data?.changeAmount || 0);
+          autoIssueWarn = payRes?.data?.autoIssueWarning || '';
+          recordedPayments.push({ method: paymentMethod, amount: absSettlement });
+        }
       }
 
-      setLastOrder({
-        orderNo: created?.orderNo || created?.orderId,
-        transactionType: cartSummary.transactionType,
-        customerName: customerName.trim() || 'Khách lẻ tại quầy',
-        lines: [...cart],
-        grandTotal: Number(created?.grandTotal ?? cartSummary.grandTotal),
-        buybackTotal: Number(created?.buybackTotal ?? cartSummary.buybackTotal),
-        netSettlementAmount: netSettle,
-        createdAt: new Date().toLocaleString('vi-VN'),
+      playScanSuccessBeep(posSettings.enableAudio);
+      speakPaymentConfirmed(absSettlement, posSettings.enableTts);
+
+      displayChannelRef.current?.postMessage({
+        type: 'ORDER_COMPLETED',
+        orgCode,
+        orderNo: created?.orderNo,
+        netSettlementAmount: summary.netSettlement,
       });
-      setCart([]);
+
+      setReceiptData({
+        orgName: activeOrg?.organizationName || orgCode,
+        orgAddress: activeOrg?.headquarters || '',
+        orgHotline: activeOrg?.hotline || '',
+        orderNo: created?.orderNo,
+        createdAt: new Date().toLocaleString('vi-VN'),
+        cashier: adminUser?.fullName || adminUser?.username || 'Thu ngân',
+        customer: selectedCustomer,
+        lines: computedRows.map((r) => ({
+          id: r.id,
+          lineType: r.lineType,
+          productName: r.productName,
+          totalWeight: r.calc.totalWeight,
+          stoneWeight: r.calc.stoneWeight,
+          goldWeight: r.calc.goldWeight,
+          qty: r.calc.effectiveWeight,
+          unitCode: r.unitCode,
+          unitPrice: r.unitPrice,
+          goldPurityPercent: r.goldPurityPercent,
+          laborFee: r.laborFee,
+          stoneFee: r.stoneFee,
+          craftFee: r.craftFee,
+          prepFee: r.prepFee,
+          lineTotal: r.calc.lineTotal,
+        })),
+        subTotal: summary.saleSubTotal,
+        discountTotal: summary.saleDiscount,
+        taxAmount: summary.saleTax,
+        grandTotal: summary.saleGrandTotal,
+        buybackTotal: summary.buybackTotal,
+        netSettlementAmount: summary.netSettlement,
+        payments: recordedPayments,
+        changeAmount: changeAmt,
+      });
+
+      setFeedback({
+        type: autoIssueWarn ? 'warning' : 'success',
+        text: `Hoàn tất phiếu ${created?.orderNo} (${summary.transactionType}) · ${isStorePays ? 'Cửa hàng chi trả' : 'Đã thu'} ${fmt(absSettlement)}${autoIssueWarn ? ` · Lưu ý kho: ${autoIssueWarn}` : ' · Đã tự động xuất kho POS_FORMULA!'}`,
+      });
+      setRows([]);
+      setOrderDiscount(0);
       setTenderedAmount('');
-      showToast('success', `Đã chốt phiếu ${created?.orderNo || ''} (${cartSummary.transactionType} · Chênh lệch: ${formatVnd(netSettle)})!`);
+      setSplitFirstAmount('');
     } catch (err) {
-      showToast('error', err?.message || 'Lỗi tạo đơn hàng công thức.');
+      playScanErrorBuzz(posSettings.enableAudio);
+      setFeedback({ type: 'error', text: err?.message || 'Thanh toán thất bại.' });
     } finally {
       setSubmitting(false);
     }
-  };
+  }, [
+    computedRows,
+    summary,
+    paymentMethod,
+    payoutMethod,
+    splitFirstAmount,
+    splitSecondMethod,
+    tenderedAmount,
+    selectedCustomer,
+    activeOrgId,
+    selectedWarehouse,
+    warehouses,
+    orderDiscount,
+    adminUser,
+    posSettings.enableAudio,
+    posSettings.enableTts,
+    orgCode,
+    activeOrg,
+  ]);
 
-  const handleSaveSchedule = async (e) => {
-    e.preventDefault();
-    try {
-      await catalogService.upsertPriceSchedule({
-        industryCode: primaryInd,
-        itemCode: newSched.itemCode.trim().toUpperCase(),
-        itemName: newSched.itemName.trim(),
-        unitCode: newSched.unitCode,
-        buyPrice: Number(newSched.buyPrice) || 0,
-        sellPrice: Number(newSched.sellPrice) || 0,
-        pricingMode: newSched.pricingMode,
-        effectiveFromUtc: newSched.effectiveFromLocal ? new Date(newSched.effectiveFromLocal).toISOString() : undefined,
-        effectiveToUtc: newSched.effectiveToLocal ? new Date(newSched.effectiveToLocal).toISOString() : null,
-        note: newSched.note.trim() || null,
-      });
-      showToast('success', `Đã ban hành mức giá theo thời điểm cho "${newSched.itemName}".`);
-      setNewSched((p) => ({ ...p, itemCode: '', itemName: '', buyPrice: '', sellPrice: '', note: '' }));
-      await loadData();
-    } catch (err) {
-      showToast('error', err?.message || 'Không thể lưu bảng giá.');
-    }
-  };
+  // Keyboard Shortcuts: F2 Focus Scan, F8 Hold, F9 Pay
+  useEffect(() => {
+    const onKeyDown = (e) => {
+      if (e.key === 'F2') {
+        e.preventDefault();
+        scanInputRef.current?.focus();
+      } else if (e.key === 'F8') {
+        e.preventDefault();
+        handleHoldCurrent();
+      } else if (e.key === 'F9') {
+        e.preventDefault();
+        if (!submitting && computedRows.length > 0) handleCheckout();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [handleHoldCurrent, handleCheckout, submitting, computedRows.length]);
 
-  const handleSaveFormula = async (e) => {
-    e.preventDefault();
-    try {
-      await catalogService.upsertPricingFormula({
-        industryCode: primaryInd,
-        formulaCode: newFormula.formulaCode.trim().toUpperCase(),
-        formulaName: newFormula.formulaName.trim(),
-        formulaType: profile.formulaType,
-        expressionText: newFormula.expressionText.trim(),
-        defaultUnitCode: newFormula.defaultUnitCode,
-        defaultLaborFee: Number(newFormula.defaultLaborFee) || 0,
-        defaultStoneFee: Number(newFormula.defaultStoneFee) || 0,
-        defaultCraftFee: Number(newFormula.defaultCraftFee) || 0,
-        defaultPrepFee: Number(newFormula.defaultPrepFee) || 0,
-        defaultWastagePct: Number(newFormula.defaultWastagePct) || 0,
-        defaultTaxRate: Number(newFormula.defaultTaxRate) || 0,
-        isActive: true,
-      });
-      showToast('success', `Đã lưu mẫu công thức "${newFormula.formulaName}".`);
-      setNewFormula((p) => ({ ...p, formulaCode: '', formulaName: '' }));
-      await loadData();
-    } catch (err) {
-      showToast('error', err?.message || 'Không thể lưu công thức.');
-    }
-  };
+  const filteredQuickProducts = useMemo(() => {
+    const kw = scanText.trim().toLowerCase();
+    if (!kw) return products.slice(0, 8);
+    return products
+      .filter((p) => {
+        const hay = `${p.productCode || ''} ${p.productName || ''} ${p.sku || ''} ${p.barcode || ''}`.toLowerCase();
+        return hay.includes(kw);
+      })
+      .slice(0, 8);
+  }, [products, scanText]);
+
+  const vietQrAmount =
+    summary.netSettlement <= 0
+      ? 0
+      : paymentMethod === 'VIETQR'
+        ? summary.netSettlement
+        : paymentMethod === 'SPLIT' && splitSecondMethod === 'VIETQR'
+          ? Math.max(0, summary.netSettlement - (Number(splitFirstAmount) || 0))
+          : 0;
 
   return (
-    <div className="page-container">
-      <div className="page-header">
-        <div>
-          <h1 className="page-title" style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            <PageIcon size={24} /> {profile.pageTitle}
+    <div className="page-container" style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
+      {/* Top Compact Toolbar */}
+      <div
+        className="card"
+        style={{
+          padding: '0.75rem 1rem',
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          flexWrap: 'wrap',
+          gap: 8,
+        }}
+      >
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+          <h1 style={{ margin: 0, fontSize: '1.15rem', display: 'inline-flex', alignItems: 'center', gap: 7 }}>
+            <Scale size={20} /> {isJewelry ? 'POS Vàng & Chế tác (Grid-First)' : 'POS Cân ký & Công thức (Grid-First)'}
           </h1>
-          <p className="page-subtitle">{profile.pageSubtitle}</p>
+          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+            <Warehouse size={15} />
+            <select
+              value={selectedWarehouse}
+              onChange={(e) => setSelectedWarehouse(e.target.value)}
+              style={{ fontSize: '0.82rem', padding: '0.3rem 0.5rem' }}
+            >
+              {warehouses.map((w) => (
+                <option key={w.warehouseCode} value={w.warehouseCode}>
+                  {w.warehouseCode} — {w.warehouseName}
+                </option>
+              ))}
+            </select>
+          </div>
         </div>
-        <button type="button" className="btn-secondary" onClick={loadData} disabled={loading}>
-          <RefreshCw size={15} /> Cập nhật bảng giá
-        </button>
+
+        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+          <button
+            type="button"
+            className="btn-secondary"
+            style={{ fontSize: '0.78rem', padding: '0.32rem 0.55rem', display: 'inline-flex', alignItems: 'center', gap: 4 }}
+            onClick={() => setPosSettings((p) => ({ ...p, enableAudio: !p.enableAudio }))}
+            title="Bật/tắt âm thanh quét mã vạch"
+          >
+            {posSettings.enableAudio ? <Volume2 size={14} /> : <VolumeX size={14} />} Âm thanh
+          </button>
+          <a
+            href={`/customer-display?org=${encodeURIComponent(orgCode)}`}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="btn-secondary"
+            style={{ fontSize: '0.78rem', padding: '0.32rem 0.6rem', display: 'inline-flex', alignItems: 'center', gap: 5, textDecoration: 'none' }}
+          >
+            <Monitor size={14} /> Mở Màn hình Phụ ↗
+          </a>
+          <Link
+            to="/admin/pricing/daily-schedules"
+            className="btn-secondary"
+            style={{ fontSize: '0.78rem', padding: '0.32rem 0.6rem', display: 'inline-flex', alignItems: 'center', gap: 5, textDecoration: 'none' }}
+          >
+            <Tv size={14} /> Bảng Giá Ngày
+          </Link>
+          <Link
+            to="/admin/pricing/formulas"
+            className="btn-secondary"
+            style={{ fontSize: '0.78rem', padding: '0.32rem 0.6rem', display: 'inline-flex', alignItems: 'center', gap: 5, textDecoration: 'none' }}
+          >
+            <SlidersHorizontal size={14} /> Công thức
+          </Link>
+          <a
+            href={`/price-board?org=${encodeURIComponent(orgCode)}`}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="btn-secondary"
+            style={{ fontSize: '0.78rem', padding: '0.32rem 0.6rem', display: 'inline-flex', alignItems: 'center', gap: 5, textDecoration: 'none' }}
+          >
+            <ExternalLink size={14} /> TV Board
+          </a>
+        </div>
       </div>
 
-      {toast && (
+      {/* Hold Orders Bar */}
+      <HoldOrderTabs
+        heldOrders={heldOrders}
+        onHoldCurrent={handleHoldCurrent}
+        onRestoreHold={handleRestoreHold}
+        onDeleteHold={(id) => setHeldOrders((prev) => prev.filter((h) => h.id !== id))}
+        canHoldCurrent={rows.length > 0}
+      />
+
+      {feedback && (
         <div
           className="card"
+          role={feedback.type === 'error' ? 'alert' : 'status'}
           style={{
-            marginBottom: 14,
-            padding: '10px 14px',
-            borderLeft: `4px solid ${toast.type === 'error' ? '#dc2626' : '#059669'}`,
-            background: toast.type === 'error' ? '#fef2f2' : '#ecfdf5',
-            color: toast.type === 'error' ? '#991b1b' : '#065f46',
+            padding: '0.6rem 0.9rem',
+            borderColor: feedback.type === 'error' ? 'rgba(220,38,38,0.4)' : 'rgba(16,185,129,0.4)',
+            background: feedback.type === 'error' ? 'rgba(220,38,38,0.08)' : 'rgba(16,185,129,0.08)',
+            color: feedback.type === 'error' ? '#b91c1c' : '#047857',
             display: 'flex',
             alignItems: 'center',
+            justifyContent: 'space-between',
             gap: 8,
+            fontSize: '0.84rem',
           }}
         >
-          <CheckCircle size={16} />
-          <span>{toast.text}</span>
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+            {feedback.type === 'error' ? <AlertCircle size={16} /> : <CheckCircle2 size={16} />}
+            {feedback.text}
+          </span>
+          {receiptData && (
+            <button type="button" className="btn-secondary" style={{ fontSize: '0.78rem', padding: '0.25rem 0.6rem' }} onClick={() => setReceiptData({ ...receiptData })}>
+              <Printer size={14} /> In lại phiếu
+            </button>
+          )}
         </div>
       )}
 
-      <div style={{ display: 'flex', gap: 8, marginBottom: 16, flexWrap: 'wrap' }}>
-        <button type="button" className={activeTab === 'pos' ? 'btn-primary' : 'btn-secondary'} onClick={() => setActiveTab('pos')}>
-          <Calculator size={15} /> 1. Quầy Tính Giá & Bán Hàng
-        </button>
-        <button type="button" className={activeTab === 'schedules' ? 'btn-primary' : 'btn-secondary'} onClick={() => setActiveTab('schedules')}>
-          <CalendarClock size={15} /> 2. Bảng Quy Định Giá Theo Thời Điểm ({schedules.length})
-        </button>
-        <button type="button" className={activeTab === 'formulas' ? 'btn-primary' : 'btn-secondary'} onClick={() => setActiveTab('formulas')}>
-          <Sliders size={15} /> 3. Mẫu Công Thức Ngành ({formulas.length})
-        </button>
-      </div>
-
-      {activeTab === 'pos' && (
-        <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1.45fr) minmax(320px, 1fr)', gap: 16, alignItems: 'start' }}>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-            {formulas.length > 0 && (
-              <div className="card" style={{ padding: 12, display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-                <span className="text-muted" style={{ fontSize: 12.5, fontWeight: 600 }}>Áp nhanh công thức chuẩn của {activeOrg?.organizationCode}:</span>
-                {formulas.map((f) => (
-                  <button
-                    key={f.formulaId}
-                    type="button"
-                    className="btn-secondary"
-                    style={{ padding: '4px 10px', fontSize: 12 }}
-                    onClick={() => applyFormulaTemplate(f)}
-                  >
-                    {f.formulaName}
-                  </button>
-                ))}
-              </div>
-            )}
-
-            <div className="card" style={{ padding: 14 }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
-                <strong style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                  <Clock size={15} /> Bảng giá đang hiệu lực của {activeOrg?.organizationName} (chạm để áp đơn giá)
-                </strong>
-                <span className="badge badge-success">{primaryInd}</span>
-              </div>
-              {schedules.length === 0 ? (
-                <p className="text-muted" style={{ fontSize: 13 }}>
-                  Chưa có bảng giá theo thời điểm cho cửa hàng này. Bạn có thể thêm ở Tab 2 hoặc nhập trực tiếp đơn giá bên dưới.
-                </p>
-              ) : (
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(215px, 1fr))', gap: 8 }}>
-                  {schedules.filter((s) => s.isCurrentlyEffective !== false).map((s) => (
-                    <button
-                      key={s.priceScheduleId}
-                      type="button"
-                      onClick={() => applyScheduleToCalculator(s)}
-                      style={{
-                        textAlign: 'left',
-                        padding: 10,
-                        borderRadius: 8,
-                        border: calcForm.itemCode === s.itemCode ? '2px solid var(--primary)' : '1px solid var(--border-highlight)',
-                        background: calcForm.itemCode === s.itemCode ? 'var(--primary-soft)' : 'var(--bg-surface)',
-                        color: 'var(--text-main)',
-                        cursor: 'pointer',
-                      }}
-                    >
-                      <div style={{ display: 'flex', justifyContent: 'space-between', gap: 4 }}>
-                        <code style={{ fontSize: 11 }}>{s.itemCode}</code>
-                        <span className={`badge ${s.pricingMode === 'FLASH_MARKDOWN' ? 'badge-warning' : 'badge-info'}`} style={{ fontSize: 10 }}>
-                          {s.pricingMode === 'SPOT_MARKET' ? 'Giá phiên' : s.pricingMode === 'FLASH_MARKDOWN' ? 'Xả cuối ngày' : 'Giá ngày'}
-                        </span>
-                      </div>
-                      <div style={{ fontWeight: 700, fontSize: 13, marginTop: 4, color: 'var(--text-main)' }}>{s.itemName}</div>
-                      <div style={{ fontSize: 14, fontWeight: 700, color: 'var(--primary)', marginTop: 4 }}>
-                        {formatVnd(s.sellPrice)} <span style={{ fontSize: 11, fontWeight: 500, color: 'var(--text-muted)' }}>/ {s.unitCode}</span>
-                      </div>
-                      {Number(s.buyPrice) > 0 && (
-                        <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>Mua vào: {formatVnd(s.buyPrice)}</div>
-                      )}
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
-
-            <div className="card" style={{ padding: 16 }}>
-              <h3 style={{ marginTop: 0, marginBottom: 12, fontSize: 15 }}>Thông số tính giá theo công thức ({primaryInd})</h3>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(175px, 1fr))', gap: 10 }}>
-                <div style={{ gridColumn: 'span 2', display: 'flex', gap: 6, alignItems: 'flex-end' }}>
-                  <div style={{ flex: 1 }}>
-                    <label className="form-label">Quét mã bán hàng / SKU (gắn ProductRef & VariantRef thật) *</label>
-                    <input
-                      type="text"
-                      className="form-input"
-                      style={{ width: '100%' }}
-                      placeholder="VD: NT1C, SKU, Barcode..."
-                      value={scanCode}
-                      onChange={(e) => setScanCode(e.target.value)}
-                      onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); handleLookupCatalogItem(); } }}
-                    />
-                  </div>
-                  <button type="button" className="btn-secondary" onClick={handleLookupCatalogItem}>Tra mã</button>
-                </div>
-                <div>
-                  <label className="form-label">Chọn nhanh sản phẩm danh mục *</label>
-                  <select
-                    className="form-input"
-                    style={{ width: '100%' }}
-                    value={calcForm.productRef}
-                    onChange={(e) => {
-                      const p = catalogProducts.find((x) => (x.productId || x.ProductId) === e.target.value);
-                      if (!p) return;
-                      setCalcForm((prev) => ({
-                        ...prev,
-                        productRef: p.productId || p.ProductId,
-                        variantRef: p.defaultVariantId || p.DefaultVariantId || '',
-                        matchedCode: p.sku || p.SKU || p.productCode || p.ProductCode,
-                        itemCode: p.sku || p.SKU || p.productCode || p.ProductCode,
-                        itemName: p.productName || p.ProductName,
-                        unitCode: p.baseUnitCode || p.BaseUnitCode || prev.unitCode,
-                        baseUnitCode: p.baseUnitCode || p.BaseUnitCode || prev.unitCode,
-                        unitPrice: Number(p.minPrice ?? p.MinPrice ?? prev.unitPrice),
-                        buyPrice: Number(p.buyPrice ?? p.BuyPrice ?? prev.buyPrice),
-                      }));
-                    }}
-                  >
-                    <option value="">-- Chọn mặt hàng --</option>
-                    {catalogProducts.map((p) => (
-                      <option key={p.productId || p.ProductId} value={p.productId || p.ProductId}>
-                        {p.productCode || p.ProductCode} — {p.productName || p.ProductName}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div>
-                  <label className="form-label">Loại dòng giao dịch</label>
-                  <select
-                    className="form-input"
-                    style={{ width: '100%' }}
-                    value={calcForm.lineType}
-                    onChange={(e) => setCalcForm({ ...calcForm, lineType: e.target.value })}
-                  >
-                    <option value="SALE">Bán ra (SellPrice)</option>
-                    <option value="BUYBACK">Thu mua / Đổi vào (BuyPrice)</option>
-                  </select>
-                </div>
-                <div style={{ gridColumn: 'span 2' }}>
-                  <label className="form-label">Tên mặt hàng *</label>
-                  <input
-                    type="text"
-                    className="form-input"
-                    style={{ width: '100%' }}
-                    placeholder={profile.itemPlaceholder}
-                    value={calcForm.itemName}
-                    onChange={(e) => setCalcForm({ ...calcForm, itemName: e.target.value })}
-                  />
-                </div>
-                <div>
-                  <label className="form-label">Đơn vị tính</label>
-                  <select className="form-input" style={{ width: '100%' }} value={calcForm.unitCode} onChange={(e) => setCalcForm({ ...calcForm, unitCode: e.target.value })}>
-                    {profile.unitOptions.map((u) => <option key={u.value} value={u.value}>{u.label}</option>)}
-                    <option value="M">Mét (m)</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="form-label">Trọng lượng / SL thực tế *</label>
-                  <input type="number" step="0.01" min="0.01" className="form-input" style={{ width: '100%', fontWeight: 700 }} value={calcForm.weight} onChange={(e) => setCalcForm({ ...calcForm, weight: e.target.value })} />
-                </div>
-                {calcForm.lineType === 'BUYBACK' ? (
-                  <div>
-                    <label className="form-label">Đơn giá thu mua BuyPrice (₫/{calcForm.unitCode}) *</label>
-                    <input type="number" min="0" className="form-input" style={{ width: '100%', fontWeight: 700 }} value={calcForm.buyPrice} onChange={(e) => setCalcForm({ ...calcForm, buyPrice: e.target.value })} />
-                  </div>
-                ) : (
-                  <div>
-                    <label className="form-label">Đơn giá bán thời điểm (₫/{calcForm.unitCode}) *</label>
-                    <input type="number" min="0" className="form-input" style={{ width: '100%', fontWeight: 700 }} value={calcForm.unitPrice} onChange={(e) => setCalcForm({ ...calcForm, unitPrice: e.target.value })} />
-                  </div>
-                )}
-                {profile.formulaType === 'JEWELRY_GOLD_CRAFT' && (
-                  <div>
-                    <label className="form-label">Tuổi vàng (%)</label>
-                    <input type="number" step="0.01" min="1" max="100" className="form-input" style={{ width: '100%' }} value={calcForm.goldPurityPercent} onChange={(e) => setCalcForm({ ...calcForm, goldPurityPercent: e.target.value })} />
-                  </div>
-                )}
-                <div>
-                  <label className="form-label">Hao hụt (%)</label>
-                  <input type="number" step="0.1" min="0" max="30" className="form-input" style={{ width: '100%' }} value={calcForm.wastagePercent} onChange={(e) => setCalcForm({ ...calcForm, wastagePercent: e.target.value })} />
-                </div>
-
-                {profile.formulaType === 'JEWELRY_GOLD_CRAFT' && (
-                  <>
-                    <div>
-                      <label className="form-label">Tiền công (₫)</label>
-                      <input type="number" min="0" className="form-input" style={{ width: '100%' }} value={calcForm.laborFee} onChange={(e) => setCalcForm({ ...calcForm, laborFee: e.target.value })} />
-                    </div>
-                    <div>
-                      <label className="form-label">Tiền hột / Đá quý (₫)</label>
-                      <input type="number" min="0" className="form-input" style={{ width: '100%' }} value={calcForm.stoneFee} onChange={(e) => setCalcForm({ ...calcForm, stoneFee: e.target.value })} />
-                    </div>
-                    <div>
-                      <label className="form-label">Tiền chế tác / Kiểm định (₫)</label>
-                      <input type="number" min="0" className="form-input" style={{ width: '100%' }} value={calcForm.craftFee} onChange={(e) => setCalcForm({ ...calcForm, craftFee: e.target.value })} />
-                    </div>
-                  </>
-                )}
-
-                {profile.formulaType === 'FRESH_WEIGHT_PREP' && (
-                  <div style={{ gridColumn: 'span 2' }}>
-                    <label className="form-label">Phí sơ chế / Cắt nhỏ / Đóng khay (₫)</label>
-                    <input type="number" min="0" className="form-input" style={{ width: '100%', marginBottom: 6 }} value={calcForm.prepFee} onChange={(e) => setCalcForm({ ...calcForm, prepFee: e.target.value })} />
-                    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                      {PREP_PRESETS.map((pr) => (
-                        <button key={pr.label} type="button" className="btn-secondary" style={{ padding: '2px 8px', fontSize: 11 }} onClick={() => setCalcForm({ ...calcForm, prepFee: pr.fee })}>
-                          {pr.label}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                )}
-
-                {profile.formulaType === 'CUSTOM_WEIGHT_FEE' && (
-                  <div>
-                    <label className="form-label">Phụ phí dịch vụ / Lắp đặt (₫)</label>
-                    <input type="number" min="0" className="form-input" style={{ width: '100%' }} value={calcForm.laborFee} onChange={(e) => setCalcForm({ ...calcForm, laborFee: e.target.value })} />
-                  </div>
-                )}
-
-                <div>
-                  <label className="form-label">Chiết khấu dòng (₫)</label>
-                  <input type="number" min="0" className="form-input" style={{ width: '100%' }} value={calcForm.discountAmount} onChange={(e) => setCalcForm({ ...calcForm, discountAmount: e.target.value })} />
-                </div>
-                <div>
-                  <label className="form-label">Thuế VAT</label>
-                  <select className="form-input" style={{ width: '100%' }} value={calcForm.taxRate} onChange={(e) => setCalcForm({ ...calcForm, taxRate: Number(e.target.value) })}>
-                    <option value={0}>0% (Miễn thuế)</option>
-                    <option value={0.05}>5%</option>
-                    <option value={0.08}>8%</option>
-                    <option value={0.1}>10%</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="form-label">{profile.certLabel}</label>
-                  <input type="text" className="form-input" style={{ width: '100%' }} placeholder={profile.certPlaceholder} value={calcForm.certOrBatch} onChange={(e) => setCalcForm({ ...calcForm, certOrBatch: e.target.value })} />
-                </div>
+      {/* Main Split Workspace: Left = Grid-First POS (flex 1), Right = Checkout Sidebar (380px) */}
+      <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) 375px', gap: '0.9rem', alignItems: 'start' }}>
+        {/* LEFT: Scan Bar + Quick Picks + Dynamic Inline Editable Grid */}
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem', minWidth: 0 }}>
+          <div className="card" style={{ padding: '0.75rem 0.9rem', display: 'flex', flexDirection: 'column', gap: 8 }}>
+            <form onSubmit={handleScanOrSearch} style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              <div style={{ display: 'inline-flex', borderRadius: 8, overflow: 'hidden', border: '1px solid var(--border, #cbd5e1)' }}>
+                <button
+                  type="button"
+                  onClick={() => setNewRowType('SALE')}
+                  style={{
+                    border: 'none',
+                    padding: '0.4rem 0.7rem',
+                    fontSize: '0.8rem',
+                    fontWeight: 700,
+                    cursor: 'pointer',
+                    background: newRowType === 'SALE' ? 'var(--primary, #2563eb)' : 'transparent',
+                    color: newRowType === 'SALE' ? '#fff' : 'inherit',
+                  }}
+                >
+                  + Bán ra
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setNewRowType('BUYBACK')}
+                  style={{
+                    border: 'none',
+                    padding: '0.4rem 0.7rem',
+                    fontSize: '0.8rem',
+                    fontWeight: 700,
+                    cursor: 'pointer',
+                    background: newRowType === 'BUYBACK' ? '#d97706' : 'transparent',
+                    color: newRowType === 'BUYBACK' ? '#fff' : 'inherit',
+                  }}
+                >
+                  + Thu mua / Đổi
+                </button>
               </div>
 
-              <div style={{ marginTop: 14, padding: 12, borderRadius: 8, background: '#0f172a', color: '#e2e8f0' }}>
-                <div style={{ fontSize: 11.5, color: '#93c5fd', fontWeight: 600, marginBottom: 4 }}>DIỄN GIẢI CÔNG THỨC TÍNH GIÁ TRỰC TIẾP</div>
-                <div style={{ fontFamily: 'var(--font-mono)', fontSize: 12.5, lineHeight: 1.5 }}>{liveCalc.breakdownText}</div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 10 }}>
-                  <div>
-                    <span style={{ fontSize: 12, color: '#94a3b8' }}>Thành tiền dòng này: </span>
-                    <strong style={{ fontSize: 20, color: '#34d399' }}>{formatVnd(liveCalc.grandTotal)}</strong>
-                  </div>
-                  <button type="button" className="btn-primary" onClick={handleAddCalculatedLine}>
-                    <Plus size={16} /> Thêm vào phiếu bán
-                  </button>
-                </div>
+              <div style={{ flex: 1, minWidth: 220, display: 'flex', alignItems: 'center', gap: 6 }}>
+                <Barcode size={18} />
+                <input
+                  ref={scanInputRef}
+                  type="text"
+                  value={scanText}
+                  onChange={(e) => setScanText(e.target.value)}
+                  placeholder="Quét mã vạch / Tem cân EAN-13 (20...) / Nhập SKU nhấn Enter [F2]..."
+                  style={{ flex: 1 }}
+                  data-testid="formula-pos-scan-input"
+                />
               </div>
+              <button type="submit" className="btn-primary" style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                <Plus size={15} /> Thêm dòng
+              </button>
+              <button type="button" className="btn-secondary" onClick={loadPosBootstrap} title="Làm mới bảng giá & sản phẩm">
+                <RefreshCw size={15} />
+              </button>
+            </form>
+
+            {/* Quick pick chips from catalog */}
+            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+              <span className="text-muted" style={{ fontSize: '0.75rem' }}>Chọn nhanh:</span>
+              {filteredQuickProducts.map((p) => (
+                <button
+                  key={p.productId}
+                  type="button"
+                  className="btn-secondary"
+                  style={{ fontSize: '0.75rem', padding: '0.22rem 0.55rem' }}
+                  onClick={async () => {
+                    try {
+                      const hit = await catalogService.lookupByCode(p.productCode || p.sku);
+                      if (hit?.requiresVariantSelection) {
+                        setVariantPicker({ hit, forcedQty: null });
+                      } else if (hit) {
+                        addHitToGrid(hit, null);
+                      }
+                    } catch (err) {
+                      setFeedback({ type: 'error', text: err?.message || 'Không tra cứu được sản phẩm.' });
+                    }
+                  }}
+                >
+                  {p.productName} ({p.productCode})
+                </button>
+              ))}
             </div>
           </div>
 
-          <div className="card" style={{ padding: 16 }}>
-            <h3 style={{ marginTop: 0, display: 'flex', alignItems: 'center', gap: 8 }}>
-              <ShoppingCart size={18} /> Phiếu bán hàng ({cart.length})
-            </h3>
-            {cart.length === 0 ? (
-              <p className="text-muted" style={{ fontSize: 13 }}>Chưa có mặt hàng nào trong phiếu bán của {activeOrg?.organizationCode}.</p>
-            ) : (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginBottom: 14 }}>
-                {cart.map((item) => (
-                  <div key={item.lineKey} style={{ padding: 10, borderRadius: 8, border: '1px solid #e2e8f0', background: '#f8fafc' }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', gap: 6 }}>
-                      <strong style={{ fontSize: 13 }}>
-                        <span className={`badge ${item.lineType === 'BUYBACK' ? 'badge-warning' : 'badge-info'}`} style={{ marginRight: 6, fontSize: 10 }}>
-                          {item.lineType === 'BUYBACK' ? 'THU MUA' : 'BÁN'}
-                        </span>
-                        {item.itemName}
-                      </strong>
-                      <button type="button" className="btn-secondary" style={{ padding: '2px 6px', color: '#dc2626' }} onClick={() => setCart((p) => p.filter((x) => x.lineKey !== item.lineKey))}>
-                        <Trash2 size={13} />
-                      </button>
-                    </div>
-                    <div style={{ fontSize: 11.5, color: '#475569', marginTop: 4 }}>{item.breakdownText}</div>
-                    <div style={{ textAlign: 'right', fontWeight: 700, color: item.lineType === 'BUYBACK' ? '#b45309' : '#1d4ed8', marginTop: 4 }}>
-                      {item.lineType === 'BUYBACK' ? `- ${formatVnd(item.grandTotal)}` : formatVnd(item.grandTotal)}
-                    </div>
-                  </div>
+          {variantPicker && (
+            <div className="card" style={{ padding: '0.85rem', border: '2px solid var(--primary, #2563eb)' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8 }}>
+                <strong>Chọn biến thể cho &ldquo;{variantPicker.hit.productName}&rdquo;</strong>
+                <button type="button" className="btn-secondary" onClick={() => setVariantPicker(null)}>Đóng</button>
+              </div>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                {(variantPicker.hit.variants || []).map((v) => (
+                  <button
+                    key={v.variantId}
+                    type="button"
+                    className="btn-secondary"
+                    onClick={() => {
+                      addHitToGrid({ ...variantPicker.hit, ...v, variantId: v.variantId }, variantPicker.forcedQty);
+                      setVariantPicker(null);
+                      setScanText('');
+                    }}
+                  >
+                    {v.variantName} ({v.skuCode}) — {fmt(v.scheduleSellPrice ?? v.currentPrice)}
+                  </button>
                 ))}
               </div>
-            )}
+            </div>
+          )}
 
-            <div style={{ borderTop: '1px solid #e2e8f0', paddingTop: 12, display: 'flex', flexDirection: 'column', gap: 8 }}>
-              <input type="text" className="form-input" placeholder="Tên khách hàng" value={customerName} onChange={(e) => setCustomerName(e.target.value)} />
-              <div style={{ display: 'grid', gridTemplateColumns: profile.requireIdCard ? '1fr 1fr' : '1fr', gap: 8 }}>
-                <input type="text" className="form-input" placeholder="Số điện thoại" value={customerPhone} onChange={(e) => setCustomerPhone(e.target.value)} />
-                {profile.requireIdCard && (
-                  <input type="text" className="form-input" placeholder="Số CCCD người mua *" value={customerIdCard} onChange={(e) => setCustomerIdCard(e.target.value)} />
+          {/* Grid-First Inline Editable POS Table */}
+          <div className="card" style={{ padding: 0, overflowX: 'auto' }}>
+            <table className="data-table" style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.82rem' }}>
+              <thead>
+                <tr>
+                  <th style={{ minWidth: 195 }}>Mặt hàng / Bảng giá</th>
+                  <th style={{ width: 92 }}>Loại</th>
+                  <th style={{ minWidth: 190 }}>Trọng lượng (TLT / TLH / TLV hoặc SL)</th>
+                  <th style={{ width: 82 }}>ĐVT</th>
+                  <th style={{ width: 120, textAlign: 'right' }}>Đơn giá</th>
+                  <th style={{ minWidth: 145 }}>Công / Đá / Sơ chế</th>
+                  <th style={{ width: 95, textAlign: 'right' }}>Giảm giá</th>
+                  <th style={{ width: 125, textAlign: 'right' }}>Thành tiền</th>
+                  <th style={{ width: 38 }} />
+                </tr>
+              </thead>
+              <tbody>
+                {computedRows.length === 0 ? (
+                  <tr>
+                    <td colSpan={9} style={{ textAlign: 'center', padding: '3rem 1rem' }} className="text-muted">
+                      Quét mã vạch / tem cân EAN-13 (F2) hoặc bấm vào sản phẩm chọn nhanh phía trên để bắt đầu bán hàng trên lưới.
+                    </td>
+                  </tr>
+                ) : (
+                  computedRows.map((r) => {
+                    const isGoldTlv = r.calculationMode === 'GOLD_TLV_PLUS_LABOR';
+                    const isFresh = r.calculationMode === 'FRESH_WEIGHT_PLUS_PREP';
+                    const isBuyback = r.lineType === 'BUYBACK';
+                    const priceEditable = r.allowManualPriceEdit && canOverridePrice;
+
+                    return (
+                      <tr
+                        key={r.id}
+                        style={{
+                          background: isBuyback ? 'rgba(245, 158, 11, 0.08)' : r.calc.validationError ? 'rgba(220, 38, 38, 0.06)' : undefined,
+                        }}
+                      >
+                        <td>
+                          <div style={{ fontWeight: 700 }}>{r.productName}</div>
+                          <div className="text-muted" style={{ fontSize: '0.72rem' }}>
+                            <code>{r.skuCode}</code>
+                            {r.formulaCode ? ` · ${r.formulaCode}` : ''}
+                            {r.schedulePriceSourceStatus && (
+                              <span
+                                style={{
+                                  marginLeft: 4,
+                                  color: r.schedulePriceSourceStatus === 'UPDATED_TODAY' ? '#059669' : '#b45309',
+                                  fontWeight: 600,
+                                }}
+                              >
+                                ({r.schedulePriceSourceStatus === 'UPDATED_TODAY' ? 'Giá hôm nay' : 'Kế thừa'})
+                              </span>
+                            )}
+                          </div>
+                          {dailyBoard.length > 0 && (
+                            <select
+                              value={r.scheduleItemCode}
+                              onChange={(e) => handleScheduleChange(r.id, e.target.value)}
+                              style={{ marginTop: 4, fontSize: '0.73rem', width: '100%', padding: '0.18rem 0.35rem' }}
+                              title="Chọn mã bảng giá ngày áp dụng cho dòng này"
+                            >
+                              <option value="">— Giá sản phẩm —</option>
+                              {dailyBoard.map((s) => (
+                                <option key={s.itemCode} value={s.itemCode}>
+                                  {s.itemCode}: {fmt(isBuyback ? s.buyPrice : s.sellPrice)}/{s.unitCode}
+                                </option>
+                              ))}
+                            </select>
+                          )}
+                        </td>
+
+                        <td>
+                          <select
+                            value={r.lineType}
+                            onChange={(e) => {
+                              const nextType = e.target.value;
+                              const s = scheduleMap[r.scheduleItemCode];
+                              updateRow(r.id, {
+                                lineType: nextType,
+                                unitPrice: s ? Number(nextType === 'BUYBACK' ? s.buyPrice : s.sellPrice) : r.unitPrice,
+                                taxRate: nextType === 'BUYBACK' ? 0 : 10,
+                              });
+                            }}
+                            style={{ fontSize: '0.76rem', fontWeight: 700, color: isBuyback ? '#b45309' : '#059669' }}
+                          >
+                            <option value="SALE">Bán ra</option>
+                            <option value="BUYBACK">Thu mua</option>
+                          </select>
+                        </td>
+
+                        <td>
+                          {isGoldTlv ? (
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 4 }}>
+                                <label style={{ fontSize: '0.7rem' }}>
+                                  TLT
+                                  <input
+                                    type="number"
+                                    step="0.001"
+                                    min="0"
+                                    value={r.totalWeight ?? ''}
+                                    onChange={(e) => updateRow(r.id, { totalWeight: Number(e.target.value) })}
+                                    style={{ width: '100%', padding: '0.2rem 0.3rem', fontSize: '0.78rem' }}
+                                  />
+                                </label>
+                                <label style={{ fontSize: '0.7rem' }}>
+                                  TLH
+                                  <input
+                                    type="number"
+                                    step="0.001"
+                                    min="0"
+                                    value={r.stoneWeight ?? 0}
+                                    onChange={(e) => updateRow(r.id, { stoneWeight: Number(e.target.value) })}
+                                    style={{ width: '100%', padding: '0.2rem 0.3rem', fontSize: '0.78rem' }}
+                                  />
+                                </label>
+                              </div>
+                              <div style={{ fontSize: '0.75rem', fontWeight: 700, color: r.calc.validationError ? '#dc2626' : '#2563eb' }}>
+                                {r.calc.validationError || `TLV = ${r.calc.goldWeight} ${r.unitCode}`}
+                              </div>
+                            </div>
+                          ) : (
+                            <input
+                              type="number"
+                              step="0.001"
+                              min="0.001"
+                              value={r.qty}
+                              onChange={(e) => updateRow(r.id, { qty: Number(e.target.value) })}
+                              style={{ width: 95, textAlign: 'right', fontWeight: 700 }}
+                            />
+                          )}
+                        </td>
+
+                        <td>
+                          <select
+                            value={r.unitCode}
+                            onChange={(e) => updateRow(r.id, { unitCode: e.target.value })}
+                            style={{ fontSize: '0.78rem', width: 72 }}
+                          >
+                            {GOLD_UNITS.map((u) => <option key={u} value={u}>{u}</option>)}
+                          </select>
+                        </td>
+
+                        <td style={{ textAlign: 'right' }}>
+                          <input
+                            type="number"
+                            min="0"
+                            disabled={!priceEditable}
+                            value={r.unitPrice}
+                            onChange={(e) => updateRow(r.id, { unitPrice: Number(e.target.value) })}
+                            title={priceEditable ? 'Có thể sửa đơn giá (pricing.prices.override)' : 'Khóa đơn giá theo phân quyền'}
+                            style={{ width: 112, textAlign: 'right', fontWeight: 700 }}
+                          />
+                          {r.scheduleUnitCode && r.scheduleUnitCode !== r.unitCode && (
+                            <div className="text-muted" style={{ fontSize: '0.68rem' }}>
+                              Giá/{r.scheduleUnitCode}
+                            </div>
+                          )}
+                        </td>
+
+                        <td>
+                          {isBuyback ? (
+                            <label style={{ fontSize: '0.7rem', display: 'block' }}>
+                              Khấu trừ kiểm định
+                              <input
+                                type="number"
+                                min="0"
+                                value={r.deductionAmount}
+                                onChange={(e) => updateRow(r.id, { deductionAmount: Number(e.target.value) })}
+                                style={{ width: '100%', padding: '0.2rem 0.35rem', textAlign: 'right' }}
+                              />
+                            </label>
+                          ) : isFresh ? (
+                            <label style={{ fontSize: '0.7rem', display: 'block' }}>
+                              Phí sơ chế
+                              <input
+                                type="number"
+                                min="0"
+                                value={r.prepFee}
+                                onChange={(e) => updateRow(r.id, { prepFee: Number(e.target.value) })}
+                                style={{ width: '100%', padding: '0.2rem 0.35rem', textAlign: 'right' }}
+                              />
+                            </label>
+                          ) : (
+                            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 4 }}>
+                              <label style={{ fontSize: '0.68rem' }}>
+                                Công
+                                <input
+                                  type="number"
+                                  min="0"
+                                  value={r.laborFee}
+                                  onChange={(e) => updateRow(r.id, { laborFee: Number(e.target.value) })}
+                                  style={{ width: '100%', padding: '0.18rem 0.25rem', textAlign: 'right' }}
+                                />
+                              </label>
+                              <label style={{ fontSize: '0.68rem' }}>
+                                Đá/Hột
+                                <input
+                                  type="number"
+                                  min="0"
+                                  value={r.stoneFee}
+                                  onChange={(e) => updateRow(r.id, { stoneFee: Number(e.target.value) })}
+                                  style={{ width: '100%', padding: '0.18rem 0.25rem', textAlign: 'right' }}
+                                />
+                              </label>
+                            </div>
+                          )}
+                        </td>
+
+                        <td style={{ textAlign: 'right' }}>
+                          {!isBuyback && (
+                            <input
+                              type="number"
+                              min="0"
+                              value={r.lineDiscount}
+                              onChange={(e) => updateRow(r.id, { lineDiscount: Number(e.target.value) })}
+                              style={{ width: 86, textAlign: 'right' }}
+                            />
+                          )}
+                        </td>
+
+                        <td style={{ textAlign: 'right', fontWeight: 800, color: isBuyback ? '#b45309' : '#059669', whiteSpace: 'nowrap' }}>
+                          {isBuyback ? `-${fmt(r.calc.lineTotal)}` : fmt(r.calc.lineTotal)}
+                        </td>
+
+                        <td>
+                          <button
+                            type="button"
+                            className="btn-secondary"
+                            style={{ padding: '0.22rem 0.35rem', color: '#dc2626' }}
+                            onClick={() => setRows((prev) => prev.filter((x) => x.id !== r.id))}
+                            aria-label="Xóa dòng"
+                          >
+                            <Trash2 size={14} />
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })
                 )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        {/* RIGHT: Unified Checkout Sidebar */}
+        <aside className="card" style={{ padding: '1rem', display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
+          <CustomerQuickPicker
+            selectedCustomer={selectedCustomer}
+            onSelectCustomer={setSelectedCustomer}
+            audioEnabled={posSettings.enableAudio}
+            requireIdentityHint={isJewelry || summary.buybackTotal > 0}
+          />
+
+          <div style={{ borderTop: '1px solid var(--border, #e2e8f0)', paddingTop: '0.75rem', display: 'flex', flexDirection: 'column', gap: 5, fontSize: '0.84rem' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+              <span className="text-muted">Tổng hàng bán ({computedRows.filter((r) => r.lineType !== 'BUYBACK').length} dòng):</span>
+              <strong>{fmt(summary.saleSubTotal)}</strong>
+            </div>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <span className="text-muted">Giảm giá đơn hàng:</span>
+              <input
+                type="number"
+                min="0"
+                value={orderDiscount}
+                onChange={(e) => setOrderDiscount(Number(e.target.value))}
+                style={{ width: 120, textAlign: 'right', padding: '0.22rem 0.4rem' }}
+              />
+            </div>
+            {summary.saleTax > 0 && (
+              <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                <span className="text-muted">Thuế VAT:</span>
+                <span>{fmt(summary.saleTax)}</span>
               </div>
-              <div style={{ display: 'flex', gap: 6 }}>
+            )}
+            {summary.buybackTotal > 0 && (
+              <div style={{ display: 'flex', justifyContent: 'space-between', color: '#b45309', fontWeight: 700 }}>
+                <span>Trừ thu mua / đổi cũ:</span>
+                <span>-{fmt(summary.buybackTotal)}</span>
+              </div>
+            )}
+            <div
+              style={{
+                borderTop: '2px solid var(--border, #cbd5e1)',
+                paddingTop: '0.55rem',
+                marginTop: '0.25rem',
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'baseline',
+              }}
+            >
+              <strong style={{ fontSize: '0.92rem' }}>
+                {summary.netSettlement < 0 ? 'CỬA HÀNG CHI TRẢ KHÁCH' : 'KHÁCH THANH TOÁN'}
+              </strong>
+              <span style={{ fontSize: '1.35rem', fontWeight: 900, color: summary.netSettlement < 0 ? '#d97706' : '#2563eb' }}>
+                {fmt(Math.abs(summary.netSettlement))}
+              </span>
+            </div>
+          </div>
+
+          {/* Payment Method */}
+          {summary.netSettlement < 0 ? (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+              <div style={{ fontSize: '0.8rem', fontWeight: 700, color: '#b45309' }}>Hình thức chi trả khách (OUTBOUND):</div>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
+                <button
+                  type="button"
+                  className={payoutMethod === 'CASH_PAYOUT' ? 'btn-primary' : 'btn-secondary'}
+                  onClick={() => setPayoutMethod('CASH_PAYOUT')}
+                  style={{ fontSize: '0.78rem' }}
+                >
+                  Chi tiền mặt
+                </button>
+                <button
+                  type="button"
+                  className={payoutMethod === 'BANK_TRANSFER_OUT' ? 'btn-primary' : 'btn-secondary'}
+                  onClick={() => setPayoutMethod('BANK_TRANSFER_OUT')}
+                  style={{ fontSize: '0.78rem' }}
+                >
+                  Chuyển khoản trả
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 6 }}>
                 {[
                   { id: 'CASH', label: 'Tiền mặt', icon: Banknote },
-                  { id: 'BANK_TRANSFER', label: 'Chuyển khoản', icon: CreditCard },
-                  { id: 'CARD', label: 'Thẻ POS', icon: CreditCard },
-                ].map((pm) => {
-                  const Icon = pm.icon;
+                  { id: 'VIETQR', label: 'VietQR', icon: CreditCard },
+                  { id: 'CARD', label: 'Thẻ / POS', icon: CreditCard },
+                  { id: 'SPLIT', label: 'Hỗn hợp (Split)', icon: Split },
+                ].map((m) => {
+                  const Icon = m.icon;
                   return (
-                    <button key={pm.id} type="button" className={paymentMethod === pm.id ? 'btn-primary' : 'btn-secondary'} style={{ flex: 1, fontSize: 12 }} onClick={() => setPaymentMethod(pm.id)}>
-                      <Icon size={13} /> {pm.label}
+                    <button
+                      key={m.id}
+                      type="button"
+                      className={paymentMethod === m.id ? 'btn-primary' : 'btn-secondary'}
+                      onClick={() => setPaymentMethod(m.id)}
+                      style={{ fontSize: '0.78rem', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 5 }}
+                    >
+                      <Icon size={14} /> {m.label}
                     </button>
                   );
                 })}
               </div>
-              {paymentMethod === 'CASH' && (
-                <input type="number" className="form-input" placeholder="Tiền khách đưa (₫)" value={tenderedAmount} onChange={(e) => setTenderedAmount(e.target.value)} />
+
+              {paymentMethod === 'CASH' && summary.netSettlement > 0 && (
+                <div>
+                  <input
+                    type="number"
+                    min="0"
+                    placeholder={`Tiền khách đưa (>= ${Math.round(summary.netSettlement).toLocaleString('vi-VN')})`}
+                    value={tenderedAmount}
+                    onChange={(e) => setTenderedAmount(e.target.value)}
+                    style={{ width: '100%' }}
+                  />
+                  {Number(tenderedAmount) > summary.netSettlement && (
+                    <div style={{ fontSize: '0.8rem', color: '#059669', marginTop: 4, fontWeight: 700 }}>
+                      Tiền thối lại: {fmt(Number(tenderedAmount) - summary.netSettlement)}
+                    </div>
+                  )}
+                </div>
               )}
 
-              <div style={{ padding: 10, borderRadius: 8, background: '#f1f5f9', fontSize: 13 }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between' }}><span>Tạm tính bán ra trước thuế:</span><strong>{formatVnd(cartSummary.subTotal)}</strong></div>
-                <div style={{ display: 'flex', justifyContent: 'space-between' }}><span>Thuế VAT:</span><strong>{formatVnd(cartSummary.totalTax)}</strong></div>
-                {cartSummary.buybackTotal > 0 && (
-                  <div style={{ display: 'flex', justifyContent: 'space-between', color: '#b45309' }}>
-                    <span>Thu mua / Thu đổi (BuyPrice):</span><strong>- {formatVnd(cartSummary.buybackTotal)}</strong>
+              {paymentMethod === 'SPLIT' && summary.netSettlement > 0 && (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 6, padding: '0.55rem', borderRadius: 8, background: 'var(--surface-2, #f8fafc)' }}>
+                  <label style={{ fontSize: '0.76rem' }}>
+                    Đợt 1 (Tiền mặt):
+                    <input
+                      type="number"
+                      min="0"
+                      max={summary.netSettlement}
+                      value={splitFirstAmount}
+                      onChange={(e) => setSplitFirstAmount(e.target.value)}
+                      placeholder="VD: 5000000"
+                      style={{ width: '100%', marginTop: 2 }}
+                    />
+                  </label>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.78rem' }}>
+                    <span>Đợt 2 còn lại ({fmt(Math.max(0, summary.netSettlement - (Number(splitFirstAmount) || 0)))}):</span>
+                    <select value={splitSecondMethod} onChange={(e) => setSplitSecondMethod(e.target.value)}>
+                      <option value="VIETQR">VietQR</option>
+                      <option value="CARD">Thẻ</option>
+                    </select>
                   </div>
-                )}
-                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 16, marginTop: 4, color: cartSummary.netSettlement < 0 ? '#b45309' : '#059669' }}>
-                  <strong>{cartSummary.netSettlement < 0 ? 'CỬA HÀNG CHI TRẢ KHÁCH:' : 'TỔNG THANH TOÁN:'}</strong>
-                  <strong>{formatVnd(Math.abs(cartSummary.netSettlement))}</strong>
                 </div>
-                {paymentMethod === 'CASH' && cartSummary.netSettlement > 0 && Number(tenderedAmount) > cartSummary.netSettlement && (
-                  <div style={{ display: 'flex', justifyContent: 'space-between', color: '#b45309', marginTop: 4 }}>
-                    <span>Tiền thối lại khách:</span><strong>{formatVnd(Number(tenderedAmount) - cartSummary.netSettlement)}</strong>
-                  </div>
-                )}
-              </div>
+              )}
 
-              <button type="button" className="btn-primary" style={{ width: '100%', padding: '10px 14px', fontSize: 14 }} disabled={cart.length === 0 || submitting} onClick={handleCheckoutFormulaOrder}>
-                {submitting
-                  ? 'Đang chốt chứng từ...'
-                  : cartSummary.netSettlement < 0
-                    ? `Chốt phiếu ${cartSummary.transactionType} & Chi ${formatVnd(Math.abs(cartSummary.netSettlement))}`
-                    : `Chốt phiếu ${cartSummary.transactionType} & Thu ${formatVnd(cartSummary.netSettlement)}`}
-              </button>
+              {vietQrAmount > 0 && (
+                <VietQrPaymentBox
+                  bankBin={posSettings.bankBin}
+                  bankAccountNo={posSettings.bankAccountNo}
+                  bankAccountName={posSettings.bankAccountName}
+                  amount={vietQrAmount}
+                  addInfo={`POS ${orgCode}`}
+                  size={170}
+                  compact
+                />
+              )}
             </div>
+          )}
 
-            {lastOrder && (
-              <div style={{ marginTop: 14, padding: 12, borderRadius: 8, border: '1px dashed #059669', background: '#ecfdf5' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <strong style={{ color: '#065f46' }}>Đơn gần nhất: {lastOrder.orderNo}</strong>
-                  <button type="button" className="btn-secondary" style={{ padding: '4px 8px', fontSize: 12 }} onClick={() => window.print()}>
-                    <Printer size={13} /> In phiếu
-                  </button>
-                </div>
-                <div style={{ fontSize: 12, marginTop: 4 }}>
-                  KH: {lastOrder.customerName} · {lastOrder.createdAt} · Tổng: <strong>{formatVnd(lastOrder.grandTotal)}</strong>
-                </div>
-              </div>
-            )}
-          </div>
-        </div>
-      )}
+          <button
+            type="button"
+            className="btn-primary"
+            disabled={submitting || computedRows.length === 0 || summary.hasErrors}
+            onClick={handleCheckout}
+            style={{ width: '100%', padding: '0.75rem', fontSize: '0.96rem', fontWeight: 800 }}
+            data-testid="formula-pos-checkout-btn"
+          >
+            {submitting
+              ? 'Đang hạch toán & xuất kho...'
+              : summary.netSettlement < 0
+                ? `Xác nhận Chi trả khách (F9) · ${fmt(Math.abs(summary.netSettlement))}`
+                : `Thu tiền & Xuất kho (F9) · ${fmt(summary.netSettlement)}`}
+          </button>
+        </aside>
+      </div>
 
-      {activeTab === 'schedules' && (
-        <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1.5fr) minmax(300px, 1fr)', gap: 16, alignItems: 'start' }}>
-          <div className="card" style={{ padding: 14, overflowX: 'auto' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
-              <h3 style={{ margin: 0 }}>Bảng quy định giá theo thời điểm — {activeOrg?.organizationCode}</h3>
-              <label style={{ fontSize: 12.5, display: 'flex', alignItems: 'center', gap: 6 }}>
-                <input type="checkbox" checked={includeHistory} onChange={(e) => setIncludeHistory(e.target.checked)} />
-                Xem cả lịch sử đã hết hạn
-              </label>
-            </div>
-            <table className="data-table" style={{ width: '100%' }}>
-              <thead>
-                <tr>
-                  <th>Mã / Tên mặt hàng</th>
-                  <th>Loại giá</th>
-                  <th style={{ textAlign: 'right' }}>Mua vào</th>
-                  <th style={{ textAlign: 'right' }}>Bán ra</th>
-                  <th>Hiệu lực</th>
-                  <th style={{ textAlign: 'right' }}>Thao tác</th>
-                </tr>
-              </thead>
-              <tbody>
-                {schedules.length === 0 ? (
-                  <tr><td colSpan={6} style={{ textAlign: 'center', padding: 24 }}>Chưa có bảng giá nào cho {activeOrg?.organizationName}.</td></tr>
-                ) : schedules.map((s) => (
-                  <tr key={s.priceScheduleId}>
-                    <td>
-                      <div style={{ fontWeight: 600 }}>{s.itemName}</div>
-                      <code style={{ fontSize: 11 }}>{s.itemCode} · /{s.unitCode}</code>
-                    </td>
-                    <td><span className="badge badge-info">{s.pricingMode}</span></td>
-                    <td style={{ textAlign: 'right' }}>{formatVnd(s.buyPrice)}</td>
-                    <td style={{ textAlign: 'right', fontWeight: 700, color: '#1d4ed8' }}>{formatVnd(s.sellPrice)}</td>
-                    <td style={{ fontSize: 11.5 }}>
-                      <div>Từ: {new Date(s.effectiveFromUtc).toLocaleString('vi-VN')}</div>
-                      <div>Đến: {s.effectiveToUtc ? new Date(s.effectiveToUtc).toLocaleString('vi-VN') : 'Không giới hạn'}</div>
-                    </td>
-                    <td style={{ textAlign: 'right' }}>
-                      {s.isActive && (
-                        <button
-                          type="button"
-                          className="btn-secondary"
-                          style={{ padding: '4px 8px', fontSize: 11.5, color: '#dc2626' }}
-                          onClick={async () => {
-                            await catalogService.deactivatePriceSchedule(s.priceScheduleId);
-                            showToast('success', `Đã ngừng áp dụng mức giá ${s.itemName}.`);
-                            loadData();
-                          }}
-                        >
-                          Ngừng
-                        </button>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-
-          <div className="card" style={{ padding: 16 }}>
-            <h3 style={{ marginTop: 0 }}>Ban hành mức giá mới ({primaryInd})</h3>
-            <form onSubmit={handleSaveSchedule} style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-              <input type="text" className="form-input" required placeholder={profile.schedCodePlaceholder} value={newSched.itemCode} onChange={(e) => setNewSched({ ...newSched, itemCode: e.target.value })} />
-              <input type="text" className="form-input" required placeholder={profile.schedNamePlaceholder} value={newSched.itemName} onChange={(e) => setNewSched({ ...newSched, itemName: e.target.value })} />
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
-                <select className="form-input" value={newSched.unitCode} onChange={(e) => setNewSched({ ...newSched, unitCode: e.target.value })}>
-                  {profile.unitOptions.map((u) => <option key={u.value} value={u.value}>{u.label}</option>)}
-                </select>
-                <select className="form-input" value={newSched.pricingMode} onChange={(e) => setNewSched({ ...newSched, pricingMode: e.target.value })}>
-                  {profile.pricingModes.map((pm) => <option key={pm.value} value={pm.value}>{pm.label}</option>)}
-                </select>
-              </div>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
-                <input type="number" min="0" className="form-input" placeholder="Giá mua vào (₫)" value={newSched.buyPrice} onChange={(e) => setNewSched({ ...newSched, buyPrice: e.target.value })} />
-                <input type="number" min="0" required className="form-input" placeholder="Giá bán ra (₫) *" value={newSched.sellPrice} onChange={(e) => setNewSched({ ...newSched, sellPrice: e.target.value })} />
-              </div>
-              <div>
-                <label className="form-label">Bắt đầu hiệu lực</label>
-                <input type="datetime-local" className="form-input" style={{ width: '100%' }} value={newSched.effectiveFromLocal} onChange={(e) => setNewSched({ ...newSched, effectiveFromLocal: e.target.value })} />
-              </div>
-              <div>
-                <label className="form-label">Kết thúc hiệu lực (để trống nếu vô hạn)</label>
-                <input type="datetime-local" className="form-input" style={{ width: '100%' }} value={newSched.effectiveToLocal} onChange={(e) => setNewSched({ ...newSched, effectiveToLocal: e.target.value })} />
-              </div>
-              <input type="text" className="form-input" placeholder="Ghi chú phiên / nguồn giá..." value={newSched.note} onChange={(e) => setNewSched({ ...newSched, note: e.target.value })} />
-              <button type="submit" className="btn-primary">
-                <Plus size={15} /> Ban hành mức giá mới
-              </button>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {activeTab === 'formulas' && (
-        <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1.4fr) minmax(300px, 1fr)', gap: 16, alignItems: 'start' }}>
-          <div className="card" style={{ padding: 14 }}>
-            <h3 style={{ marginTop: 0 }}>Mẫu Công thức Tính giá — {activeOrg?.organizationName}</h3>
-            <table className="data-table" style={{ width: '100%' }}>
-              <thead>
-                <tr>
-                  <th>Mã / Tên công thức</th>
-                  <th>Biểu thức quy định</th>
-                  <th>Phụ phí mặc định</th>
-                </tr>
-              </thead>
-              <tbody>
-                {formulas.length === 0 ? (
-                  <tr><td colSpan={3} style={{ textAlign: 'center', padding: 24 }}>Chưa có mẫu công thức cho {activeOrg?.organizationCode}.</td></tr>
-                ) : formulas.map((f) => (
-                  <tr key={f.formulaId}>
-                    <td>
-                      <div style={{ fontWeight: 700 }}>{f.formulaName}</div>
-                      <code style={{ fontSize: 11 }}>{f.formulaCode} · {f.defaultUnitCode}</code>
-                    </td>
-                    <td style={{ fontSize: 12.5 }}>{f.expressionText}</td>
-                    <td style={{ fontSize: 12 }}>
-                      {Number(f.defaultLaborFee) > 0 && <div>{profile.formulaType === 'JEWELRY_GOLD_CRAFT' ? 'Công' : 'Phụ phí'}: {formatVnd(f.defaultLaborFee)}</div>}
-                      {Number(f.defaultStoneFee) > 0 && <div>Hột/Đá: {formatVnd(f.defaultStoneFee)}</div>}
-                      {Number(f.defaultCraftFee) > 0 && <div>Chế tác: {formatVnd(f.defaultCraftFee)}</div>}
-                      {Number(f.defaultPrepFee) > 0 && <div>Sơ chế: {formatVnd(f.defaultPrepFee)}</div>}
-                      <div>VAT: {(Number(f.defaultTaxRate) * 100).toFixed(0)}%</div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-
-          <div className="card" style={{ padding: 16 }}>
-            <h3 style={{ marginTop: 0 }}>Tạo / Cập nhật Mẫu Công thức ({primaryInd})</h3>
-            <form onSubmit={handleSaveFormula} style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-              <input type="text" className="form-input" required placeholder={profile.formulaCodePlaceholder} value={newFormula.formulaCode} onChange={(e) => setNewFormula({ ...newFormula, formulaCode: e.target.value })} />
-              <input type="text" className="form-input" required placeholder="Tên công thức" value={newFormula.formulaName} onChange={(e) => setNewFormula({ ...newFormula, formulaName: e.target.value })} />
-              <textarea className="form-input" rows={2} value={newFormula.expressionText} onChange={(e) => setNewFormula({ ...newFormula, expressionText: e.target.value })} />
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
-                {profile.formulaType === 'JEWELRY_GOLD_CRAFT' ? (
-                  <>
-                    <input type="number" className="form-input" placeholder="Tiền công mặc định" value={newFormula.defaultLaborFee} onChange={(e) => setNewFormula({ ...newFormula, defaultLaborFee: e.target.value })} />
-                    <input type="number" className="form-input" placeholder="Tiền hột mặc định" value={newFormula.defaultStoneFee} onChange={(e) => setNewFormula({ ...newFormula, defaultStoneFee: e.target.value })} />
-                    <input type="number" className="form-input" placeholder="Tiền chế tác mặc định" value={newFormula.defaultCraftFee} onChange={(e) => setNewFormula({ ...newFormula, defaultCraftFee: e.target.value })} />
-                  </>
-                ) : profile.formulaType === 'FRESH_WEIGHT_PREP' ? (
-                  <input type="number" className="form-input" placeholder="Phí sơ chế mặc định" value={newFormula.defaultPrepFee} onChange={(e) => setNewFormula({ ...newFormula, defaultPrepFee: e.target.value })} />
-                ) : (
-                  <input type="number" className="form-input" placeholder="Phụ phí dịch vụ mặc định" value={newFormula.defaultLaborFee} onChange={(e) => setNewFormula({ ...newFormula, defaultLaborFee: e.target.value })} />
-                )}
-              </div>
-              <button type="submit" className="btn-primary">
-                <Plus size={15} /> Lưu mẫu công thức
-              </button>
-            </form>
-          </div>
-        </div>
-      )}
+      <ReceiptPrintModal
+        isOpen={Boolean(receiptData)}
+        onClose={() => setReceiptData(null)}
+        receiptData={receiptData}
+        defaultTemplate={isJewelry ? 'A5_GOLD_GUARANTEE' : 'K80_RETAIL'}
+      />
     </div>
   );
 }
-
-export default FormulaPosPage;

@@ -58,6 +58,10 @@ const HandheldScannerPage = lazy(() => import('./modules/handheld/pages/Handheld
 const SecurityCenterPage = lazy(() => import('./modules/system/pages/SecurityCenterPage'));
 const PricingManagementPage = lazy(() => import('./modules/pricing/pages/PricingManagementPage'));
 const CostLayersPage = lazy(() => import('./modules/pricing/pages/CostLayersPage'));
+const DailyPriceSchedulePage = lazy(() => import('./modules/pricing/pages/DailyPriceSchedulePage'));
+const FormulaManagementPage = lazy(() => import('./modules/pricing/pages/FormulaManagementPage'));
+const PublicPriceBoardPage = lazy(() => import('./modules/pricing/pages/PublicPriceBoardPage'));
+const CustomerDisplayPage = lazy(() => import('./modules/sales/pages/CustomerDisplayPage'));
 const SupplierPayablesPage = lazy(() => import('./modules/purchase/pages/SupplierPayablesPage'));
 
 // Ánh xạ 1-1 component với Single Source of Truth (ADMIN_ROUTE_DEFINITIONS -> 0 RBAC Drift!)
@@ -71,6 +75,8 @@ const ROUTE_COMPONENT_MAP = {
   'master/products': <ProductManagement />,
   'master/categories': <CategoryManagement />,
   'pricing/management': <PricingManagementPage />,
+  'pricing/daily-schedules': <DailyPriceSchedulePage />,
+  'pricing/formulas': <FormulaManagementPage />,
   'pricing/cost-layers': <CostLayersPage />,
   'master/storefront-display': <StorefrontDisplayManagement />,
   'purchase/suppliers': <SupplierMgmt />,
@@ -206,6 +212,8 @@ function AppRouter() {
     return (
       <Suspense fallback={<RouteFallback />}>
         <Routes>
+          <Route path="/price-board" element={<PublicPriceBoardPage />} />
+          <Route path="/customer-display" element={<CustomerDisplayPage />} />
           <Route path="/admin/*" element={<Navigate to="/" replace />} />
           <Route path="/*" element={<StorefrontShell />} />
         </Routes>
@@ -217,6 +225,8 @@ function AppRouter() {
     return (
       <Suspense fallback={<RouteFallback />}>
         <Routes>
+          <Route path="/price-board" element={<PublicPriceBoardPage />} />
+          <Route path="/customer-display" element={<CustomerDisplayPage />} />
           <Route path="/admin/login" element={<LoginPage />} />
           <Route path="/login" element={<Navigate to="/admin/login" replace />} />
           <Route path="/admin/*" element={<AdminShell />} />
@@ -230,6 +240,8 @@ function AppRouter() {
   return (
     <Suspense fallback={<RouteFallback />}>
       <Routes>
+        <Route path="/price-board" element={<PublicPriceBoardPage />} />
+        <Route path="/customer-display" element={<CustomerDisplayPage />} />
         <Route path="/admin/login" element={<LoginPage />} />
         <Route path="/admin/*" element={<AdminShell />} />
         <Route path="/*" element={<StorefrontShell />} />

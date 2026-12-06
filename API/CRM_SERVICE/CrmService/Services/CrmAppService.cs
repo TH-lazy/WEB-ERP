@@ -44,6 +44,16 @@ namespace CrmService.Services
         public Task<PagedResult<dynamic>> GetCustomersPagedAsync(string? search, Guid? groupId = null, Guid? organizationId = null, string? customerType = null, int page = 1, int pageSize = 50) =>
             _repo.GetCustomersPagedAsync(search, groupId, organizationId, customerType, page, pageSize);
 
+        public async Task<dynamic?> LookupCustomerByIdentityAsync(Guid organizationId, string? identityNo, string? phone)
+        {
+            if (organizationId == Guid.Empty)
+                throw new BusinessException("Thiếu OrganizationId cửa hàng hiện tại khi tra cứu CCCD/SĐT.");
+            if (string.IsNullOrWhiteSpace(identityNo) && string.IsNullOrWhiteSpace(phone))
+                throw new BusinessException("Vui lòng cung cấp số CCCD/CMND hoặc số điện thoại.");
+            try { return await _repo.LookupByIdentityAsync(organizationId, identityNo, phone); }
+            catch (SqlException ex) { throw MapSqlException(ex); }
+        }
+
         public async Task<Guid> CreateCustomerAsync(CreateCustomerRequest req, Guid? organizationId = null)
         {
             req.CustomerCode = MasterDataValidator.ValidateCode(req.CustomerCode, "Mã khách hàng");
