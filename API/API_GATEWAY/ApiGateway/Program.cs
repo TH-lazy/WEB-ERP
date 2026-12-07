@@ -15,7 +15,8 @@ builder.Services.AddCors(o => o.AddPolicy("AllowFrontend", p =>
     p.SetIsOriginAllowed(origin =>
         Uri.TryCreate(origin, UriKind.Absolute, out var uri)
         && (uri.Host.Equals("localhost", StringComparison.OrdinalIgnoreCase)
-            || uri.Host.Equals("127.0.0.1", StringComparison.OrdinalIgnoreCase)))
+            || uri.Host.Equals("127.0.0.1", StringComparison.OrdinalIgnoreCase)
+            || uri.Host.EndsWith(".localhost", StringComparison.OrdinalIgnoreCase)))
      .AllowAnyHeader()
      .AllowAnyMethod()
      .WithExposedHeaders("X-Total-Count", "X-Page", "X-Page-Size", "X-Total-Pages", "X-Correlation-Id", "X-Upstream-Node")));

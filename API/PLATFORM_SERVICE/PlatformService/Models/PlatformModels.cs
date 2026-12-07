@@ -54,4 +54,56 @@ namespace PlatformService.Models
         public string UploadedBy { get; set; } = "system";
         public DateTime CreatedAtUtc { get; set; }
     }
+
+    public class IssueLicenseRequest
+    {
+        public Guid OrganizationId { get; set; }
+        public string OrganizationCode { get; set; } = string.Empty;
+        public string PlanCode { get; set; } = "STARTER";
+        public string Status { get; set; } = "ACTIVE";
+        public string BillingCycle { get; set; } = "YEARLY";
+        public int DurationDays { get; set; } = 365;
+        public int GraceDays { get; set; } = 7;
+        public int? MaxUsersOverride { get; set; }
+        public int? MaxBranchesOverride { get; set; }
+        public int? MaxWarehousesOverride { get; set; }
+        public int? MaxProductsOverride { get; set; }
+        public int? MaxStorageMbOverride { get; set; }
+        public string? CustomEntitlementsJson { get; set; }
+        public string? Notes { get; set; }
+    }
+
+    public class QuotaCheckRequest
+    {
+        public Guid OrganizationId { get; set; }
+        public string MetricCode { get; set; } = "USERS"; // USERS | BRANCHES | WAREHOUSES | PRODUCTS | STORAGE_MB
+        public int Delta { get; set; } = 1;
+        public bool CommitIncrement { get; set; } = true;
+    }
+
+    public class EffectiveLicenseDto
+    {
+        public Guid LicenseId { get; set; }
+        public Guid OrganizationId { get; set; }
+        public string OrganizationCode { get; set; } = string.Empty;
+        public string LicenseKey { get; set; } = string.Empty;
+        public string PlanCode { get; set; } = "STARTER";
+        public string PlanName { get; set; } = string.Empty;
+        public string EffectiveStatus { get; set; } = "ACTIVE";
+        public string BillingCycle { get; set; } = "YEARLY";
+        public DateTime EffectiveFromUtc { get; set; }
+        public DateTime ExpiresAtUtc { get; set; }
+        public int DaysRemaining { get; set; }
+        public int MaxUsers { get; set; }
+        public int MaxBranches { get; set; }
+        public int MaxWarehouses { get; set; }
+        public int MaxProducts { get; set; }
+        public int MaxStorageMb { get; set; }
+        public int UsedUsers { get; set; }
+        public int UsedBranches { get; set; }
+        public int UsedWarehouses { get; set; }
+        public int UsedProducts { get; set; }
+        public int UsedStorageMb { get; set; }
+        public Dictionary<string, bool> Features { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+    }
 }

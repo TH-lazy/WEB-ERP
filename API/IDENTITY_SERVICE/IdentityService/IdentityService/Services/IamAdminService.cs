@@ -13,11 +13,13 @@ namespace IdentityService.Services
     {
         private readonly IamAdminRepository _repo;
         private readonly IAppCacheService _cache;
+        private readonly SaaSAppService? _saas;
 
-        public IamAdminService(IamAdminRepository repo, IAppCacheService cache)
+        public IamAdminService(IamAdminRepository repo, IAppCacheService cache, SaaSAppService? saas = null)
         {
             _repo = repo;
             _cache = cache;
+            _saas = saas;
         }
 
         public Task<IamOverviewDto> GetOverviewAsync(Guid? organizationId) =>
@@ -33,6 +35,13 @@ namespace IdentityService.Services
             if (req.Password.Length < 6)
                 throw new BusinessException("Mật khẩu tối thiểu 6 ký tự.");
 
+            // V12.0 Quota Enforcement: kiểm tra hạn mức MaxUsers theo gói License trước khi tạo nhân viên mới
+            if (_saas != null && req.OrganizationId.HasValue && req.OrganizationId.Value != Guid.Empty
+                && string.Equals(req.AccountType, "STAFF", StringComparison.OrdinalIgnoreCase))
+            {
+                await _saas.EnforceQuotaOrThrowAsync(req.OrganizationId.Value, "USERS", 1);
+            }
+
             var userId = Guid.NewGuid();
             var hash = JwtTokenService.HashPassword(req.Password);
 
@@ -43,6 +52,14 @@ namespace IdentityService.Services
                 userCreated = true;
                 if (req.RoleIds.Count > 0)
                     await _repo.UpdateUserRolesAsync(userId, req.RoleIds, actorUserId, actorUsername);
+                if (_saas != null && req.OrganizationId.HasValue && (req.DepartmentId.HasValue || req.BranchId.HasValue))
+                {
+                    await _saas.AssignUserOrgUnitAsync(req.OrganizationId.Value, userId, new AssignUserOrgUnitRequest
+                    {
+                        DepartmentId = req.DepartmentId,
+                        BranchId = req.BranchId
+                    });
+                }
                 return userId;
             }
             catch (SqlException ex)

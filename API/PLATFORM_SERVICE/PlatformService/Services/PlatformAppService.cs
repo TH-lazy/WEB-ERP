@@ -251,5 +251,109 @@ namespace PlatformService.Services
                 throw;
             }
         }
+
+        // === V12.0: SAAS LICENSING & QUOTA ENFORCEMENT ===
+        public Task<IReadOnlyList<dynamic>> GetAllLicensesAsync(string? status, int? expiringWithinDays) =>
+            _repo.GetAllLicensesAsync(status, expiringWithinDays);
+
+        public Task<IReadOnlyList<dynamic>> GetPlanEntitlementsAsync() =>
+            _repo.GetPlanEntitlementsAsync();
+
+        public async Task<dynamic?> IssueOrUpdateLicenseAsync(IssueLicenseRequest req, string actor)
+        {
+            if (req.OrganizationId == Guid.Empty)
+                throw new BusinessException("OrganizationId không hợp lệ khi cấp gói License.");
+            if (string.IsNullOrWhiteSpace(req.PlanCode))
+                throw new BusinessException("PlanCode không được để trống.");
+
+            req.PlanCode = req.PlanCode.Trim().ToUpperInvariant();
+            req.Status = string.IsNullOrWhiteSpace(req.Status) ? "ACTIVE" : req.Status.Trim().ToUpperInvariant();
+            req.BillingCycle = string.IsNullOrWhiteSpace(req.BillingCycle) ? "YEARLY" : req.BillingCycle.Trim().ToUpperInvariant();
+            if (string.IsNullOrWhiteSpace(req.OrganizationCode))
+                req.OrganizationCode = "ORG";
+
+            try
+            {
+                return await _repo.IssueOrUpdateLicenseAsync(req, actor);
+            }
+            catch (SqlException ex)
+            {
+                if (SqlErrorMapper.TryMap(ex.Number, ex.Message, ex) is { } mapped) throw mapped;
+                throw;
+            }
+        }
+
+        public async Task<EffectiveLicenseDto?> GetEffectiveLicenseAsync(Guid organizationId)
+        {
+            var (lic, featRows) = await _repo.GetEffectiveLicenseRawAsync(organizationId);
+            if (lic == null) return null;
+
+            var dict = (IDictionary<string, object>)lic;
+            var dto = new EffectiveLicenseDto
+            {
+                LicenseId = (Guid)dict["LicenseId"],
+                OrganizationId = (Guid)dict["OrganizationId"],
+                OrganizationCode = dict["OrganizationCode"]?.ToString() ?? string.Empty,
+                LicenseKey = dict["LicenseKey"]?.ToString() ?? string.Empty,
+                PlanCode = dict["PlanCode"]?.ToString() ?? "STARTER",
+                PlanName = dict["PlanName"]?.ToString() ?? string.Empty,
+                EffectiveStatus = dict["EffectiveStatus"]?.ToString() ?? "ACTIVE",
+                BillingCycle = dict["BillingCycle"]?.ToString() ?? "YEARLY",
+                EffectiveFromUtc = Convert.ToDateTime(dict["EffectiveFromUtc"]),
+                ExpiresAtUtc = Convert.ToDateTime(dict["ExpiresAtUtc"]),
+                DaysRemaining = Convert.ToInt32(dict["DaysRemaining"]),
+                MaxUsers = Convert.ToInt32(dict["MaxUsers"]),
+                MaxBranches = Convert.ToInt32(dict["MaxBranches"]),
+                MaxWarehouses = Convert.ToInt32(dict["MaxWarehouses"]),
+                MaxProducts = Convert.ToInt32(dict["MaxProducts"]),
+                MaxStorageMb = Convert.ToInt32(dict["MaxStorageMb"]),
+                UsedUsers = Convert.ToInt32(dict["UsedUsers"]),
+                UsedBranches = Convert.ToInt32(dict["UsedBranches"]),
+                UsedWarehouses = Convert.ToInt32(dict["UsedWarehouses"]),
+                UsedProducts = Convert.ToInt32(dict["UsedProducts"]),
+                UsedStorageMb = Convert.ToInt32(dict["UsedStorageMb"])
+            };
+
+            foreach (var row in featRows)
+            {
+                var f = (IDictionary<string, object>)row;
+                var code = f["FeatureCode"]?.ToString();
+                if (!string.IsNullOrWhiteSpace(code))
+                    dto.Features[code] = Convert.ToBoolean(f["IsEnabled"]);
+            }
+
+            // Merge CustomEntitlementsJson override (nếu khách VIP được bật/tắt module riêng)
+            var customJson = dict.TryGetValue("CustomEntitlementsJson", out var cj) ? cj?.ToString() : null;
+            if (!string.IsNullOrWhiteSpace(customJson))
+            {
+                try
+                {
+                    var overrides = System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, bool>>(customJson);
+                    if (overrides != null)
+                    {
+                        foreach (var kv in overrides)
+                            dto.Features[kv.Key] = kv.Value;
+                    }
+                }
+                catch { /* bỏ qua JSON lỗi định dạng */ }
+            }
+
+            return dto;
+        }
+
+        public async Task<dynamic?> CheckOrConsumeQuotaAsync(QuotaCheckRequest req)
+        {
+            if (req.OrganizationId == Guid.Empty)
+                throw new BusinessException("OrganizationId là bắt buộc khi kiểm tra hạn mức License.");
+            try
+            {
+                return await _repo.CheckOrConsumeQuotaAsync(req);
+            }
+            catch (SqlException ex)
+            {
+                if (SqlErrorMapper.TryMap(ex.Number, ex.Message, ex) is { } mapped) throw mapped;
+                throw;
+            }
+        }
     }
 }

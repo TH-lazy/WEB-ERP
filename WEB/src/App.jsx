@@ -1,5 +1,5 @@
-import { Suspense, lazy } from 'react';
-import { BrowserRouter as Router, Link, Navigate, Route, Routes } from 'react-router-dom';
+import { Suspense, lazy, useEffect, useState } from 'react';
+import { BrowserRouter as Router, Link, Navigate, Route, Routes, useParams } from 'react-router-dom';
 import { TenantAuthProvider, useTenantAuth } from './context/TenantAuthContext';
 import { AppearanceProvider } from './context/AppearanceContext';
 import { TerminologyProvider } from './context/TerminologyContext';
@@ -57,6 +57,8 @@ const LoginPage = lazy(() => import('./modules/system/pages/LoginPage'));
 const AccountingLedger = lazy(() => import('./modules/accounting/pages/AccountingLedger'));
 const WorkflowFilesPage = lazy(() => import('./modules/platform/pages/WorkflowFilesPage'));
 const SubscriptionPage = lazy(() => import('./modules/platform/pages/SubscriptionPage'));
+const PlatformTenantConsolePage = lazy(() => import('./modules/platform/pages/PlatformTenantConsolePage'));
+const DepartmentManagementPage = lazy(() => import('./modules/system/pages/DepartmentManagementPage'));
 const HandheldScannerPage = lazy(() => import('./modules/handheld/pages/HandheldScannerPage'));
 const SecurityCenterPage = lazy(() => import('./modules/system/pages/SecurityCenterPage'));
 const PricingManagementPage = lazy(() => import('./modules/pricing/pages/PricingManagementPage'));
@@ -102,6 +104,8 @@ const ROUTE_COMPONENT_MAP = {
   'reports/inventory': <InventoryReport />,
   'accounting/ledger': <AccountingLedger />,
   'reports/closing': <DailyClosing />,
+  'system/departments': <DepartmentManagementPage />,
+  'platform/tenants': <PlatformTenantConsolePage />,
   'system/users': <UserManagement />,
   'system/roles': <RolePermission />,
   'platform/workflows': <WorkflowFilesPage />,
@@ -172,6 +176,23 @@ function AdminShell() {
 }
 
 function StorefrontShell() {
+  const { activeOrg } = useTenantAuth();
+  const storefrontMode = activeOrg?.storefrontMode || 'ECOMMERCE';
+
+  if (storefrontMode === 'DISABLED') {
+    return (
+      <div className="card empty-state" style={{ maxWidth: 540, margin: '4rem auto', padding: '2rem', textAlign: 'center' }}>
+        <h2>{activeOrg?.organizationName || 'Doanh nghiệp ERP ELITE'}</h2>
+        <p className="text-muted">
+          Doanh nghiệp này hiện chỉ sử dụng hệ thống Quản trị nội bộ &amp; Bán hàng tại quầy (Storefront công khai đang tắt).
+        </p>
+        <Link to="/admin/login" className="btn-primary">
+          Đăng nhập trang Quản trị
+        </Link>
+      </div>
+    );
+  }
+
   return (
     <StorefrontLayout>
       <ErrorBoundary>
@@ -219,6 +240,35 @@ function StorefrontShell() {
   );
 }
 
+function SlugStorefrontWrapper() {
+  const { orgSlug } = useParams();
+  const { resolveAndActivateSlug } = useTenantAuth();
+  const [status, setStatus] = useState('loading');
+
+  useEffect(() => {
+    let alive = true;
+    resolveAndActivateSlug(orgSlug).then((resolved) => {
+      if (!alive) return;
+      setStatus(resolved ? 'ready' : 'not_found');
+    });
+    return () => {
+      alive = false;
+    };
+  }, [orgSlug, resolveAndActivateSlug]);
+
+  if (status === 'loading') return <RouteFallback />;
+  if (status === 'not_found') {
+    return (
+      <div className="card empty-state" style={{ maxWidth: 520, margin: '3rem auto', padding: '2rem', textAlign: 'center' }}>
+        <h2>Không tìm thấy gian hàng &ldquo;{orgSlug}&rdquo;</h2>
+        <p className="text-muted">Đường dẫn doanh nghiệp không tồn tại hoặc đã ngừng hoạt động.</p>
+        <Link to="/" className="btn-primary">Quay về Trang chủ</Link>
+      </div>
+    );
+  }
+  return <StorefrontShell />;
+}
+
 function AppRouter() {
   const { portalMode } = useTenantAuth();
 
@@ -228,6 +278,7 @@ function AppRouter() {
         <Routes>
           <Route path="/price-board" element={<PublicPriceBoardPage />} />
           <Route path="/customer-display" element={<CustomerDisplayPage />} />
+          <Route path="/s/:orgSlug/*" element={<SlugStorefrontWrapper />} />
           <Route path="/admin/*" element={<Navigate to="/" replace />} />
           <Route path="/*" element={<StorefrontShell />} />
         </Routes>
@@ -256,6 +307,7 @@ function AppRouter() {
       <Routes>
         <Route path="/price-board" element={<PublicPriceBoardPage />} />
         <Route path="/customer-display" element={<CustomerDisplayPage />} />
+        <Route path="/s/:orgSlug/*" element={<SlugStorefrontWrapper />} />
         <Route path="/admin/login" element={<LoginPage />} />
         <Route path="/admin/*" element={<AdminShell />} />
         <Route path="/*" element={<StorefrontShell />} />

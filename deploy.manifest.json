@@ -56,7 +56,10 @@
     "SQL/Table/20_V11_PrintDb_Foundation.sql",
     "SQL/Table/21_V11_Iam_PrintPermissions.sql",
     "SQL/Table/22_V11_1_DynamicPrint_PerUser_And_Designer.sql",
-    "SQL/Func/10_Print.sql"
+    "SQL/Func/10_Print.sql",
+    "SQL/Table/23_V12_SaaS_License_Departments_Domains.sql",
+    "SQL/Table/24_V12_FailClosed_Rls_AllDbs.sql",
+    "SQL/Func/11_SaaS_Platform_Identity.sql"
   ],
   "services": [
     {

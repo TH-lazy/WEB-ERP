@@ -108,6 +108,11 @@ namespace IdentityService.Models
         public string? EcosystemName { get; set; }
         public string CustomerAuthMode { get; set; } = "ISOLATED";
         public bool IsCrossStoreEcosystemSso { get; set; }
+        public bool IsPlatformAdmin { get; set; }
+        public Guid? DepartmentId { get; set; }
+        public Guid? BranchId { get; set; }
+        public bool MustChangePassword { get; set; }
+        public string StorefrontMode { get; set; } = "ECOMMERCE";
         public List<string> Industries { get; set; } = new();
     }
 
@@ -135,6 +140,12 @@ namespace IdentityService.Models
         public string? EcosystemCode { get; set; }
         public string? EcosystemName { get; set; }
         public Guid? SessionId { get; set; }
+        public bool IsPlatformAdmin { get; set; }
+        public Guid? DepartmentId { get; set; }
+        public Guid? BranchId { get; set; }
+        public bool MustChangePassword { get; set; }
+        public string LifecycleStatus { get; set; } = "ACTIVE";
+        public string StorefrontMode { get; set; } = "ECOMMERCE";
     }
 
     public class OrganizationIndustryDto
