@@ -61,7 +61,9 @@
     "SQL/Table/24_V12_FailClosed_Rls_AllDbs.sql",
     "SQL/Func/11_SaaS_Platform_Identity.sql",
     "SQL/Table/25_V13_TradingGrid_MultiSettlement.sql",
-    "SQL/Func/12_TradingGrid_Order_Settlement.sql"
+    "SQL/Func/12_TradingGrid_Order_Settlement.sql",
+    "SQL/Table/26_V14_Fnb_Bom_Modifiers_Waste_Stocktake.sql",
+    "SQL/Func/13_Fnb_Catalog_Inventory_Procedures.sql"
   ],
   "services": [
     {

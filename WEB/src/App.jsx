@@ -70,6 +70,8 @@ const PublicPriceBoardPage = lazy(() => import('./modules/pricing/pages/PublicPr
 const CustomerDisplayPage = lazy(() => import('./modules/sales/pages/CustomerDisplayPage'));
 const SupplierPayablesPage = lazy(() => import('./modules/purchase/pages/SupplierPayablesPage'));
 const PrintCenterPage = lazy(() => import('./modules/print/pages/PrintCenterPage'));
+const RecipeBomManagementPage = lazy(() => import('./modules/fnb/pages/RecipeBomManagementPage'));
+const FnbWasteVariancePage = lazy(() => import('./modules/inventory/pages/FnbWasteVariancePage'));
 
 // Ánh xạ 1-1 component với Single Source of Truth (ADMIN_ROUTE_DEFINITIONS -> 0 RBAC Drift!)
 const ROUTE_COMPONENT_MAP = {
@@ -97,6 +99,8 @@ const ROUTE_COMPONENT_MAP = {
   'inventory/delivery-order': <DeliveryOrder />,
   'inventory/transfer': <StockTransfer />,
   'inventory/adjustment': <StockAdjustment />,
+  'inventory/fnb-variance': <FnbWasteVariancePage />,
+  'fnb/recipes': <RecipeBomManagementPage />,
   'master/warehouses': <WarehouseMgmt />,
   handheld: <HandheldScannerPage />,
   'crm/list': <CustomerList />,
