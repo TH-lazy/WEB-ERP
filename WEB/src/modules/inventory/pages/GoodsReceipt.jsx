@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { AlertCircle, Calendar, CheckCircle, Plus, RefreshCw, Save, Search, Send, Trash2 } from 'lucide-react';
+import { AlertCircle, Calendar, CheckCircle, Plus, Printer, RefreshCw, Save, Search, Send, Trash2 } from 'lucide-react';
 import { inventoryService } from '../../../services/inventoryService';
 import { catalogService } from '../../../services/catalogService';
 import { useTenantAuth } from '../../../context/TenantAuthContext';
 import { formatVnd } from '../../../data/multiIndustrySeed';
+import ReceiptPrintModal from '../../../components/pos/ReceiptPrintModal';
 import './InventoryForm.css';
 
 function GoodsReceipt() {
@@ -17,6 +18,8 @@ function GoodsReceipt() {
   const [submitting, setSubmitting] = useState(false);
   const [feedback, setFeedback] = useState(null);
   const [items, setItems] = useState([]);
+  const [lastReceiptDocNo, setLastReceiptDocNo] = useState('');
+  const [printGrnTarget, setPrintGrnTarget] = useState(null);
 
   const loadMasterData = useCallback(async () => {
     try {
@@ -159,9 +162,11 @@ function GoodsReceipt() {
           serialNo: item.serialNo?.trim() || null,
         })),
       });
+      const createdDocNo = res?.data?.documentNo || businessDocNo.trim();
+      setLastReceiptDocNo(createdDocNo);
       setFeedback({
         type: 'success',
-        text: `Hạch toán nhập kho thành công vào ${selectedWh.warehouseCode}! Số phiếu: ${res?.data?.documentNo} · Thẻ kho: ${res?.data?.txnCode} (${res?.data?.lineCount} dòng)`,
+        text: `Hạch toán nhập kho thành công vào ${selectedWh.warehouseCode}! Số phiếu: ${createdDocNo} · Thẻ kho: ${res?.data?.txnCode} (${res?.data?.lineCount} dòng)`,
       });
     } catch (err) {
       setFeedback({
@@ -186,6 +191,48 @@ function GoodsReceipt() {
         <div className="header-buttons">
           <button type="button" className="btn-outline" onClick={loadMasterData}>
             <RefreshCw size={15} /> Nạp lại kho & SP
+          </button>
+          <button
+            type="button"
+            className="btn-secondary"
+            disabled={items.length === 0}
+            onClick={() => {
+              const selectedWh = warehouses.find((w) => w.warehouseId === selectedWarehouseId) || warehouses[0];
+              const docNo = lastReceiptDocNo || businessDocNo.trim() || 'GRN-DRAFT';
+              setPrintGrnTarget({
+                documentId: docNo,
+                documentNo: docNo,
+                orderId: docNo,
+                orderNo: docNo,
+                documentStatus: lastReceiptDocNo ? 'COMPLETED' : 'DRAFT',
+                orgName: activeOrg?.organizationName || activeOrg?.organizationCode || 'ERP ELITE',
+                cashier: adminUser?.username || 'thukho',
+                Company: { Name: activeOrg?.organizationName || activeOrg?.organizationCode || 'ERP ELITE' },
+                Receipt: {
+                  ReceiptNo: docNo,
+                  WarehouseCode: selectedWh?.warehouseCode || '',
+                  SupplierName: remarks || 'Nhà cung cấp',
+                },
+                Lines: items.map((it, idx) => ({
+                  RowIndex: idx + 1,
+                  SkuCode: it.sku,
+                  ProductName: it.name,
+                  SerialNo: it.serialNo || '',
+                  BatchNo: it.lotNumber || '',
+                  ExpiryDate: it.expiryDate || '',
+                  Qty: Number(it.qty || 0),
+                  UnitCode: it.unit || 'PCS',
+                  UnitCost: Number(it.cost || 0),
+                  UnitPrice: Number(it.cost || 0),
+                  LineTotal: Number(it.qty || 0) * (Number(it.cost || 0) + Number(it.landedCost || 0)),
+                })),
+                Summary: { SubTotal: grandTotal, GrandTotal: grandTotal },
+                subTotal: grandTotal,
+                grandTotal,
+              });
+            }}
+          >
+            <Printer size={15} /> In Phiếu Nhập kho
           </button>
           <button type="button" className="btn-outline" onClick={() => setFeedback({ type: 'success', text: 'Đã lưu bản nháp phiếu nhập cục bộ.' })}>
             <Save size={16} /> Lưu nháp
@@ -393,6 +440,13 @@ function GoodsReceipt() {
           </tbody>
         </table>
       </div>
+
+      <ReceiptPrintModal
+        isOpen={Boolean(printGrnTarget)}
+        onClose={() => setPrintGrnTarget(null)}
+        documentType="GOODS_RECEIPT"
+        receiptData={printGrnTarget}
+      />
     </div>
   );
 }

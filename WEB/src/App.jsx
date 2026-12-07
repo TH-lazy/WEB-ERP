@@ -65,6 +65,7 @@ const FormulaManagementPage = lazy(() => import('./modules/pricing/pages/Formula
 const PublicPriceBoardPage = lazy(() => import('./modules/pricing/pages/PublicPriceBoardPage'));
 const CustomerDisplayPage = lazy(() => import('./modules/sales/pages/CustomerDisplayPage'));
 const SupplierPayablesPage = lazy(() => import('./modules/purchase/pages/SupplierPayablesPage'));
+const PrintCenterPage = lazy(() => import('./modules/print/pages/PrintCenterPage'));
 
 // Ánh xạ 1-1 component với Single Source of Truth (ADMIN_ROUTE_DEFINITIONS -> 0 RBAC Drift!)
 const ROUTE_COMPONENT_MAP = {
@@ -103,6 +104,7 @@ const ROUTE_COMPONENT_MAP = {
   'system/users': <UserManagement />,
   'system/roles': <RolePermission />,
   'platform/workflows': <WorkflowFilesPage />,
+  'print/center': <PrintCenterPage />,
   'system/settings': <Settings />,
   'settings/terminology': <TerminologyManagementPage />,
   'system/audit-logs': <AuditLogsPage />,
