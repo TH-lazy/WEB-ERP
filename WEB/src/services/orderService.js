@@ -62,6 +62,21 @@ export const orderService = {
     });
   },
 
+  settleTradingOrder(payload) {
+    return apiRequest('/api/orders/trading-settle', {
+      method: 'POST',
+      body: {
+        idempotencyKey: payload.idempotencyKey || generateMessageId(),
+        ...payload,
+      },
+    });
+  },
+
+  async getRecentTradingOrders(top = 50) {
+    const res = await apiRequest(`/api/orders/trading-recent?top=${top}`);
+    return res?.data ?? [];
+  },
+
   cancelOrder(orderId, reason = 'Khách yêu cầu hủy', actor = 'system') {
     return apiRequest(`/api/orders/${encodeURIComponent(orderId)}/cancel`, {
       method: 'POST',

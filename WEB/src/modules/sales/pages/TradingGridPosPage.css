@@ -1,0 +1,459 @@
+/* ============================================================================
+   ERP ELITE V13.0 — DUAL-GRID TRADING DESK POS STYLES
+   Dùng 100% design tokens chuẩn của hệ thống (tokens.css / variables.css)
+   ============================================================================ */
+
+.tg-workspace {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  min-height: calc(100vh - 90px);
+  font-size: 0.84rem;
+}
+
+.tg-workspace--fullscreen {
+  position: fixed;
+  inset: 0;
+  z-index: 950;
+  background: var(--bg-main, #f1f5f9);
+  padding: 0.5rem 0.65rem;
+  overflow: auto;
+}
+
+/* 1. Top Command Ribbon */
+.tg-ribbon {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  padding: 0.4rem 0.65rem;
+  background: var(--bg-card);
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+}
+
+.tg-ribbon__group {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  flex-wrap: wrap;
+}
+
+.tg-ribbon-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.32rem;
+  padding: 0.32rem 0.62rem;
+  font-size: 0.78rem;
+  font-weight: 600;
+  border-radius: 6px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-input);
+  color: var(--text-main);
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.tg-ribbon-btn:hover {
+  border-color: var(--primary, #2563eb);
+  color: var(--primary, #2563eb);
+}
+
+.tg-ribbon-btn--primary {
+  background: var(--primary, #2563eb);
+  border-color: var(--primary, #2563eb);
+  color: #ffffff;
+}
+
+.tg-ribbon-btn--primary:hover {
+  color: #ffffff;
+  filter: brightness(1.06);
+}
+
+/* 2. High-Density Document Header (2 rows) */
+.tg-doc-header {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  padding: 0.55rem 0.75rem;
+  background: var(--bg-card);
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+}
+
+.tg-doc-row {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+}
+
+.tg-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.tg-field label {
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.tg-input-sm {
+  padding: 0.25rem 0.45rem;
+  border-radius: 5px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-input);
+  color: var(--text-main);
+  font-size: 0.8rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.tg-order-no {
+  font-weight: 800;
+  color: #b91c1c;
+  letter-spacing: 0.02em;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Quick Product Search Bar */
+.tg-scan-bar {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  padding: 0.4rem 0.65rem;
+  background: var(--bg-card);
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+}
+
+.tg-scan-results {
+  display: flex;
+  gap: 0.35rem;
+  flex-wrap: wrap;
+  width: 100%;
+  margin-top: 0.25rem;
+}
+
+.tg-scan-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.24rem 0.55rem;
+  border-radius: 6px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-input);
+  color: var(--text-main);
+  font-size: 0.76rem;
+  cursor: pointer;
+}
+
+.tg-scan-chip:hover {
+  border-color: var(--primary, #2563eb);
+}
+
+/* 3. Editable High-Density Data Grid */
+.tg-grid-panel {
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-card);
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+.tg-grid-panel__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.35rem 0.65rem;
+  border-bottom: 1px solid var(--border-subtle);
+  background: rgba(37, 99, 235, 0.06);
+}
+
+.tg-grid-panel--buyback .tg-grid-panel__header {
+  background: rgba(217, 119, 6, 0.08);
+}
+
+.tg-grid-panel__title {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  font-size: 0.8rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+}
+
+.tg-grid-panel__badge {
+  font-size: 0.72rem;
+  font-weight: 600;
+  padding: 0.1rem 0.45rem;
+  border-radius: 999px;
+  background: var(--bg-input);
+  border: 1px solid var(--border-subtle);
+}
+
+.tg-btn-mini {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.2rem 0.5rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+  border-radius: 5px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-card);
+  color: var(--text-main);
+  cursor: pointer;
+}
+
+.tg-grid-scroll {
+  overflow: auto;
+  max-height: 290px;
+}
+
+.tg-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.79rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.tg-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--bg-card);
+  border-bottom: 2px solid var(--border-subtle);
+  border-right: 1px solid var(--border-subtle);
+  padding: 0.35rem 0.42rem;
+  font-weight: 700;
+  font-size: 0.74rem;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.tg-table tbody td {
+  border-bottom: 1px solid var(--border-subtle);
+  border-right: 1px solid var(--border-subtle);
+  padding: 0.15rem 0.2rem;
+  vertical-align: middle;
+}
+
+.tg-table tfoot td {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  background: var(--bg-card);
+  border-top: 2px solid var(--border-subtle);
+  border-right: 1px solid var(--border-subtle);
+  padding: 0.35rem 0.42rem;
+  font-weight: 800;
+  color: #b91c1c;
+}
+
+.tg-col-idx {
+  width: 32px;
+  text-align: center !important;
+  color: var(--text-muted);
+  font-weight: 600;
+}
+
+.tg-col-act {
+  width: 30px;
+  text-align: center;
+}
+
+.tg-cell-input {
+  width: 100%;
+  min-width: 0;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-main);
+  padding: 0.24rem 0.3rem;
+  font-size: 0.79rem;
+  border-radius: 3px;
+  outline: none;
+}
+
+.tg-cell-input:focus {
+  border-color: var(--primary, #2563eb);
+  background: rgba(37, 99, 235, 0.06);
+}
+
+.tg-cell-input--num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.tg-cell-computed {
+  padding: 0.24rem 0.42rem !important;
+  font-weight: 600;
+  background: rgba(148, 163, 184, 0.08);
+}
+
+.tg-cell-emphasis {
+  font-weight: 800;
+  color: var(--primary, #1d4ed8);
+  background: rgba(250, 204, 21, 0.14);
+}
+
+.tg-foot-emphasis {
+  font-size: 0.84rem;
+}
+
+.tg-row-del {
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  padding: 0.2rem;
+}
+
+.tg-row-del:hover {
+  color: #dc2626;
+}
+
+.tg-add-row-trigger td {
+  text-align: center;
+  padding: 0.42rem !important;
+  color: var(--text-muted);
+  font-style: italic;
+  cursor: pointer;
+  background: rgba(148, 163, 184, 0.04);
+}
+
+.tg-add-row-trigger:hover td {
+  color: var(--primary, #2563eb);
+  background: rgba(37, 99, 235, 0.05);
+}
+
+/* 4. Bottom Split Section: Buyback Grid (left) + Settlement Panel (right) */
+.tg-bottom-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1.32fr) minmax(360px, 1fr);
+  gap: 0.6rem;
+  align-items: stretch;
+}
+
+@media (max-width: 1120px) {
+  .tg-bottom-split {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Settlement Panel (Right) */
+.tg-settlement {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  padding: 0.6rem 0.75rem;
+  background: var(--bg-card);
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+}
+
+.tg-net-banner {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  padding: 0.48rem 0.75rem;
+  border-radius: 7px;
+  border: 1px solid rgba(220, 38, 38, 0.3);
+  background: rgba(254, 226, 226, 0.55);
+  color: #b91c1c;
+}
+
+.tg-net-banner--payout {
+  border-color: rgba(22, 163, 74, 0.35);
+  background: rgba(220, 252, 231, 0.65);
+  color: #15803d;
+}
+
+.tg-net-banner__label {
+  font-size: 0.95rem;
+  font-weight: 800;
+  text-transform: uppercase;
+}
+
+.tg-net-banner__amount {
+  font-size: 1.55rem;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.01em;
+}
+
+.tg-settle-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.35rem 0.6rem;
+}
+
+.tg-settle-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.35rem;
+}
+
+.tg-settle-row label {
+  font-size: 0.76rem;
+  color: var(--text-muted);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.tg-settle-val {
+  width: 122px;
+  text-align: right;
+  padding: 0.22rem 0.4rem;
+  border-radius: 5px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-input);
+  color: var(--text-main);
+  font-size: 0.8rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.tg-settle-val--readonly {
+  background: rgba(250, 204, 21, 0.14);
+  border-color: rgba(202, 138, 4, 0.3);
+}
+
+.tg-settle-val--debt {
+  background: rgba(254, 226, 226, 0.5);
+  color: #b91c1c;
+}
+
+/* 5. Bottom Action Bar & Status Bar */
+.tg-action-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  padding: 0.5rem 0.75rem;
+  background: var(--bg-card);
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+}
+
+.tg-status-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  padding: 0.3rem 0.75rem;
+  font-size: 0.74rem;
+  color: var(--text-muted);
+  background: var(--bg-card);
+  border: 1px solid var(--border-subtle);
+  border-radius: 6px;
+}

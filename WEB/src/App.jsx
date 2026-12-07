@@ -44,6 +44,7 @@ const StorefrontDisplayManagement = lazy(() => import('./modules/masterdata/page
 const WarehouseMgmt = lazy(() => import('./modules/masterdata/pages/WarehouseMgmt'));
 const SupplierMgmt = lazy(() => import('./modules/masterdata/pages/SupplierMgmt'));
 const FormulaPosPage = lazy(() => import('./modules/sales/pages/FormulaPosPage'));
+const TradingGridPosPage = lazy(() => import('./modules/sales/pages/TradingGridPosPage'));
 const GeneralDashboard = lazy(() => import('./modules/reports/pages/GeneralDashboard'));
 const SalesReport = lazy(() => import('./modules/reports/pages/SalesReport'));
 const InventoryReport = lazy(() => import('./modules/reports/pages/InventoryReport'));
@@ -74,6 +75,7 @@ const PrintCenterPage = lazy(() => import('./modules/print/pages/PrintCenterPage
 const ROUTE_COMPONENT_MAP = {
   dashboard: <GeneralDashboard />,
   'orders/create': <CreateOrder />,
+  'orders/trading-grid': <TradingGridPosPage />,
   'orders/formula-pos': <FormulaPosPage />,
   'orders/list': <OrderList />,
   'orders/invoices': <InvoicePage />,

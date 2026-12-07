@@ -59,7 +59,9 @@
     "SQL/Func/10_Print.sql",
     "SQL/Table/23_V12_SaaS_License_Departments_Domains.sql",
     "SQL/Table/24_V12_FailClosed_Rls_AllDbs.sql",
-    "SQL/Func/11_SaaS_Platform_Identity.sql"
+    "SQL/Func/11_SaaS_Platform_Identity.sql",
+    "SQL/Table/25_V13_TradingGrid_MultiSettlement.sql",
+    "SQL/Func/12_TradingGrid_Order_Settlement.sql"
   ],
   "services": [
     {

@@ -91,8 +91,10 @@ builder.Services.AddHttpClient("PlatformApi", c =>
 builder.Services.AddSingleton<OrderDbContext>();
 builder.Services.AddScoped<OrderRepository>();
 builder.Services.AddScoped<PaymentRepository>();
+builder.Services.AddScoped<TradingGridRepository>();
 builder.Services.AddScoped<OrderAppService>();
 builder.Services.AddScoped<PaymentAppService>();
+builder.Services.AddScoped<TradingGridAppService>();
 
 // Background Workers (Auto-Cancel Expired Orders + Outbox Relay)
 builder.Services.AddHostedService<OrderExpirationWorker>();
