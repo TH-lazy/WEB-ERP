@@ -17,27 +17,49 @@ namespace PlatformService.Services
 
         private readonly PlatformRepository _repo;
         private readonly string _storageRoot;
+        private readonly ILogger<PlatformAppService>? _logger;
 
-        public PlatformAppService(PlatformRepository repo, IWebHostEnvironment env)
+        public PlatformAppService(PlatformRepository repo, IWebHostEnvironment env, ILogger<PlatformAppService>? logger = null)
         {
             _repo = repo;
             _storageRoot = Path.Combine(env.ContentRootPath, "Storage", "Uploads");
-            Directory.CreateDirectory(_storageRoot);
+            _logger = logger;
         }
 
         public async Task<object> GetNotificationsPagedAsync(Guid? organizationId, bool onlyUnread, int page, int pageSize)
         {
-            var (items, total, unread) = await _repo.GetNotificationsPagedAsync(organizationId, onlyUnread, page, pageSize);
-            return new { items, totalCount = total, unreadCount = unread, page, pageSize };
+            var (validPage, validPageSize) = PaginationGuard.ValidateAndClamp(page, pageSize, 200);
+            try
+            {
+                var (items, total, unread) = await _repo.GetNotificationsPagedAsync(organizationId, onlyUnread, validPage, validPageSize);
+                return new { items, totalCount = total, unreadCount = unread, page = validPage, pageSize = validPageSize };
+            }
+            catch (SqlException ex)
+            {
+                if (SqlErrorMapper.TryMap(ex.Number, ex.Message, ex) is { } mapped) throw mapped;
+                throw;
+            }
         }
 
-        public Task<dynamic?> CreateNotificationIdempotentAsync(NotificationEventRequest req)
+        public async Task<dynamic?> CreateNotificationIdempotentAsync(NotificationEventRequest req)
         {
             if (req.OrganizationId == Guid.Empty)
                 throw new BusinessException("OrganizationId không hợp lệ.");
             if (string.IsNullOrWhiteSpace(req.Title))
                 throw new BusinessException("Tiêu đề thông báo không được để trống.");
-            return _repo.CreateNotificationIdempotentAsync(req);
+            try
+            {
+                return await _repo.CreateNotificationIdempotentAsync(req);
+            }
+            catch (SqlException ex) when (ex.Number == 2627 && ex.Message.Contains("Inbox", StringComparison.OrdinalIgnoreCase))
+            {
+                return new { AlreadyProcessed = true, req.MessageId };
+            }
+            catch (SqlException ex)
+            {
+                if (SqlErrorMapper.TryMap(ex.Number, ex.Message, ex) is { } mapped) throw mapped;
+                throw;
+            }
         }
 
         public Task<int> MarkNotificationReadAsync(Guid? notificationId, Guid? organizationId) =>
@@ -54,6 +76,16 @@ namespace PlatformService.Services
                 throw new BusinessException($"Định dạng tệp '{ext}' không được phép tải lên (chặn thực thi mã độc).");
         }
 
+        public static string SanitizeContentType(string? rawContentType)
+        {
+            if (!string.IsNullOrWhiteSpace(rawContentType)
+                && Microsoft.Net.Http.Headers.MediaTypeHeaderValue.TryParse(rawContentType.Trim(), out var parsed))
+            {
+                return parsed.ToString();
+            }
+            return "application/octet-stream";
+        }
+
         public async Task<StoredFileDto> UploadFileAsync(
             Guid organizationId, IFormFile file, string category, string? referenceType, string? referenceId, string uploadedBy)
         {
@@ -67,45 +99,81 @@ namespace PlatformService.Services
             Directory.CreateDirectory(orgDir);
             var physicalPath = Path.Combine(orgDir, $"{fileId:N}{ext}");
 
-            string sha256Hex;
-            await using (var target = File.Create(physicalPath))
-            await using (var src = file.OpenReadStream())
-            using (var sha = SHA256.Create())
+            try
             {
-                await src.CopyToAsync(target);
-                target.Position = 0;
-                var hashBytes = await sha.ComputeHashAsync(target);
-                sha256Hex = Convert.ToHexString(hashBytes).ToLowerInvariant();
+                string sha256Hex;
+                await using (var target = File.Create(physicalPath))
+                await using (var src = file.OpenReadStream())
+                using (var sha = SHA256.Create())
+                {
+                    await src.CopyToAsync(target);
+                    target.Position = 0;
+                    var hashBytes = await sha.ComputeHashAsync(target);
+                    sha256Hex = Convert.ToHexString(hashBytes).ToLowerInvariant();
+                }
+
+                var saved = await _repo.SaveFileMetadataAsync(new StoredFileDto
+                {
+                    FileId = fileId,
+                    OrganizationId = organizationId,
+                    Category = string.IsNullOrWhiteSpace(category) ? "DOCUMENT" : category.Trim().ToUpperInvariant(),
+                    OriginalFileName = Path.GetFileName(file.FileName),
+                    StoredPath = Path.Combine(organizationId.ToString("N"), $"{fileId:N}{ext}"),
+                    ContentType = SanitizeContentType(file.ContentType),
+                    SizeBytes = file.Length,
+                    Sha256Hash = sha256Hex,
+                    ReferenceType = referenceType,
+                    ReferenceId = referenceId,
+                    UploadedBy = uploadedBy
+                });
+
+                return saved ?? throw new BusinessException("Không thể lưu metadata tệp.");
             }
-
-            var saved = await _repo.SaveFileMetadataAsync(new StoredFileDto
+            catch (SqlException ex)
             {
-                FileId = fileId,
-                OrganizationId = organizationId,
-                Category = string.IsNullOrWhiteSpace(category) ? "DOCUMENT" : category.Trim().ToUpperInvariant(),
-                OriginalFileName = Path.GetFileName(file.FileName),
-                StoredPath = Path.Combine(organizationId.ToString("N"), $"{fileId:N}{ext}"),
-                ContentType = string.IsNullOrWhiteSpace(file.ContentType) ? "application/octet-stream" : file.ContentType,
-                SizeBytes = file.Length,
-                Sha256Hash = sha256Hex,
-                ReferenceType = referenceType,
-                ReferenceId = referenceId,
-                UploadedBy = uploadedBy
-            });
+                TryDeleteOrphanFile(physicalPath);
+                if (SqlErrorMapper.TryMap(ex.Number, ex.Message, ex) is { } mapped) throw mapped;
+                throw;
+            }
+            catch
+            {
+                TryDeleteOrphanFile(physicalPath);
+                throw;
+            }
+        }
 
-            return saved ?? throw new BusinessException("Không thể lưu metadata tệp.");
+        private void TryDeleteOrphanFile(string physicalPath)
+        {
+            try
+            {
+                if (File.Exists(physicalPath)) File.Delete(physicalPath);
+            }
+            catch (Exception cleanupEx)
+            {
+                _logger?.LogWarning(cleanupEx, "Không thể dọn tệp tạm mồ côi '{Path}' sau lỗi upload.", physicalPath);
+            }
         }
 
         public async Task<PagedResult<StoredFileDto>> GetFilesPagedAsync(Guid? organizationId, string? category, int page, int pageSize)
         {
-            var (items, total) = await _repo.GetFilesPagedAsync(organizationId, category, page, pageSize);
-            return new PagedResult<StoredFileDto> { Items = items, TotalCount = total, Page = page, PageSize = pageSize };
+            var (validPage, validPageSize) = PaginationGuard.ValidateAndClamp(page, pageSize, 200);
+            try
+            {
+                var (items, total) = await _repo.GetFilesPagedAsync(organizationId, category, validPage, validPageSize);
+                return new PagedResult<StoredFileDto> { Items = items, TotalCount = total, Page = validPage, PageSize = validPageSize };
+            }
+            catch (SqlException ex)
+            {
+                if (SqlErrorMapper.TryMap(ex.Number, ex.Message, ex) is { } mapped) throw mapped;
+                throw;
+            }
         }
 
         public async Task<(StoredFileDto Meta, string FullPath)> ResolveFileForDownloadAsync(Guid fileId)
         {
             var meta = await _repo.GetFileByIdAsync(fileId)
                 ?? throw new NotFoundException($"Không tìm thấy tệp '{fileId}'.");
+            meta.ContentType = SanitizeContentType(meta.ContentType);
             var fullPath = Path.Combine(_storageRoot, meta.StoredPath);
             if (!File.Exists(fullPath))
                 throw new NotFoundException("Tệp vật lý không còn tồn tại trên máy chủ lưu trữ.");
@@ -130,9 +198,10 @@ namespace PlatformService.Services
                     req.PlanCode.Trim().ToUpperInvariant(),
                     req.BillingCycle.Trim().ToUpperInvariant());
             }
-            catch (SqlException ex) when (ex.Number == 50001 || ex.Number == 50002)
+            catch (SqlException ex)
             {
-                throw new BusinessException(ex.Message);
+                if (SqlErrorMapper.TryMap(ex.Number, ex.Message, ex) is { } mapped) throw mapped;
+                throw;
             }
         }
 
@@ -140,21 +209,33 @@ namespace PlatformService.Services
 
         public async Task<PagedResult<dynamic>> GetApprovalsPagedAsync(Guid? organizationId, string? status, int page, int pageSize)
         {
-            var (items, total) = await _repo.GetApprovalsPagedAsync(organizationId, status, page, pageSize);
-            return new PagedResult<dynamic> { Items = items, TotalCount = total, Page = page, PageSize = pageSize };
+            var (validPage, validPageSize) = PaginationGuard.ValidateAndClamp(page, pageSize, 200);
+            try
+            {
+                var (items, total) = await _repo.GetApprovalsPagedAsync(organizationId, status, validPage, validPageSize);
+                return new PagedResult<dynamic> { Items = items, TotalCount = total, Page = validPage, PageSize = validPageSize };
+            }
+            catch (SqlException ex)
+            {
+                if (SqlErrorMapper.TryMap(ex.Number, ex.Message, ex) is { } mapped) throw mapped;
+                throw;
+            }
         }
 
         public async Task<dynamic?> SubmitApprovalAsync(Guid organizationId, SubmitApprovalRequest req)
         {
             if (string.IsNullOrWhiteSpace(req.DocumentNo) || string.IsNullOrWhiteSpace(req.Summary))
                 throw new BusinessException("Số chứng từ và nội dung tóm tắt là bắt buộc.");
+            if (req.Amount < 0 || req.Amount > 999_999_999_999_999.99m)
+                throw new BusinessException("Giá trị Amount phải nằm trong phạm vi 0..999,999,999,999,999.99.");
             try
             {
                 return await _repo.SubmitApprovalAsync(organizationId, req);
             }
-            catch (SqlException ex) when (ex.Number == 50001 || ex.Number == 50002)
+            catch (SqlException ex)
             {
-                throw new BusinessException(ex.Message);
+                if (SqlErrorMapper.TryMap(ex.Number, ex.Message, ex) is { } mapped) throw mapped;
+                throw;
             }
         }
 
@@ -164,9 +245,10 @@ namespace PlatformService.Services
             {
                 return await _repo.DecideApprovalAsync(requestId, req);
             }
-            catch (SqlException ex) when (ex.Number == 50001 || ex.Number == 50002)
+            catch (SqlException ex)
             {
-                throw new BusinessException(ex.Message);
+                if (SqlErrorMapper.TryMap(ex.Number, ex.Message, ex) is { } mapped) throw mapped;
+                throw;
             }
         }
     }

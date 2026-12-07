@@ -8,24 +8,30 @@ function DailyClosing() {
   const { activeOrg } = useTenantAuth();
   const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
   const [report, setReport] = useState({ byMethod: [], refunds: { refundCount: 0, totalRefunded: 0 } });
+  const [loading, setLoading] = useState(false);
+  const [loadError, setLoadError] = useState('');
   const [closedMsg, setClosedMsg] = useState('');
 
   const loadReport = useCallback(async () => {
+    setLoading(true);
+    setLoadError('');
     try {
       const data = await orderService.getDailyClosing(date);
       setReport({
-        byMethod: Array.isArray(data?.byMethod) ? data.byMethod : [],
+        byMethod: Array.isArray(data?.byMethod) ? data.byMethod.filter(Boolean) : [],
         refunds: data?.refunds || { refundCount: 0, totalRefunded: 0 },
       });
-    } catch {
-      setReport({ byMethod: [], refunds: { refundCount: 0, totalRefunded: 0 } });
+    } catch (err) {
+      setLoadError(err?.message || 'Không thể tải dữ liệu chốt ca từ OrderService.');
+    } finally {
+      setLoading(false);
     }
   }, [date]);
 
   useEffect(() => {
     const t = setTimeout(() => { loadReport(); }, 0);
     return () => clearTimeout(t);
-  }, [loadReport, activeOrg.organizationId]);
+  }, [loadReport, activeOrg?.organizationId]);
 
   const totalCollected = report.byMethod.reduce((s, r) => s + Number(r.netCollected ?? r.NetCollected ?? 0), 0);
   const totalRefunded = Number(report.refunds?.totalRefunded ?? report.refunds?.TotalRefunded ?? 0);
@@ -43,13 +49,19 @@ function DailyClosing() {
             <Calendar size={15} />
             <input type="date" className="table-input" value={date} onChange={(e) => setDate(e.target.value)} />
           </div>
-          <button type="button" className="btn-outline" onClick={loadReport}><RefreshCw size={15} /> Nạp lại</button>
-          <button type="button" className="btn-secondary" onClick={() => window.print()}><Printer size={15} /> In biên bản</button>
-          <button type="button" className="btn-primary" onClick={() => setClosedMsg(`Đã xác nhận chốt ca ngày ${date} với thực thu ròng ${formatVnd(netDrawer)}.`)}>
+          <button type="button" className="btn-outline" disabled={loading} onClick={loadReport}><RefreshCw size={15} /> {loading ? 'Đang nạp...' : 'Nạp lại'}</button>
+          <button type="button" className="btn-secondary" disabled={loading || Boolean(loadError)} onClick={() => window.print()}><Printer size={15} /> In biên bản</button>
+          <button type="button" className="btn-primary" disabled={loading || Boolean(loadError)} onClick={() => setClosedMsg(`Đã xác nhận chốt ca ngày ${date} với thực thu ròng ${formatVnd(netDrawer)}.`)}>
             <CheckCircle size={15} /> Xác nhận Chốt ca
           </button>
         </div>
       </div>
+
+      {loadError && (
+        <div className="card" style={{ marginBottom: '1rem', padding: '0.75rem 1rem', borderLeft: '4px solid var(--error)', color: 'var(--error)' }}>
+          {loadError} — Chức năng xác nhận chốt ca đã tạm khóa để tránh chốt sai số liệu 0 ₫.
+        </div>
+      )}
 
       {closedMsg && (
         <div className="alert-banner success"><CheckCircle size={16} /> <span>{closedMsg}</span></div>

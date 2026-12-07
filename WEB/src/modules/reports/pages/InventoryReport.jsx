@@ -8,28 +8,42 @@ function InventoryReport() {
   const { activeOrg } = useTenantAuth();
   const [valuation, setValuation] = useState({ warehouses: [], topSkus: [] });
   const [fefoLots, setFefoLots] = useState([]);
+  const [loading, setLoading] = useState(false);
+  const [loadError, setLoadError] = useState('');
 
   const loadReport = useCallback(async () => {
+    setLoading(true);
+    setLoadError('');
     try {
-      const [val, lots] = await Promise.all([
+      const [valRes, lotsRes] = await Promise.allSettled([
         inventoryService.getValuationReport(),
         inventoryService.getFefoLots('', 3650),
       ]);
-      setValuation({
-        warehouses: Array.isArray(val?.warehouses) ? val.warehouses : [],
-        topSkus: Array.isArray(val?.topSkus) ? val.topSkus : [],
-      });
-      setFefoLots(Array.isArray(lots) ? lots : []);
-    } catch {
-      setValuation({ warehouses: [], topSkus: [] });
-      setFefoLots([]);
+      const errors = [];
+      if (valRes.status === 'fulfilled') {
+        const val = valRes.value;
+        setValuation({
+          warehouses: Array.isArray(val?.warehouses) ? val.warehouses.filter(Boolean) : [],
+          topSkus: Array.isArray(val?.topSkus) ? val.topSkus.filter(Boolean) : [],
+        });
+      } else {
+        errors.push(`Định giá tồn kho: ${valRes.reason?.message || 'Lỗi kết nối'}`);
+      }
+      if (lotsRes.status === 'fulfilled') {
+        setFefoLots(Array.isArray(lotsRes.value) ? lotsRes.value.filter(Boolean) : []);
+      } else {
+        errors.push(`Sổ lô FEFO: ${lotsRes.reason?.message || 'Lỗi kết nối'}`);
+      }
+      if (errors.length > 0) setLoadError(errors.join(' · '));
+    } finally {
+      setLoading(false);
     }
   }, []);
 
   useEffect(() => {
     const t = setTimeout(() => { loadReport(); }, 0);
     return () => clearTimeout(t);
-  }, [loadReport, activeOrg.organizationId]);
+  }, [loadReport, activeOrg?.organizationId]);
 
   const totalValue = valuation.warehouses.reduce((s, w) => s + Number(w.totalInventoryValue ?? w.TotalInventoryValue ?? 0), 0);
   const totalQty = valuation.warehouses.reduce((s, w) => s + Number(w.totalQtyOnHand ?? w.TotalQtyOnHand ?? 0), 0);
@@ -43,9 +57,15 @@ function InventoryReport() {
           <p>Dữ liệu trực tiếp từ <code>inv.usp_Report_InventoryValuation</code> và <code>inv.usp_Lot_GetFefoCandidates</code> của <strong>{activeOrg?.organizationCode}</strong>.</p>
         </div>
         <div className="header-buttons">
-          <button type="button" className="btn-outline" onClick={loadReport}><RefreshCw size={15} /> Làm mới</button>
+          <button type="button" className="btn-outline" disabled={loading} onClick={loadReport}><RefreshCw size={15} /> {loading ? 'Đang tải...' : 'Làm mới'}</button>
         </div>
       </div>
+
+      {loadError && (
+        <div className="card" style={{ marginBottom: '1rem', padding: '0.75rem 1rem', borderLeft: '4px solid var(--error)', color: 'var(--error)' }}>
+          Không thể tải đầy đủ báo cáo tồn kho: {loadError}
+        </div>
+      )}
 
       <div className="stats-grid">
         <div className="card stat-card">

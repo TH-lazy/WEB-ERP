@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { BookOpen, Calculator, CheckCircle2, Plus, RefreshCw, Scale, Trash2, TrendingUp } from 'lucide-react';
 import { useTenantAuth } from '../../../context/TenantAuthContext';
 import { accountingService } from '../../../services/accountingService';
+import { toSafeArray } from '../../../utils/safeStorage';
 
 const fmtVnd = (v) => `${Number(v || 0).toLocaleString('vi-VN')} ₫`;
 
@@ -37,13 +38,13 @@ function AccountingLedger() {
         accountingService.getTrialBalance({ organizationId: orgId, days }),
         accountingService.getIncomeStatement({ organizationId: orgId, days }),
       ]);
-      setAccounts(accRes?.data || accRes || []);
+      setAccounts(toSafeArray(accRes?.data ?? accRes));
       const jData = jRes?.data || jRes || {};
-      setJournals(jData.items || []);
-      setTrialBalance(tbRes?.data || tbRes || []);
+      setJournals(toSafeArray(jData?.items));
+      setTrialBalance(toSafeArray(tbRes?.data ?? tbRes));
       setPnl(pnlRes?.data || pnlRes || null);
     } catch (err) {
-      setError(err.message || 'Không tải được dữ liệu Sổ cái Kế toán (AccountingService :5108).');
+      setError(err?.message || 'Không tải được dữ liệu Sổ cái Kế toán (AccountingService :5108).');
     } finally {
       setLoading(false);
     }
@@ -83,7 +84,7 @@ function AccountingLedger() {
       setNotice('Đã ghi sổ cái bút toán kép (Nợ = Có) thành công.');
       loadData();
     } catch (err) {
-      setError(err.message || 'Lỗi ghi sổ bút toán kép.');
+      setError(err?.message || 'Lỗi ghi sổ bút toán kép.');
     }
   };
 
@@ -185,7 +186,7 @@ function AccountingLedger() {
                     </tr>
                   </thead>
                   <tbody>
-                    {(je.lines || []).map((ln) => (
+                    {toSafeArray(je?.lines).map((ln) => (
                       <tr key={ln.JournalLineId || ln.journalLineId}>
                         <td><code>{ln.AccountCode ?? ln.accountCode}</code></td>
                         <td>{ln.AccountName ?? ln.accountName}</td>

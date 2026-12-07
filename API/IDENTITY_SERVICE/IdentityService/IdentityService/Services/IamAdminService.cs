@@ -36,16 +36,24 @@ namespace IdentityService.Services
             var userId = Guid.NewGuid();
             var hash = JwtTokenService.HashPassword(req.Password);
 
+            bool userCreated = false;
             try
             {
                 await _repo.CreateUserAsync(userId, req, hash, actorUserId, actorUsername);
+                userCreated = true;
                 if (req.RoleIds.Count > 0)
                     await _repo.UpdateUserRolesAsync(userId, req.RoleIds, actorUserId, actorUsername);
                 return userId;
             }
-            catch (SqlException ex) when (ex.Number == 50003)
+            catch (SqlException ex)
             {
-                throw new BusinessException(ex.Message, ErrorCodes.Conflict);
+                if (userCreated)
+                {
+                    try { await _repo.SetUserStatusAsync(userId, isActive: false, isLocked: true, actorUserId, actorUsername, "rollback-create-user"); }
+                    catch { /* Best-effort disable orphan account */ }
+                }
+                if (SqlErrorMapper.TryMap(ex.Number, ex.Message, ex) is { } mapped) throw mapped;
+                throw;
             }
         }
 
@@ -88,9 +96,10 @@ namespace IdentityService.Services
                 await InvalidateUserPermissionCacheAsync(userId);
                 return ver;
             }
-            catch (SqlException ex) when (ex.Number == 50001)
+            catch (SqlException ex)
             {
-                throw new NotFoundException(ex.Message);
+                if (SqlErrorMapper.TryMap(ex.Number, ex.Message, ex) is { } mapped) throw mapped;
+                throw;
             }
         }
 
@@ -135,9 +144,10 @@ namespace IdentityService.Services
                 await InvalidateUserPermissionCacheAsync(userId);
                 return ver;
             }
-            catch (SqlException ex) when (ex.Number == 50001)
+            catch (SqlException ex)
             {
-                throw new NotFoundException(ex.Message);
+                if (SqlErrorMapper.TryMap(ex.Number, ex.Message, ex) is { } mapped) throw mapped;
+                throw;
             }
         }
 
@@ -170,9 +180,10 @@ namespace IdentityService.Services
             {
                 return await _repo.CreateRoleAsync(Guid.NewGuid(), req, organizationId, actorUserId, actorUsername);
             }
-            catch (SqlException ex) when (ex.Number == 50003)
+            catch (SqlException ex)
             {
-                throw new BusinessException(ex.Message, ErrorCodes.Conflict);
+                if (SqlErrorMapper.TryMap(ex.Number, ex.Message, ex) is { } mapped) throw mapped;
+                throw;
             }
         }
 

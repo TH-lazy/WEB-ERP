@@ -58,11 +58,16 @@ namespace PrintService.Services
 
             using (layoutDoc)
             {
+                if (layoutDoc.RootElement.ValueKind != JsonValueKind.Object)
+                    throw new BusinessException("LayoutJson phải là một JSON Object hợp lệ.");
+
                 if (!string.IsNullOrWhiteSpace(paperConfigJson))
                 {
                     try
                     {
-                        using var _ = JsonDocument.Parse(paperConfigJson);
+                        using var paperDoc = JsonDocument.Parse(paperConfigJson);
+                        if (paperDoc.RootElement.ValueKind != JsonValueKind.Object)
+                            throw new BusinessException("PaperConfigJson phải là một JSON Object hợp lệ.");
                     }
                     catch (JsonException ex)
                     {
@@ -81,6 +86,7 @@ namespace PrintService.Services
                 {
                     foreach (var blk in blocks.EnumerateArray())
                     {
+                        if (blk.ValueKind != JsonValueKind.Object) continue;
                         var blkType = GetStr(blk, "type", "");
                         if (string.Equals(blkType, "IMAGE", StringComparison.OrdinalIgnoreCase)
                             && blk.TryGetProperty("props", out var props)
@@ -171,14 +177,15 @@ namespace PrintService.Services
                 return new JsonObject();
             try
             {
-                var node = JsonNode.Parse(rawJson) ?? new JsonObject();
+                var node = JsonNode.Parse(rawJson)
+                    ?? throw new BusinessException("PayloadSnapshotJson của chứng từ in rỗng hoặc không hợp lệ.");
                 if (!canViewCost)
                     StripSensitiveKeysRecursive(node);
                 return node;
             }
-            catch
+            catch (JsonException ex)
             {
-                return new JsonObject();
+                throw new BusinessException($"PayloadSnapshotJson của chứng từ in bị hỏng cấu trúc JSON: {ex.Message}", "ERR_PRINT_CORRUPT_PAYLOAD", ex);
             }
         }
 
@@ -221,7 +228,10 @@ namespace PrintService.Services
 
         public static string ToVietnameseWords(decimal amount)
         {
-            var rounded = (long)Math.Round(Math.Abs(amount), 0, MidpointRounding.AwayFromZero);
+            var absRounded = Math.Round(Math.Abs(amount), 0, MidpointRounding.AwayFromZero);
+            if (absRounded > 999_999_999_999_999_999m)
+                throw new BusinessException("Số tiền chứng từ vượt quá giới hạn đọc bằng chữ (10^18).");
+            var rounded = (long)absRounded;
             if (rounded == 0) return "Không đồng.";
 
             string[] digits = { "không", "một", "hai", "ba", "bốn", "năm", "sáu", "bảy", "tám", "chín" };
@@ -973,11 +983,19 @@ namespace PrintService.Services
                     return Enc(FmtVnd(ReadObjDecimal(ln, "unitPrice", "UnitPrice")));
 
                 case "totalfee":
-                    var fee = ReadObjDecimal(ln, "totalFee", "TotalFee")
-                        + ReadObjDecimal(ln, "laborFee", "LaborFee")
-                        + ReadObjDecimal(ln, "stoneFee", "StoneFee")
-                        + ReadObjDecimal(ln, "craftFee", "CraftFee")
-                        + ReadObjDecimal(ln, "prepFee", "PrepFee");
+                    decimal fee;
+                    try
+                    {
+                        fee = ReadObjDecimal(ln, "totalFee", "TotalFee")
+                            + ReadObjDecimal(ln, "laborFee", "LaborFee")
+                            + ReadObjDecimal(ln, "stoneFee", "StoneFee")
+                            + ReadObjDecimal(ln, "craftFee", "CraftFee")
+                            + ReadObjDecimal(ln, "prepFee", "PrepFee");
+                    }
+                    catch (OverflowException)
+                    {
+                        throw new BusinessException("Tổng các khoản phụ phí trên dòng chứng từ vượt quá giới hạn tính toán.");
+                    }
                     return Enc(FmtVnd(fee));
 
                 case "linetotal":
@@ -1024,16 +1042,16 @@ namespace PrintService.Services
             => $"{Math.Round(v, 0, MidpointRounding.AwayFromZero).ToString("#,##0", CultureInfo.GetCultureInfo("vi-VN"))}đ";
 
         private static string GetStr(JsonElement el, string prop, string fallback)
-            => el.TryGetProperty(prop, out var v) && v.ValueKind == JsonValueKind.String ? (v.GetString() ?? fallback) : fallback;
+            => el.ValueKind == JsonValueKind.Object && el.TryGetProperty(prop, out var v) && v.ValueKind == JsonValueKind.String ? (v.GetString() ?? fallback) : fallback;
 
         private static bool GetBool(JsonElement el, string prop, bool fallback)
-            => el.TryGetProperty(prop, out var v) && (v.ValueKind == JsonValueKind.True || v.ValueKind == JsonValueKind.False) ? v.GetBoolean() : fallback;
+            => el.ValueKind == JsonValueKind.Object && el.TryGetProperty(prop, out var v) && (v.ValueKind == JsonValueKind.True || v.ValueKind == JsonValueKind.False) ? v.GetBoolean() : fallback;
 
         private static int GetInt(JsonElement el, string prop, int fallback)
-            => el.TryGetProperty(prop, out var v) && v.TryGetInt32(out var n) ? n : fallback;
+            => el.ValueKind == JsonValueKind.Object && el.TryGetProperty(prop, out var v) && v.ValueKind == JsonValueKind.Number && v.TryGetInt32(out var n) ? n : fallback;
 
         private static int GetNestedInt(JsonElement el, string parent, string prop, int fallback)
-            => el.TryGetProperty(parent, out var p) && p.ValueKind == JsonValueKind.Object ? GetInt(p, prop, fallback) : fallback;
+            => el.ValueKind == JsonValueKind.Object && el.TryGetProperty(parent, out var p) && p.ValueKind == JsonValueKind.Object ? GetInt(p, prop, fallback) : fallback;
 
         private static JsonArray GetArrayNode(JsonObject root, string key1, string key2)
         {

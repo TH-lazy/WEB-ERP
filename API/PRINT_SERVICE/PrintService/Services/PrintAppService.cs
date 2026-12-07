@@ -11,13 +11,18 @@ namespace PrintService.Services
         private readonly PrintRepository _repo;
         private readonly PrintDocumentRenderer _renderer;
         private readonly string _archiveRoot;
+        private readonly ILogger<PrintAppService>? _logger;
 
-        public PrintAppService(PrintRepository repo, PrintDocumentRenderer renderer, IWebHostEnvironment env)
+        public PrintAppService(
+            PrintRepository repo,
+            PrintDocumentRenderer renderer,
+            IWebHostEnvironment env,
+            ILogger<PrintAppService>? logger = null)
         {
             _repo = repo;
             _renderer = renderer;
             _archiveRoot = Path.Combine(env.ContentRootPath, "Storage", "PrintArchives");
-            Directory.CreateDirectory(_archiveRoot);
+            _logger = logger;
         }
 
         public Task<IReadOnlyList<DatasetSchemaDto>> GetDatasetsAsync(string? documentType, string? templateKind)
@@ -275,57 +280,95 @@ namespace PrintService.Services
             var verifyCode = reserved.VerificationCode ?? PrintDocumentRenderer.GenerateVerificationCode(reserved.PrintJobId, payloadHash);
 
             string renderedHtml = string.Empty;
-            if (string.Equals(reserved.EngineType, "REPORT_IR", StringComparison.OrdinalIgnoreCase))
-            {
-                renderedHtml = _renderer.RenderDocumentHtml(
-                    reserved.LayoutJson,
-                    reserved.PaperConfigJson,
-                    sanitized,
-                    new PrintRenderContext
-                    {
-                        PrintJobNo = reserved.PrintJobNo,
-                        PrintSequenceNo = reserved.PrintSequenceNo,
-                        WatermarkText = reserved.WatermarkApplied,
-                        VerificationCode = verifyCode,
-                        PayloadHashSha256 = payloadHash,
-                        ActorUsername = actorUsername,
-                        IsPreview = false,
-                        CanViewCost = canViewCost
-                    });
-            }
-
             Guid? snapshotFileId = null;
             bool snapshotArchived = false;
-            if (reserved.ArchivePdfOnFirstPrint && !reserved.IsIdempotentReplay && !string.IsNullOrWhiteSpace(renderedHtml))
+            string? archivePath = null;
+            int durationMs;
+
+            try
             {
-                snapshotFileId = Guid.NewGuid();
-                var orgDir = Path.Combine(_archiveRoot, organizationId.ToString("N"));
-                Directory.CreateDirectory(orgDir);
-                var archivePath = Path.Combine(orgDir, $"{reserved.PrintJobNo}_{snapshotFileId:N}.html");
-                await File.WriteAllTextAsync(archivePath, renderedHtml);
-                snapshotArchived = true;
+                if (string.Equals(reserved.EngineType, "REPORT_IR", StringComparison.OrdinalIgnoreCase))
+                {
+                    renderedHtml = _renderer.RenderDocumentHtml(
+                        reserved.LayoutJson,
+                        reserved.PaperConfigJson,
+                        sanitized,
+                        new PrintRenderContext
+                        {
+                            PrintJobNo = reserved.PrintJobNo,
+                            PrintSequenceNo = reserved.PrintSequenceNo,
+                            WatermarkText = reserved.WatermarkApplied,
+                            VerificationCode = verifyCode,
+                            PayloadHashSha256 = payloadHash,
+                            ActorUsername = actorUsername,
+                            IsPreview = false,
+                            CanViewCost = canViewCost
+                        });
+                }
+
+                if (reserved.ArchivePdfOnFirstPrint && !reserved.IsIdempotentReplay && !string.IsNullOrWhiteSpace(renderedHtml))
+                {
+                    snapshotFileId = Guid.NewGuid();
+                    var orgDir = Path.Combine(_archiveRoot, organizationId.ToString("N"));
+                    Directory.CreateDirectory(orgDir);
+                    archivePath = Path.Combine(orgDir, $"{reserved.PrintJobNo}_{snapshotFileId:N}.html");
+                    await File.WriteAllTextAsync(archivePath, renderedHtml);
+                    snapshotArchived = true;
+                }
+
+                sw.Stop();
+                durationMs = (int)sw.ElapsedMilliseconds;
+
+                if (!reserved.IsIdempotentReplay)
+                {
+                    var finalStatus = string.Equals(reserved.EngineType, "BARTENDER_BTW", StringComparison.OrdinalIgnoreCase)
+                        ? "DISPATCHED"
+                        : "PRINTED_CONFIRMED";
+
+                    await _repo.CompletePrintJobAsync(
+                        organizationId,
+                        reserved.PrintJobId,
+                        finalStatus,
+                        payloadHash,
+                        verifyCode,
+                        snapshotFileId,
+                        durationMs,
+                        null,
+                        actorUsername);
+                    reserved.JobStatus = finalStatus;
+                }
             }
-
-            sw.Stop();
-            var durationMs = (int)sw.ElapsedMilliseconds;
-
-            if (!reserved.IsIdempotentReplay)
+            catch (Exception ex)
             {
-                var finalStatus = string.Equals(reserved.EngineType, "BARTENDER_BTW", StringComparison.OrdinalIgnoreCase)
-                    ? "DISPATCHED"
-                    : "PRINTED_CONFIRMED";
-
-                await _repo.CompletePrintJobAsync(
-                    organizationId,
-                    reserved.PrintJobId,
-                    finalStatus,
-                    payloadHash,
-                    verifyCode,
-                    snapshotFileId,
-                    durationMs,
-                    null,
-                    actorUsername);
-                reserved.JobStatus = finalStatus;
+                sw.Stop();
+                _logger?.LogError(ex, "ExecutePrintJobAsync thất bại sau khi reserve PrintJob {PrintJobId} ({PrintJobNo}). Đang đánh dấu FAILED.", reserved.PrintJobId, reserved.PrintJobNo);
+                if (!string.IsNullOrEmpty(archivePath))
+                {
+                    try { if (File.Exists(archivePath)) File.Delete(archivePath); }
+                    catch (Exception cleanEx) { _logger?.LogWarning(cleanEx, "Không thể xóa file archive tạm '{Path}'.", archivePath); }
+                }
+                if (!reserved.IsIdempotentReplay)
+                {
+                    try
+                    {
+                        await _repo.CompletePrintJobAsync(
+                            organizationId,
+                            reserved.PrintJobId,
+                            "FAILED",
+                            payloadHash,
+                            verifyCode,
+                            null,
+                            (int)sw.ElapsedMilliseconds,
+                            ex.Message.Length > 500 ? ex.Message[..500] : ex.Message,
+                            actorUsername);
+                    }
+                    catch (Exception markEx)
+                    {
+                        _logger?.LogError(markEx, "Không thể cập nhật trạng thái FAILED cho PrintJob {PrintJobId}.", reserved.PrintJobId);
+                    }
+                }
+                if (ex is SqlException sqlEx && TryTranslateSqlException(sqlEx) is { } mapped) throw mapped;
+                throw;
             }
 
             return new ExecutePrintJobResponse
@@ -385,47 +428,79 @@ namespace PrintService.Services
                 throw TranslateSqlException(ex);
             }
 
-            var sanitized = PrintDocumentRenderer.SanitizeJsonStringForPermissions(released.PayloadSnapshotJson, canViewCost);
-            var canonicalPayload = sanitized.ToJsonString();
-            var payloadHash = PrintDocumentRenderer.ComputePayloadHashSha256(canonicalPayload);
-            var verifyCode = PrintDocumentRenderer.GenerateVerificationCode(released.PrintJobId, payloadHash);
+            string renderedHtml = string.Empty;
+            string payloadHash = string.Empty;
+            string verifyCode = string.Empty;
+            string finalStatus;
+            int durationMs;
 
-            var renderedHtml = string.Empty;
-            if (string.Equals(released.EngineType, "REPORT_IR", StringComparison.OrdinalIgnoreCase))
+            try
             {
-                renderedHtml = _renderer.RenderDocumentHtml(
-                    released.LayoutJson,
-                    released.PaperConfigJson,
-                    sanitized,
-                    new PrintRenderContext
-                    {
-                        PrintJobNo = released.PrintJobNo,
-                        PrintSequenceNo = released.PrintSequenceNo,
-                        WatermarkText = released.WatermarkApplied,
-                        VerificationCode = verifyCode,
-                        PayloadHashSha256 = payloadHash,
-                        ActorUsername = callerUsername,
-                        IsPreview = false,
-                        CanViewCost = canViewCost
-                    });
+                var sanitized = PrintDocumentRenderer.SanitizeJsonStringForPermissions(released.PayloadSnapshotJson, canViewCost);
+                var canonicalPayload = sanitized.ToJsonString();
+                payloadHash = PrintDocumentRenderer.ComputePayloadHashSha256(canonicalPayload);
+                verifyCode = PrintDocumentRenderer.GenerateVerificationCode(released.PrintJobId, payloadHash);
+
+                if (string.Equals(released.EngineType, "REPORT_IR", StringComparison.OrdinalIgnoreCase))
+                {
+                    renderedHtml = _renderer.RenderDocumentHtml(
+                        released.LayoutJson,
+                        released.PaperConfigJson,
+                        sanitized,
+                        new PrintRenderContext
+                        {
+                            PrintJobNo = released.PrintJobNo,
+                            PrintSequenceNo = released.PrintSequenceNo,
+                            WatermarkText = released.WatermarkApplied,
+                            VerificationCode = verifyCode,
+                            PayloadHashSha256 = payloadHash,
+                            ActorUsername = callerUsername,
+                            IsPreview = false,
+                            CanViewCost = canViewCost
+                        });
+                }
+
+                sw.Stop();
+                durationMs = (int)sw.ElapsedMilliseconds;
+                finalStatus = string.Equals(released.EngineType, "BARTENDER_BTW", StringComparison.OrdinalIgnoreCase)
+                    ? "DISPATCHED"
+                    : "PRINTED_CONFIRMED";
+
+                await _repo.CompletePrintJobAsync(
+                    organizationId,
+                    released.PrintJobId,
+                    finalStatus,
+                    payloadHash,
+                    verifyCode,
+                    null,
+                    durationMs,
+                    null,
+                    callerUsername);
             }
-
-            sw.Stop();
-            var durationMs = (int)sw.ElapsedMilliseconds;
-            var finalStatus = string.Equals(released.EngineType, "BARTENDER_BTW", StringComparison.OrdinalIgnoreCase)
-                ? "DISPATCHED"
-                : "PRINTED_CONFIRMED";
-
-            await _repo.CompletePrintJobAsync(
-                organizationId,
-                released.PrintJobId,
-                finalStatus,
-                payloadHash,
-                verifyCode,
-                null,
-                durationMs,
-                null,
-                callerUsername);
+            catch (Exception ex)
+            {
+                sw.Stop();
+                _logger?.LogError(ex, "ReleaseApprovedPrintJobAsync thất bại cho PrintJob {PrintJobId}. Đang đánh dấu FAILED.", released.PrintJobId);
+                try
+                {
+                    await _repo.CompletePrintJobAsync(
+                        organizationId,
+                        released.PrintJobId,
+                        "FAILED",
+                        payloadHash,
+                        verifyCode,
+                        null,
+                        (int)sw.ElapsedMilliseconds,
+                        ex.Message.Length > 500 ? ex.Message[..500] : ex.Message,
+                        callerUsername);
+                }
+                catch (Exception markEx)
+                {
+                    _logger?.LogError(markEx, "Không thể cập nhật trạng thái FAILED cho PrintJob {PrintJobId}.", released.PrintJobId);
+                }
+                if (ex is SqlException sqlEx && TryTranslateSqlException(sqlEx) is { } mapped) throw mapped;
+                throw;
+            }
 
             return new ExecutePrintJobResponse
             {
@@ -456,9 +531,18 @@ namespace PrintService.Services
             int page,
             int pageSize)
         {
-            var (items, summary) = await _repo.GetAuditPagedAsync(
-                organizationId, documentType, documentNo, actorUsername, jobStatus, onlyReprints, page, pageSize);
-            return new { items, summary, page, pageSize };
+            var (validPage, validPageSize) = PaginationGuard.ValidateAndClamp(page, pageSize, 100);
+            try
+            {
+                var (items, summary) = await _repo.GetAuditPagedAsync(
+                    organizationId, documentType, documentNo, actorUsername, jobStatus, onlyReprints, validPage, validPageSize);
+                return new { items, summary, page = validPage, pageSize = validPageSize };
+            }
+            catch (SqlException ex)
+            {
+                if (TryTranslateSqlException(ex) is { } mapped) throw mapped;
+                throw;
+            }
         }
 
         public async Task<object> GetDocumentHistoryAsync(Guid organizationId, string documentType, string documentId)
@@ -494,16 +578,19 @@ namespace PrintService.Services
             }
         }
 
-        public static Exception TranslateSqlException(SqlException ex) => ex.Number switch
+        public static AppException? TryTranslateSqlException(SqlException ex) => ex.Number switch
         {
             50001 => new NotFoundException(ex.Message),
-            50002 => new BusinessException(ex.Message, "ERR_PRINT_VALIDATION"),
-            50003 => new BusinessException(ex.Message, "ERR_CONFLICT"),
-            50011 => new BusinessException(ex.Message, "ERR_PRINT_STATUS_NOT_ALLOWED"),
-            50012 => new BusinessException(ex.Message, "ERR_REPRINT_REASON_REQUIRED"),
-            50013 => new BusinessException(ex.Message, "ERR_REPRINT_APPROVAL_REQUIRED"),
-            50014 => new BusinessException(ex.Message, "ERR_REPRINT_HARD_LIMIT"),
-            _ => new BusinessException($"Lỗi dữ liệu PrintService ({ex.Number}): {ex.Message}")
+            50002 => new BusinessException(ex.Message, "ERR_PRINT_VALIDATION", ex),
+            50003 => new ConflictException(ex.Message, ex),
+            50011 => new BusinessException(ex.Message, "ERR_PRINT_STATUS_NOT_ALLOWED", ex),
+            50012 => new BusinessException(ex.Message, "ERR_REPRINT_REASON_REQUIRED", ex),
+            50013 => new ConflictException(ex.Message, ex),
+            50014 => new BusinessException(ex.Message, "ERR_REPRINT_HARD_LIMIT", ex),
+            _ => SqlErrorMapper.TryMap(ex.Number, ex.Message, ex, mapCustomRange: true)
         };
+
+        public static Exception TranslateSqlException(SqlException ex) =>
+            TryTranslateSqlException(ex) ?? (Exception)ex;
     }
 }

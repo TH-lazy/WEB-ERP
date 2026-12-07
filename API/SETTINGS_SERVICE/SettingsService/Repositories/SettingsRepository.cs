@@ -47,8 +47,13 @@ namespace SettingsService.Repositories
             var tvp = new DataTable();
             tvp.Columns.Add("SettingKey", typeof(string));
             tvp.Columns.Add("SettingValue", typeof(string));
-            foreach (var item in items.Where(x => !string.IsNullOrWhiteSpace(x.SettingKey)))
-                tvp.Rows.Add(item.SettingKey.Trim(), (object?)item.SettingValue ?? DBNull.Value);
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var item in items.Where(x => x != null && !string.IsNullOrWhiteSpace(x.SettingKey)))
+            {
+                var k = item.SettingKey.Trim();
+                if (seen.Add(k))
+                    tvp.Rows.Add(k, (object?)item.SettingValue ?? DBNull.Value);
+            }
 
             var p = new DynamicParameters();
             p.Add("@ScopeLevel", scopeLevel);
@@ -128,8 +133,13 @@ namespace SettingsService.Repositories
             var tvp = new DataTable();
             tvp.Columns.Add("TermKey", typeof(string));
             tvp.Columns.Add("DisplayText", typeof(string));
-            foreach (var item in items.Where(x => !string.IsNullOrWhiteSpace(x.TermKey)))
-                tvp.Rows.Add(item.TermKey.Trim(), (object?)item.DisplayText ?? DBNull.Value);
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var item in items.Where(x => x != null && !string.IsNullOrWhiteSpace(x.TermKey)))
+            {
+                var k = item.TermKey.Trim();
+                if (seen.Add(k))
+                    tvp.Rows.Add(k, (object?)item.DisplayText ?? DBNull.Value);
+            }
 
             var p = new DynamicParameters();
             p.Add("@OrganizationId", organizationId, DbType.Guid);

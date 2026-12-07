@@ -125,69 +125,77 @@ public sealed class DynamicServiceDiscoveryService
         var manifestPath = Path.Combine(workspaceRoot, "deploy.manifest.json");
         if (File.Exists(manifestPath))
         {
-            catalog.SourcesParsed.Add("deploy.manifest.json");
-            using var doc = JsonDocument.Parse(File.ReadAllText(manifestPath));
-            var root = doc.RootElement;
-            if (root.TryGetProperty("sqlServer", out var sqlEl) && !string.IsNullOrWhiteSpace(sqlEl.GetString()))
-                catalog.SqlServerHost = sqlEl.GetString()!;
-            if (root.TryGetProperty("gatewayPort", out var gwPortEl) && gwPortEl.TryGetInt32(out var gwp))
+            try
             {
-                catalog.GatewayPort = gwp;
-                catalog.GatewayBaseUrl = $"http://127.0.0.1:{gwp}";
-            }
-
-            if (root.TryGetProperty("services", out var svcs) && svcs.ValueKind == JsonValueKind.Array)
-            {
-                foreach (var s in svcs.EnumerateArray())
+                catalog.SourcesParsed.Add("deploy.manifest.json");
+                using var doc = JsonDocument.Parse(File.ReadAllText(manifestPath));
+                var root = doc.RootElement;
+                if (root.TryGetProperty("sqlServer", out var sqlEl) && sqlEl.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(sqlEl.GetString()))
+                    catalog.SqlServerHost = sqlEl.GetString()!;
+                if (root.TryGetProperty("gatewayPort", out var gwPortEl) && gwPortEl.TryGetInt32(out var gwp))
                 {
-                    var name = s.TryGetProperty("name", out var nEl) ? nEl.GetString() ?? "" : "";
-                    var kind = s.TryGetProperty("kind", out var kEl) ? kEl.GetString() ?? "dotnet" : "dotnet";
-                    var dir = s.TryGetProperty("dir", out var dEl) ? dEl.GetString() ?? "" : "";
-                    var port = s.TryGetProperty("port", out var pEl) && pEl.TryGetInt32(out var pVal) ? pVal : 0;
-                    var healthUrl = s.TryGetProperty("healthUrl", out var hEl) ? hEl.GetString() : null;
+                    catalog.GatewayPort = gwp;
+                    catalog.GatewayBaseUrl = $"http://127.0.0.1:{gwp}";
+                }
 
-                    // Inspect launchSettings.json for this service
-                    string? launchUrls = null;
-                    if (!string.IsNullOrWhiteSpace(dir))
+                if (root.TryGetProperty("services", out var svcs) && svcs.ValueKind == JsonValueKind.Array)
+                {
+                    foreach (var s in svcs.EnumerateArray())
                     {
-                        var lsPath = Path.Combine(workspaceRoot, dir.Replace('/', Path.DirectorySeparatorChar), "Properties", "launchSettings.json");
-                        if (File.Exists(lsPath))
+                        var name = s.TryGetProperty("name", out var nEl) ? nEl.GetString() ?? "" : "";
+                        var kind = s.TryGetProperty("kind", out var kEl) ? kEl.GetString() ?? "dotnet" : "dotnet";
+                        var dir = s.TryGetProperty("dir", out var dEl) ? dEl.GetString() ?? "" : "";
+                        var port = s.TryGetProperty("port", out var pEl) && pEl.TryGetInt32(out var pVal) ? pVal : 0;
+                        var healthUrl = s.TryGetProperty("healthUrl", out var hEl) ? hEl.GetString() : null;
+
+                        // Inspect launchSettings.json for this service
+                        string? launchUrls = null;
+                        if (!string.IsNullOrWhiteSpace(dir))
                         {
-                            var lsText = File.ReadAllText(lsPath);
-                            var matches = Regex.Matches(lsText, @"""applicationUrl""\s*:\s*""([^""]+)""");
-                            if (matches.Count > 0)
-                                launchUrls = string.Join(", ", matches.Select(m => m.Groups[1].Value).Distinct());
+                            var lsPath = Path.Combine(workspaceRoot, dir.Replace('/', Path.DirectorySeparatorChar), "Properties", "launchSettings.json");
+                            if (File.Exists(lsPath))
+                            {
+                                try
+                                {
+                                    var lsText = File.ReadAllText(lsPath);
+                                    var matches = Regex.Matches(lsText, @"""applicationUrl""\s*:\s*""([^""]+)""");
+                                    if (matches.Count > 0)
+                                        launchUrls = string.Join(", ", matches.Select(m => m.Groups[1].Value).Distinct());
+                                }
+                                catch { /* tolerate unreadable launchSettings */ }
+                            }
                         }
+
+                        // Resolve Docker container port mapping
+                        var composeKey = Regex.Replace(name, "([a-z])([A-Z])", "$1-$2").ToLowerInvariant();
+                        if (composeKey == "frontend-web") composeKey = "web";
+                        int? containerPort = composePortsByName.TryGetValue(composeKey, out var cpTuple) ? cpTuple.ContainerPort : null;
+
+                        var entry = new DiscoveredServiceEndpoint
+                        {
+                            Name = name,
+                            Category = kind == "vite" ? "FRONTEND_DEV" : (name.Equals("ApiGateway", StringComparison.OrdinalIgnoreCase) ? "GATEWAY" : "SERVICE"),
+                            Kind = kind,
+                            HostPort = port,
+                            ContainerPort = containerPort,
+                            LaunchSettingsUrls = launchUrls,
+                            HostUrl = $"http://127.0.0.1:{port}",
+                            HealthUrl = healthUrl ?? (name.Equals("ApiGateway", StringComparison.OrdinalIgnoreCase) ? $"http://127.0.0.1:{port}/health" : null),
+                            ProjectDir = dir,
+                            SourceOfTruth = "deploy.manifest.json"
+                        };
+
+                        if (gatewayByPort.TryGetValue(port, out var gwInfo))
+                        {
+                            entry.GatewayCluster = gwInfo.Cluster;
+                            entry.GatewayPrefixes = gwInfo.Prefixes;
+                        }
+
+                        catalog.Services.Add(entry);
                     }
-
-                    // Resolve Docker container port mapping
-                    var composeKey = Regex.Replace(name, "([a-z])([A-Z])", "$1-$2").ToLowerInvariant();
-                    if (composeKey == "frontend-web") composeKey = "web";
-                    int? containerPort = composePortsByName.TryGetValue(composeKey, out var cpTuple) ? cpTuple.ContainerPort : null;
-
-                    var entry = new DiscoveredServiceEndpoint
-                    {
-                        Name = name,
-                        Category = kind == "vite" ? "FRONTEND_DEV" : (name.Equals("ApiGateway", StringComparison.OrdinalIgnoreCase) ? "GATEWAY" : "SERVICE"),
-                        Kind = kind,
-                        HostPort = port,
-                        ContainerPort = containerPort,
-                        LaunchSettingsUrls = launchUrls,
-                        HostUrl = $"http://127.0.0.1:{port}",
-                        HealthUrl = healthUrl ?? (name.Equals("ApiGateway", StringComparison.OrdinalIgnoreCase) ? $"http://127.0.0.1:{port}/health" : null),
-                        ProjectDir = dir,
-                        SourceOfTruth = "deploy.manifest.json"
-                    };
-
-                    if (gatewayByPort.TryGetValue(port, out var gwInfo))
-                    {
-                        entry.GatewayCluster = gwInfo.Cluster;
-                        entry.GatewayPrefixes = gwInfo.Prefixes;
-                    }
-
-                    catalog.Services.Add(entry);
                 }
             }
+            catch { /* tolerate malformed deploy.manifest.json gracefully */ }
         }
 
         // 4. Parse ALL 8 Storefronts + ALL 8 Admin Portals from scripts/multi-port-web-server.mjs

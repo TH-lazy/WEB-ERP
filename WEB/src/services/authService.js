@@ -1,4 +1,5 @@
 import { apiRequest } from './apiClient';
+import { safeStorageGet, safeStorageGetJson, safeStorageRemove, safeStorageSet } from '../utils/safeStorage';
 
 const TOKEN_KEY = 'erp_elite_access_token';
 const REFRESH_KEY = 'erp_elite_refresh_token';
@@ -11,53 +12,48 @@ export const authService = {
       body: { username, password },
     });
     if (res?.data?.accessToken) {
-      localStorage.setItem(TOKEN_KEY, res.data.accessToken);
-      if (res.data.refreshToken) localStorage.setItem(REFRESH_KEY, res.data.refreshToken);
-      localStorage.setItem(USER_KEY, JSON.stringify(res.data.user));
+      safeStorageSet(TOKEN_KEY, res.data.accessToken);
+      if (res.data.refreshToken) safeStorageSet(REFRESH_KEY, res.data.refreshToken);
+      safeStorageSet(USER_KEY, JSON.stringify(res.data.user));
     }
     return res?.data;
   },
 
   async refreshToken() {
-    const refreshToken = localStorage.getItem(REFRESH_KEY);
+    const refreshToken = safeStorageGet(REFRESH_KEY);
     if (!refreshToken) return null;
     const res = await apiRequest('/api/auth/refresh', {
       method: 'POST',
       body: { refreshToken },
     });
     if (res?.data?.accessToken) {
-      localStorage.setItem(TOKEN_KEY, res.data.accessToken);
-      if (res.data.refreshToken) localStorage.setItem(REFRESH_KEY, res.data.refreshToken);
-      localStorage.setItem(USER_KEY, JSON.stringify(res.data.user));
+      safeStorageSet(TOKEN_KEY, res.data.accessToken);
+      if (res.data.refreshToken) safeStorageSet(REFRESH_KEY, res.data.refreshToken);
+      safeStorageSet(USER_KEY, JSON.stringify(res.data.user));
     }
     return res?.data;
   },
 
   async logout() {
-    const refreshToken = localStorage.getItem(REFRESH_KEY);
+    const refreshToken = safeStorageGet(REFRESH_KEY);
     if (refreshToken) {
       try {
         await apiRequest('/api/auth/logout', { method: 'POST', body: { refreshToken } });
-      } catch {
-        // Best-effort server revoke
+      } catch (err) {
+        console.warn('[authService] Best-effort logout revoke failed:', err?.message || err);
       }
     }
-    localStorage.removeItem(TOKEN_KEY);
-    localStorage.removeItem(REFRESH_KEY);
-    localStorage.removeItem(USER_KEY);
+    safeStorageRemove(TOKEN_KEY);
+    safeStorageRemove(REFRESH_KEY);
+    safeStorageRemove(USER_KEY);
   },
 
   getToken() {
-    return localStorage.getItem(TOKEN_KEY);
+    return safeStorageGet(TOKEN_KEY);
   },
 
   getCurrentUser() {
-    try {
-      const raw = localStorage.getItem(USER_KEY);
-      return raw ? JSON.parse(raw) : null;
-    } catch {
-      return null;
-    }
+    return safeStorageGetJson(USER_KEY, null);
   },
 
   async getUserMenus(userId) {

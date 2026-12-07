@@ -384,6 +384,7 @@ function ProductManagement() {
       }
 
       // Lưu ảnh mới lên bảng cat.ProductImages (nếu có URL mới chưa có imageId)
+      const partialWarnings = [];
       if (savedProductId && Array.isArray(form.richProfile?.galleryImages) && form.richProfile.galleryImages.length > 0) {
         const unsynced = form.richProfile.galleryImages.filter((im) => im.url && !im.imageId);
         for (let i = 0; i < unsynced.length; i += 1) {
@@ -393,8 +394,8 @@ function ProductManagement() {
               displayOrder: i,
               setAsPrimary: i === 0 && Boolean(unsynced[i].isPrimary),
             });
-          } catch {
-            // Không chặn lưu sản phẩm chính nếu ảnh đã tồn tại hoặc lỗi tạm thời
+          } catch (imgErr) {
+            partialWarnings.push(`Ảnh #${i + 1}: ${imgErr?.message || 'lỗi lưu ảnh'}`);
           }
         }
       }
@@ -407,24 +408,31 @@ function ProductManagement() {
         form.convFromUnitId !== form.baseUnitId &&
         Number(form.convMultiplyValue) > 0
       ) {
-        await catalogService.upsertUnitConversion(savedProductId, {
-          fromUnitId: form.convFromUnitId,
-          toUnitId: form.baseUnitId,
-          multiplyValue: Number(form.convMultiplyValue),
-          notes: form.convNotes.trim() || null,
-        });
+        try {
+          await catalogService.upsertUnitConversion(savedProductId, {
+            fromUnitId: form.convFromUnitId,
+            toUnitId: form.baseUnitId,
+            multiplyValue: Number(form.convMultiplyValue),
+            notes: form.convNotes.trim() || null,
+          });
+        } catch (convErr) {
+          partialWarnings.push(`Quy đổi đơn vị: ${convErr?.message || 'lỗi lưu quy đổi'}`);
+        }
       }
 
+      const baseSuccess = form.productId
+        ? `Đã cập nhật sản phẩm "${common.productName}".`
+        : `Đã tạo sản phẩm mới ${generatedCode} trên Shop_CatalogDb.`;
       setFeedback({
-        type: 'success',
-        text: form.productId
-          ? `Đã cập nhật sản phẩm "${common.productName}".`
-          : `Đã tạo sản phẩm mới ${generatedCode} trên Shop_CatalogDb.`,
+        type: partialWarnings.length > 0 ? 'warning' : 'success',
+        text: partialWarnings.length > 0
+          ? `${baseSuccess} (Cảnh báo đồng bộ phụ: ${partialWarnings.join('; ')})`
+          : baseSuccess,
       });
       setShowForm(false);
       await loadData();
     } catch (err) {
-      setFeedback({ type: 'error', text: err.message || 'Không thể lưu sản phẩm. Kiểm tra ProductService (:5102).' });
+      setFeedback({ type: 'error', text: err?.message || 'Không thể lưu sản phẩm. Kiểm tra ProductService (:5102).' });
     } finally {
       setSaving(false);
     }

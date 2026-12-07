@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Microsoft.Extensions.Caching.Distributed;
 using Microsoft.Extensions.Caching.Memory;
+using Microsoft.Extensions.Logging;
 
 namespace ERP.BuildingBlocks.Caching
 {
@@ -14,18 +15,24 @@ namespace ERP.BuildingBlocks.Caching
 
     /// <summary>
     /// Cache-Aside dùng chung: ưu tiên Redis (IDistributedCache) nếu đã cấu hình,
-    /// tự động fallback sang IMemoryCache cục bộ nếu Redis chưa bật (không làm sập service).
+    /// tự động fallback sang IMemoryCache cục bộ nếu Redis chưa bật (không làm sập service),
+    /// đồng thời luôn ghi log cảnh báo để không che giấu sự cố Redis / JSON hỏng.
     /// </summary>
     public class HybridCacheService : IAppCacheService
     {
         private readonly IMemoryCache _memory;
         private readonly IDistributedCache? _distributed;
+        private readonly ILogger<HybridCacheService>? _logger;
         private static readonly JsonSerializerOptions JsonOpts = new(JsonSerializerDefaults.Web);
 
-        public HybridCacheService(IMemoryCache memory, IDistributedCache? distributed = null)
+        public HybridCacheService(
+            IMemoryCache memory,
+            IDistributedCache? distributed = null,
+            ILogger<HybridCacheService>? logger = null)
         {
             _memory = memory;
             _distributed = distributed;
+            _logger = logger;
         }
 
         public async Task<T?> GetAsync<T>(string key)
@@ -45,7 +52,15 @@ namespace ERP.BuildingBlocks.Caching
                         return val;
                     }
                 }
-                catch { /* Fallback an toàn khi Redis tạm gián đoạn */ }
+                catch (JsonException ex)
+                {
+                    _logger?.LogWarning(ex, "Distributed cache JSON corrupted for key '{CacheKey}'. Evicting invalid entry.", key);
+                    try { await _distributed.RemoveAsync(key); } catch (Exception removeEx) { _logger?.LogWarning(removeEx, "Failed to evict corrupted cache key '{CacheKey}'.", key); }
+                }
+                catch (Exception ex)
+                {
+                    _logger?.LogWarning(ex, "Distributed cache GET failed for key '{CacheKey}'. Falling back to local memory/miss.", key);
+                }
             }
 
             return default;
@@ -63,7 +78,10 @@ namespace ERP.BuildingBlocks.Caching
                         JsonSerializer.Serialize(value, JsonOpts),
                         new DistributedCacheEntryOptions { AbsoluteExpirationRelativeToNow = ttl });
                 }
-                catch { /* Best-effort cache write */ }
+                catch (Exception ex)
+                {
+                    _logger?.LogWarning(ex, "Distributed cache SET failed for key '{CacheKey}'.", key);
+                }
             }
         }
 
@@ -84,7 +102,15 @@ namespace ERP.BuildingBlocks.Caching
                         return val;
                     }
                 }
-                catch { /* Fallback sang DB/Memory khi Redis tạm gián đoạn */ }
+                catch (JsonException ex)
+                {
+                    _logger?.LogWarning(ex, "Distributed cache JSON corrupted in GetOrSet for key '{CacheKey}'. Evicting entry.", key);
+                    try { await _distributed.RemoveAsync(key); } catch (Exception removeEx) { _logger?.LogWarning(removeEx, "Failed to evict corrupted cache key '{CacheKey}'.", key); }
+                }
+                catch (Exception ex)
+                {
+                    _logger?.LogWarning(ex, "Distributed cache GetOrSet read failed for key '{CacheKey}'. Falling back to factory.", key);
+                }
             }
 
             var fresh = await factory();
@@ -99,7 +125,10 @@ namespace ERP.BuildingBlocks.Caching
                         JsonSerializer.Serialize(fresh, JsonOpts),
                         new DistributedCacheEntryOptions { AbsoluteExpirationRelativeToNow = ttl });
                 }
-                catch { /* Best-effort cache write */ }
+                catch (Exception ex)
+                {
+                    _logger?.LogWarning(ex, "Distributed cache GetOrSet write failed for key '{CacheKey}'.", key);
+                }
             }
 
             return fresh;
@@ -110,7 +139,14 @@ namespace ERP.BuildingBlocks.Caching
             _memory.Remove(key);
             if (_distributed != null)
             {
-                try { await _distributed.RemoveAsync(key); } catch { }
+                try
+                {
+                    await _distributed.RemoveAsync(key);
+                }
+                catch (Exception ex)
+                {
+                    _logger?.LogWarning(ex, "Distributed cache REMOVE failed for key '{CacheKey}'.", key);
+                }
             }
         }
     }

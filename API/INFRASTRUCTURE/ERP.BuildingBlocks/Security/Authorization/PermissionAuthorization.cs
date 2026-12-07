@@ -374,7 +374,13 @@ namespace ERP.BuildingBlocks.Security.Authorization
         public static IServiceCollection AddErpSecurity(this IServiceCollection services, IConfiguration configuration)
         {
             var envName = Environment.GetEnvironmentVariable("ASPNETCORE_ENVIRONMENT") ?? "Production";
-            var jwtSecret = configuration["Jwt:SecretKey"] ?? Environment.GetEnvironmentVariable("ERP_JWT_SECRET") ?? DevFallbackKey;
+            var cfgSecret = configuration["Jwt:SecretKey"];
+            var envSecret = Environment.GetEnvironmentVariable("ERP_JWT_SECRET");
+            var jwtSecret = !string.IsNullOrWhiteSpace(cfgSecret)
+                ? cfgSecret.Trim()
+                : (!string.IsNullOrWhiteSpace(envSecret) ? envSecret.Trim() : DevFallbackKey);
+            if (Encoding.UTF8.GetByteCount(jwtSecret) < 16)
+                throw new InvalidOperationException("JWT SecretKey phải dài tối thiểu 16 bytes (128-bit) để ký HS256 an toàn.");
             if (!string.Equals(envName, "Development", StringComparison.OrdinalIgnoreCase)
                 && string.Equals(jwtSecret, DevFallbackKey, StringComparison.Ordinal)
                 && string.IsNullOrWhiteSpace(configuration["Jwt:RsaPublicKeyPem"]))
@@ -396,8 +402,16 @@ namespace ERP.BuildingBlocks.Security.Authorization
             if (!string.IsNullOrWhiteSpace(rsaPem))
             {
                 var rsa = RSA.Create();
-                rsa.ImportFromPem(rsaPem);
-                signingKeys.Add(new RsaSecurityKey(rsa) { KeyId = configuration["Jwt:KeyId"] ?? "erp-rs256-v1" });
+                try
+                {
+                    rsa.ImportFromPem(rsaPem);
+                    signingKeys.Add(new RsaSecurityKey(rsa) { KeyId = configuration["Jwt:KeyId"] ?? "erp-rs256-v1" });
+                }
+                catch (Exception ex)
+                {
+                    rsa.Dispose();
+                    throw new InvalidOperationException("Cấu hình Jwt:RsaPublicKeyPem không hợp lệ hoặc bị hỏng định dạng PEM.", ex);
+                }
             }
 
             services.AddHttpContextAccessor();

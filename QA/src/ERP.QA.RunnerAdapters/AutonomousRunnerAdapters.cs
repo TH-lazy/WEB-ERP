@@ -760,13 +760,32 @@ public sealed class K6PerformanceRunnerAdapter : IRunnerAdapter
 
         var sw = Stopwatch.StartNew();
         using var proc = new Process { StartInfo = psi };
-        proc.Start();
-        var stdout = await proc.StandardOutput.ReadToEndAsync(ct);
-        var stderr = await proc.StandardError.ReadToEndAsync(ct);
-        await proc.WaitForExitAsync(ct);
+        string stdout = string.Empty;
+        string stderr = string.Empty;
+        int exitCode = -1;
+        try
+        {
+            proc.Start();
+            var stdoutTask = proc.StandardOutput.ReadToEndAsync(ct);
+            var stderrTask = proc.StandardError.ReadToEndAsync(ct);
+            await proc.WaitForExitAsync(ct);
+            stdout = await stdoutTask;
+            stderr = await stderrTask;
+            exitCode = proc.ExitCode;
+        }
+        catch (OperationCanceledException)
+        {
+            try { proc.Kill(entireProcessTree: true); } catch { /* ignore */ }
+            throw;
+        }
+        catch (Exception ex)
+        {
+            try { if (!proc.HasExited) proc.Kill(entireProcessTree: true); } catch { /* ignore */ }
+            stderr = $"Failed to execute k6 process: {ex.Message}";
+        }
         sw.Stop();
 
-        var passed = proc.ExitCode == 0;
+        var passed = exitCode == 0;
         var arts = File.Exists(summaryOut)
             ? new List<RunnerArtifactOutput> { new() { EvidenceType = "K6_SUMMARY", FileName = Path.GetFileName(summaryOut), FullPath = summaryOut } }
             : new List<RunnerArtifactOutput>();
@@ -774,7 +793,7 @@ public sealed class K6PerformanceRunnerAdapter : IRunnerAdapter
         return new RunnerExecutionOutput
         {
             Succeeded = passed,
-            ExitCode = proc.ExitCode,
+            ExitCode = exitCode,
             RawLog = SecretRedactor.Redact(stdout + "\n" + stderr),
             Artifacts = arts,
             Results = new()
@@ -789,7 +808,7 @@ public sealed class K6PerformanceRunnerAdapter : IRunnerAdapter
                     FailureCategory = passed ? FailureCategory.NONE : FailureCategory.PERFORMANCE_FAILURE,
                     DurationMs = sw.ElapsedMilliseconds,
                     Expected = request.TestCase.ExpectedOutcome,
-                    Actual = passed ? "k6 thresholds passed." : $"k6 exited with code {proc.ExitCode}.",
+                    Actual = passed ? "k6 thresholds passed." : $"k6 exited with code {exitCode}.",
                     EnvironmentCode = request.Environment.EnvCode,
                     CommitHash = request.CommitHash,
                     CorrelationId = request.CorrelationId

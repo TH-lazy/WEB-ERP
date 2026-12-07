@@ -11,7 +11,9 @@ namespace ERP.BuildingBlocks.Common
     {
         public override DateTime Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
         {
-            var raw = reader.GetDateTime();
+            if (reader.TokenType != JsonTokenType.String || !reader.TryGetDateTime(out var raw))
+                throw new JsonException("Giá trị thời gian ISO-8601 không hợp lệ.");
+
             return raw.Kind == DateTimeKind.Unspecified
                 ? DateTime.SpecifyKind(raw, DateTimeKind.Utc)
                 : raw.ToUniversalTime();
@@ -35,7 +37,15 @@ namespace ERP.BuildingBlocks.Common
         {
             if (reader.TokenType == JsonTokenType.Null)
                 return null;
-            var raw = reader.GetDateTime();
+            if (reader.TokenType != JsonTokenType.String)
+                throw new JsonException("Giá trị thời gian ISO-8601 không hợp lệ.");
+
+            var str = reader.GetString();
+            if (string.IsNullOrWhiteSpace(str))
+                return null;
+            if (!reader.TryGetDateTime(out var raw))
+                throw new JsonException("Giá trị thời gian ISO-8601 không hợp lệ.");
+
             return raw.Kind == DateTimeKind.Unspecified
                 ? DateTime.SpecifyKind(raw, DateTimeKind.Utc)
                 : raw.ToUniversalTime();

@@ -175,33 +175,60 @@ public static class AdvancedAssertionEngine
 
     private static bool EvaluateJsonPathEquals(string json, string dotPath, string expected)
     {
-        using var doc = JsonDocument.Parse(json);
-        var cur = doc.RootElement;
-        foreach (var part in dotPath.TrimStart('$', '.').Split('.', StringSplitOptions.RemoveEmptyEntries))
+        if (string.IsNullOrWhiteSpace(json)) return false;
+        try
         {
-            if (cur.ValueKind == JsonValueKind.Object && cur.TryGetProperty(part, out var next)) cur = next;
-            else return false;
+            using var doc = JsonDocument.Parse(json);
+            var cur = doc.RootElement;
+            foreach (var part in dotPath.TrimStart('$', '.').Split('.', StringSplitOptions.RemoveEmptyEntries))
+            {
+                if (cur.ValueKind == JsonValueKind.Object && cur.TryGetProperty(part, out var next)) cur = next;
+                else return false;
+            }
+            var val = cur.ValueKind == JsonValueKind.String ? cur.GetString() : cur.ToString();
+            return string.Equals(val, expected, StringComparison.OrdinalIgnoreCase);
         }
-        var val = cur.ValueKind == JsonValueKind.String ? cur.GetString() : cur.ToString();
-        return string.Equals(val, expected, StringComparison.OrdinalIgnoreCase);
+        catch (JsonException)
+        {
+            return false;
+        }
     }
 
     private static bool EvaluateSchemaValid(string json, string requiredFieldsCsv)
     {
-        using var doc = JsonDocument.Parse(json);
-        if (doc.RootElement.ValueKind != JsonValueKind.Object) return false;
-        var reqs = requiredFieldsCsv.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        return reqs.All(f => doc.RootElement.TryGetProperty(f, out _));
+        if (string.IsNullOrWhiteSpace(json)) return false;
+        try
+        {
+            using var doc = JsonDocument.Parse(json);
+            if (doc.RootElement.ValueKind != JsonValueKind.Object) return false;
+            var reqs = requiredFieldsCsv.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            return reqs.All(f => doc.RootElement.TryGetProperty(f, out _));
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
     }
 
     private static bool EvaluateSumEquals(object? actualObj, string? expected)
     {
         if (!TryDec(expected, out var expSum)) return false;
-        if (actualObj is IEnumerable<decimal> decs) return Math.Abs(decs.Sum() - expSum) <= 0.01m;
+        if (actualObj is IEnumerable<decimal> decs)
+        {
+            try { return Math.Abs(decs.Sum() - expSum) <= 0.01m; }
+            catch (OverflowException) { return false; }
+        }
         if (actualObj is string s)
         {
-            var nums = s.Split(',', StringSplitOptions.RemoveEmptyEntries).Select(x => decimal.Parse(x.Trim(), CultureInfo.InvariantCulture));
-            return Math.Abs(nums.Sum() - expSum) <= 0.01m;
+            decimal sum = 0m;
+            foreach (var part in s.Split(',', StringSplitOptions.RemoveEmptyEntries))
+            {
+                if (!decimal.TryParse(part.Trim(), NumberStyles.Any, CultureInfo.InvariantCulture, out var num))
+                    return false;
+                try { sum += num; }
+                catch (OverflowException) { return false; }
+            }
+            return Math.Abs(sum - expSum) <= 0.01m;
         }
         return false;
     }

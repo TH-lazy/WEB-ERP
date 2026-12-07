@@ -60,6 +60,7 @@ function GeneralDashboard() {
   const [lossSkuCount, setLossSkuCount] = useState(0);
   const [apiMode, setApiMode] = useState('checking');
   const [accountingAvailable, setAccountingAvailable] = useState(true);
+  const [loadWarnings, setLoadWarnings] = useState([]);
   const [loading, setLoading] = useState(false);
   const [lastUpdated, setLastUpdated] = useState(null);
 
@@ -67,104 +68,138 @@ function GeneralDashboard() {
 
   const loadDashboard = useCallback(async () => {
     setLoading(true);
-    const { fromDate, toDate } = computeDateRange(daysPreset);
-    const [salesRes, invRes, ordersRes, whRes, accRes, priceRes] = await Promise.allSettled([
-      orderService.getDashboardOverview({ fromDate, toDate, warehouseRef, channel }),
-      inventoryService.getDashboardSummary({ warehouseRef, lowThreshold: 10 }),
-      orderService.getOrdersPaged({ page: 1, pageSize: 8, channel }),
-      inventoryService.getWarehouses(false),
-      accountingService.getIncomeStatement({ days: daysPreset }),
-      catalogService.getPricingMatrix({ marginStatus: 'LOSS', page: 1, pageSize: 1 }),
-    ]);
+    setLoadWarnings([]);
+    try {
+      const { fromDate, toDate } = computeDateRange(daysPreset);
+      const [salesRes, invRes, ordersRes, whRes, accRes, priceRes] = await Promise.allSettled([
+        orderService.getDashboardOverview({ fromDate, toDate, warehouseRef, channel }),
+        inventoryService.getDashboardSummary({ warehouseRef, lowThreshold: 10 }),
+        orderService.getOrdersPaged({ page: 1, pageSize: 8, channel }),
+        inventoryService.getWarehouses(false),
+        accountingService.getIncomeStatement({ days: daysPreset }),
+        catalogService.getPricingMatrix({ marginStatus: 'LOSS', page: 1, pageSize: 1 }),
+      ]);
 
-    let hasLive = false;
+      const warnings = [];
+      let liveCount = 0;
+      const allowSeedFallback = Boolean(import.meta.env.DEV);
 
-    if (salesRes.status === 'fulfilled' && salesRes.value) {
-      setSalesOverview(salesRes.value);
-      hasLive = true;
-    } else {
-      // Fallback sample khi Backend offline ở dev
-      const rev = SEED_ORDERS.reduce((s, o) => s + Number(o.grandTotal || 0), 0);
-      const cogs = Math.round(rev * 0.78);
-      setSalesOverview({
-        kpi: {
-          netRevenue: rev,
-          netCogs: cogs,
-          grossProfit: rev - cogs,
-          grossMarginPct: rev > 0 ? ((rev - cogs) / rev) * 100 : 0,
-          validOrders: SEED_ORDERS.length,
-          aov: SEED_ORDERS.length > 0 ? rev / SEED_ORDERS.length : 0,
-          lossOrderCount: 0,
-          exactCogsLineCount: SEED_ORDERS.length,
-          totalSalesLineCount: SEED_ORDERS.length,
-          prevNetRevenue: Math.round(rev * 0.9),
-          prevGrossProfit: Math.round((rev - cogs) * 0.88),
-          prevValidOrders: Math.max(1, SEED_ORDERS.length - 1),
-        },
-        trend: [
-          { bucketDate: new Date(Date.now() - 3 * 86400000).toISOString(), netRevenue: Math.round(rev * 0.25), netCogs: Math.round(cogs * 0.25), grossProfit: Math.round((rev - cogs) * 0.25), orderCount: 1 },
-          { bucketDate: new Date(Date.now() - 2 * 86400000).toISOString(), netRevenue: Math.round(rev * 0.35), netCogs: Math.round(cogs * 0.35), grossProfit: Math.round((rev - cogs) * 0.35), orderCount: 2 },
-          { bucketDate: new Date().toISOString(), netRevenue: Math.round(rev * 0.4), netCogs: Math.round(cogs * 0.4), grossProfit: Math.round((rev - cogs) * 0.4), orderCount: 2 },
-        ],
-        byChannel: [
-          { channel: 'POS', orderCount: Math.ceil(SEED_ORDERS.length / 2), netRevenue: Math.round(rev * 0.65), grossProfit: Math.round((rev - cogs) * 0.65) },
-          { channel: 'WEB', orderCount: Math.floor(SEED_ORDERS.length / 2), netRevenue: Math.round(rev * 0.35), grossProfit: Math.round((rev - cogs) * 0.35) },
-        ],
-        topProfitSkus: [],
-        lossOrLowMarginSkus: [],
-      });
+      if (salesRes.status === 'fulfilled' && salesRes.value) {
+        const sv = salesRes.value;
+        setSalesOverview({
+          ...sv,
+          trend: Array.isArray(sv.trend) ? sv.trend.filter(Boolean) : [],
+          byChannel: Array.isArray(sv.byChannel) ? sv.byChannel.filter(Boolean) : [],
+          topProfitSkus: Array.isArray(sv.topProfitSkus) ? sv.topProfitSkus.filter(Boolean) : [],
+          lossOrLowMarginSkus: Array.isArray(sv.lossOrLowMarginSkus) ? sv.lossOrLowMarginSkus.filter(Boolean) : [],
+        });
+        liveCount++;
+      } else {
+        warnings.push(`Doanh thu (OrderService): ${salesRes.reason?.message || 'Không phản hồi'}`);
+        if (allowSeedFallback) {
+          const rev = SEED_ORDERS.reduce((s, o) => s + Number(o.grandTotal || 0), 0);
+          const cogs = Math.round(rev * 0.78);
+          setSalesOverview({
+            kpi: {
+              netRevenue: rev,
+              netCogs: cogs,
+              grossProfit: rev - cogs,
+              grossMarginPct: rev > 0 ? ((rev - cogs) / rev) * 100 : 0,
+              validOrders: SEED_ORDERS.length,
+              aov: SEED_ORDERS.length > 0 ? rev / SEED_ORDERS.length : 0,
+              lossOrderCount: 0,
+              exactCogsLineCount: SEED_ORDERS.length,
+              totalSalesLineCount: SEED_ORDERS.length,
+              prevNetRevenue: Math.round(rev * 0.9),
+              prevGrossProfit: Math.round((rev - cogs) * 0.88),
+              prevValidOrders: Math.max(1, SEED_ORDERS.length - 1),
+            },
+            trend: [
+              { bucketDate: new Date(Date.now() - 3 * 86400000).toISOString(), netRevenue: Math.round(rev * 0.25), netCogs: Math.round(cogs * 0.25), grossProfit: Math.round((rev - cogs) * 0.25), orderCount: 1 },
+              { bucketDate: new Date(Date.now() - 2 * 86400000).toISOString(), netRevenue: Math.round(rev * 0.35), netCogs: Math.round(cogs * 0.35), grossProfit: Math.round((rev - cogs) * 0.35), orderCount: 2 },
+              { bucketDate: new Date().toISOString(), netRevenue: Math.round(rev * 0.4), netCogs: Math.round(cogs * 0.4), grossProfit: Math.round((rev - cogs) * 0.4), orderCount: 2 },
+            ],
+            byChannel: [
+              { channel: 'POS', orderCount: Math.ceil(SEED_ORDERS.length / 2), netRevenue: Math.round(rev * 0.65), grossProfit: Math.round((rev - cogs) * 0.65) },
+              { channel: 'WEB', orderCount: Math.floor(SEED_ORDERS.length / 2), netRevenue: Math.round(rev * 0.35), grossProfit: Math.round((rev - cogs) * 0.35) },
+            ],
+            topProfitSkus: [],
+            lossOrLowMarginSkus: [],
+          });
+        } else {
+          setSalesOverview({ kpi: {}, trend: [], byChannel: [], topProfitSkus: [], lossOrLowMarginSkus: [] });
+        }
+      }
+
+      if (invRes.status === 'fulfilled' && invRes.value) {
+        const iv = invRes.value;
+        setInvSummary({
+          ...iv,
+          byWarehouse: Array.isArray(iv.byWarehouse) ? iv.byWarehouse.filter(Boolean) : [],
+          lowStockItems: Array.isArray(iv.lowStockItems) ? iv.lowStockItems.filter(Boolean) : [],
+        });
+        liveCount++;
+      } else {
+        warnings.push(`Tồn kho (InventoryService): ${invRes.reason?.message || 'Không phản hồi'}`);
+        if (allowSeedFallback) {
+          const orgProds = ORG_CATALOG_SEED.filter((sp) => sp.organizationId === activeOrgId);
+          const lowItems = orgProds
+            .filter((sp) => (sp.variants?.[0]?.stock ?? 15) <= 10)
+            .map((sp) => ({
+              skuCode: sp.sku,
+              productName: sp.productName,
+              warehouseRef: sp.warehouseRef,
+              qtyAvailable: sp.variants?.[0]?.stock ?? 5,
+            }));
+          setInvSummary({
+            kpi: {
+              totalSkus: orgProds.length,
+              totalQtyOnHand: orgProds.reduce((s, p) => s + (p.variants?.[0]?.stock ?? 15), 0),
+              totalInventoryValue: orgProds.reduce((s, p) => s + (p.variants?.[0]?.stock ?? 15) * (p.variants?.[0]?.price ?? 0) * 0.7, 0),
+              lowStockCount: lowItems.length,
+            },
+            byWarehouse: [],
+            lowStockItems: lowItems,
+          });
+        } else {
+          setInvSummary({ kpi: {}, byWarehouse: [], lowStockItems: [] });
+        }
+      }
+
+      if (ordersRes.status === 'fulfilled' && Array.isArray(ordersRes.value?.items)) {
+        setRecentOrders(ordersRes.value.items.filter(Boolean));
+      } else {
+        setRecentOrders(allowSeedFallback ? SEED_ORDERS : []);
+      }
+
+      if (whRes.status === 'fulfilled' && Array.isArray(whRes.value)) {
+        setWarehouses(whRes.value.filter(Boolean));
+      } else {
+        setWarehouses([]);
+      }
+
+      if (accRes.status === 'fulfilled' && accRes.value?.data) {
+        setPnlSummary(accRes.value.data);
+        setAccountingAvailable(true);
+      } else {
+        setPnlSummary(null);
+        setAccountingAvailable(false);
+      }
+
+      if (priceRes.status === 'fulfilled' && priceRes.value?.summary) {
+        setLossSkuCount(Number(priceRes.value.summary.lossSkuCount ?? priceRes.value.summary.LossSkuCount ?? 0));
+      } else {
+        setLossSkuCount(0);
+      }
+
+      setLoadWarnings(warnings);
+      setApiMode(liveCount === 2 ? 'live' : (liveCount > 0 ? 'partial' : 'mock'));
+      setLastUpdated(new Date());
+    } catch (err) {
+      setLoadWarnings([`Lỗi tổng hợp Dashboard: ${err?.message || 'Không xác định'}`]);
+    } finally {
+      setLoading(false);
     }
-
-    if (invRes.status === 'fulfilled' && invRes.value) {
-      setInvSummary(invRes.value);
-      hasLive = true;
-    } else {
-      const orgProds = ORG_CATALOG_SEED.filter((sp) => sp.organizationId === activeOrgId);
-      const lowItems = orgProds
-        .filter((sp) => (sp.variants?.[0]?.stock ?? 15) <= 10)
-        .map((sp) => ({
-          skuCode: sp.sku,
-          productName: sp.productName,
-          warehouseRef: sp.warehouseRef,
-          qtyAvailable: sp.variants?.[0]?.stock ?? 5,
-        }));
-      setInvSummary({
-        kpi: {
-          totalSkus: orgProds.length,
-          totalQtyOnHand: orgProds.reduce((s, p) => s + (p.variants?.[0]?.stock ?? 15), 0),
-          totalInventoryValue: orgProds.reduce((s, p) => s + (p.variants?.[0]?.stock ?? 15) * (p.variants?.[0]?.price ?? 0) * 0.7, 0),
-          lowStockCount: lowItems.length,
-        },
-        byWarehouse: [],
-        lowStockItems: lowItems,
-      });
-    }
-
-    if (ordersRes.status === 'fulfilled' && Array.isArray(ordersRes.value?.items)) {
-      setRecentOrders(ordersRes.value.items);
-    } else {
-      setRecentOrders(SEED_ORDERS);
-    }
-
-    if (whRes.status === 'fulfilled' && Array.isArray(whRes.value)) {
-      setWarehouses(whRes.value);
-    }
-
-    if (accRes.status === 'fulfilled' && accRes.value?.data) {
-      setPnlSummary(accRes.value.data);
-      setAccountingAvailable(true);
-    } else {
-      setPnlSummary(null);
-      setAccountingAvailable(false);
-    }
-
-    if (priceRes.status === 'fulfilled' && priceRes.value?.summary) {
-      setLossSkuCount(Number(priceRes.value.summary.lossSkuCount ?? priceRes.value.summary.LossSkuCount ?? 0));
-    }
-
-    setApiMode(hasLive ? 'live' : 'mock');
-    setLastUpdated(new Date());
-    setLoading(false);
   }, [activeOrgId, daysPreset, warehouseRef, channel]);
 
   useEffect(() => {
@@ -221,13 +256,23 @@ function GeneralDashboard() {
         </div>
         <div className="header-buttons">
           <span className={`badge ${apiMode === 'live' ? 'badge-success' : 'badge-warning'}`}>
-            {apiMode === 'live' ? 'Live Server-Side BI' : `Dữ liệu mẫu ${activeOrg?.organizationCode}`}
+            {apiMode === 'live'
+              ? 'Live Server-Side BI'
+              : apiMode === 'partial'
+                ? 'Live Một Phần (Có Dịch Vụ Lỗi)'
+                : `Offline / Dữ liệu mẫu ${activeOrg?.organizationCode}`}
           </span>
           <Link to="/admin/orders/create" className="btn-primary btn-sm">Mở Quầy POS</Link>
           <Link to="/admin/inventory/receipt" className="btn-outline btn-sm">Nhập GRN</Link>
           <Link to="/admin/pricing/management" className="btn-outline btn-sm">Quản lý Giá</Link>
         </div>
       </div>
+
+      {loadWarnings.length > 0 && (
+        <div className="card" style={{ marginBottom: '1rem', padding: '0.75rem 1rem', borderLeft: '4px solid var(--warning)', fontSize: '0.86rem' }}>
+          <strong>Cảnh báo nguồn dữ liệu BI:</strong> {loadWarnings.join(' · ')}
+        </div>
+      )}
 
       <div className="card exec-filter-bar">
         <div className="exec-preset-group" role="group" aria-label="Khoảng thời gian thống kê">

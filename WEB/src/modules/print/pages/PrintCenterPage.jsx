@@ -187,18 +187,25 @@ export default function PrintCenterPage() {
   const loadRoutingAndPrefs = useCallback(async () => {
     setLoading(true);
     try {
-      const [prefRes, rulesRes, tplRes, prRes] = await Promise.all([
+      const [prefRes, rulesRes, tplRes, prRes] = await Promise.allSettled([
         printService.getMyPreferences(),
         printService.getRoutingRules(),
         printService.getTemplates({ industryCode: activeOrg?.industryCode || undefined, onlyPublished: true }),
         printService.getPrinters(),
       ]);
-      setMyPrefs(Array.isArray(prefRes?.data) ? prefRes.data : Array.isArray(prefRes) ? prefRes : []);
-      setRoutingRules(Array.isArray(rulesRes?.data) ? rulesRes.data : Array.isArray(rulesRes) ? rulesRes : []);
-      setTemplates(Array.isArray(tplRes?.data) ? tplRes.data : Array.isArray(tplRes) ? tplRes : []);
-      setPrinters(Array.isArray(prRes?.data) ? prRes.data : Array.isArray(prRes) ? prRes : []);
+      const toArr = (v) => (Array.isArray(v?.data) ? v.data : Array.isArray(v) ? v : []);
+      const errs = [];
+      if (prefRes.status === 'fulfilled') setMyPrefs(toArr(prefRes.value));
+      else errs.push(`Sở thích cá nhân: ${prefRes.reason?.message || 'Lỗi tải'}`);
+      if (rulesRes.status === 'fulfilled') setRoutingRules(toArr(rulesRes.value));
+      else errs.push(`Quy tắc định tuyến: ${rulesRes.reason?.message || 'Lỗi tải'}`);
+      if (tplRes.status === 'fulfilled') setTemplates(toArr(tplRes.value));
+      else errs.push(`Mẫu in: ${tplRes.reason?.message || 'Lỗi tải'}`);
+      if (prRes.status === 'fulfilled') setPrinters(toArr(prRes.value));
+      else errs.push(`Máy in: ${prRes.reason?.message || 'Lỗi tải'}`);
+      if (errs.length > 0) notify('error', errs.join(' · '));
     } catch (err) {
-      notify('error', err.message || 'Không thể tải dữ liệu định tuyến và sở thích in cá nhân.');
+      notify('error', err?.message || 'Không thể tải dữ liệu định tuyến và sở thích in cá nhân.');
     } finally {
       setLoading(false);
     }

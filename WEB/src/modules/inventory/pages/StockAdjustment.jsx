@@ -22,28 +22,44 @@ function StockAdjustment() {
 
   const loadData = useCallback(async () => {
     try {
-      const [whs, bals, adjs] = await Promise.all([
+      const [whsRes, balsRes, adjsRes] = await Promise.allSettled([
         inventoryService.getWarehouses(),
         inventoryService.getBalancesPaged({ page: 1, pageSize: 50 }),
         inventoryService.getAdjustments(page, pageSize),
       ]);
-      setWarehouses(Array.isArray(whs) ? whs : []);
-      setBalances(bals?.items || []);
-      setAdjustments({ items: adjs?.items || [], totalCount: Number(adjs?.totalCount || 0) });
-      if (whs?.[0] && !warehouseId) setWarehouseId(whs[0].warehouseId || whs[0].WarehouseId);
-      if (bals?.items?.[0] && !variantRef) {
-        setVariantRef(bals.items[0].variantRef);
-        setCountedQty(Number(bals.items[0].qtyOnHand || 0));
+      const errs = [];
+      if (whsRes.status === 'fulfilled') {
+        const whs = Array.isArray(whsRes.value) ? whsRes.value.filter(Boolean) : [];
+        setWarehouses(whs);
+        if (whs[0] && !warehouseId) setWarehouseId(whs[0].warehouseId || whs[0].WarehouseId);
+      } else {
+        errs.push(whsRes.reason?.message || 'Không tải được danh sách kho');
       }
-    } catch {
-      // ignore offline
+      if (balsRes.status === 'fulfilled') {
+        const items = Array.isArray(balsRes.value?.items) ? balsRes.value.items.filter(Boolean) : [];
+        setBalances(items);
+        if (items[0] && !variantRef) {
+          setVariantRef(items[0].variantRef);
+          setCountedQty(Number(items[0].qtyOnHand || 0));
+        }
+      } else {
+        errs.push(balsRes.reason?.message || 'Không tải được tồn kho');
+      }
+      if (adjsRes.status === 'fulfilled') {
+        setAdjustments({ items: Array.isArray(adjsRes.value?.items) ? adjsRes.value.items.filter(Boolean) : [], totalCount: Number(adjsRes.value?.totalCount || 0) });
+      } else {
+        errs.push(adjsRes.reason?.message || 'Không tải được phiếu kiểm kê');
+      }
+      if (errs.length > 0) setFeedback({ type: 'error', text: errs.join(' · ') });
+    } catch (err) {
+      setFeedback({ type: 'error', text: err?.message || 'Không thể tải dữ liệu kiểm kê kho.' });
     }
   }, [page, pageSize, warehouseId, variantRef]);
 
   useEffect(() => {
     const t = setTimeout(() => { loadData(); }, 0);
     return () => clearTimeout(t);
-  }, [loadData, activeOrg.organizationId]);
+  }, [loadData, activeOrg?.organizationId]);
 
   const selectedBalance = balances.find((b) => b.variantRef === variantRef);
 

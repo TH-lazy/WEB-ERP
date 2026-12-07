@@ -192,8 +192,8 @@ function ProductDetailPage() {
         const seedMatch = ORG_CATALOG_SEED.find((p) => p.productId === productId);
         const mapped = mapApiDetailToProduct(detail, activeOrg, seedMatch);
         if (mapped) setLiveState({ productId, data: mapped });
-      } catch {
-        // Fallback mượt về dữ liệu local khi API chưa bật
+      } catch (err) {
+        console.warn('[ProductDetailPage] Live catalog fetch failed, falling back to local seed:', err?.message || err);
       }
     })();
     return () => {

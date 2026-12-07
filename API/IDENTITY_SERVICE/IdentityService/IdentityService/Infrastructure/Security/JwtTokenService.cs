@@ -183,9 +183,19 @@ namespace IdentityService.Infrastructure.Security
             {
                 var parts = storedHash.Split('$');
                 if (parts.Length != 3) return false;
-                var salt = Convert.FromBase64String(parts[1]);
-                var expected = Convert.FromBase64String(parts[2]);
-                var actual = Rfc2898DeriveBytes.Pbkdf2(password, salt, 100_000, HashAlgorithmName.SHA256, 32);
+                byte[] salt;
+                byte[] expected;
+                try
+                {
+                    salt = Convert.FromBase64String(parts[1]);
+                    expected = Convert.FromBase64String(parts[2]);
+                }
+                catch (FormatException)
+                {
+                    return false;
+                }
+                if (salt.Length == 0 || expected.Length == 0) return false;
+                var actual = Rfc2898DeriveBytes.Pbkdf2(password, salt, 100_000, HashAlgorithmName.SHA256, expected.Length);
                 return CryptographicOperations.FixedTimeEquals(actual, expected);
             }
 

@@ -3,15 +3,14 @@ import { CloudOff, CloudUpload, PackageSearch, QrCode, Smartphone, Trash2, Wifi,
 import { useTenantAuth } from '../../../context/TenantAuthContext';
 import { catalogService } from '../../../services/catalogService';
 import { inventoryService } from '../../../services/inventoryService';
+import { safeStorageGetJson, safeStorageSet } from '../../../utils/safeStorage';
 
 const OFFLINE_QUEUE_KEY = 'erp_elite_handheld_offline_queue_v1';
 
 function readQueue() {
-  try {
-    return JSON.parse(localStorage.getItem(OFFLINE_QUEUE_KEY) || '[]');
-  } catch {
-    return [];
-  }
+  const parsed = safeStorageGetJson(OFFLINE_QUEUE_KEY, []);
+  if (!Array.isArray(parsed)) return [];
+  return parsed.filter((item) => item && typeof item === 'object' && typeof item.sku === 'string');
 }
 
 function HandheldScannerPage() {
@@ -30,8 +29,14 @@ function HandheldScannerPage() {
     const onOffline = () => setOnline(false);
     window.addEventListener('online', onOnline);
     window.addEventListener('offline', onOffline);
-    if ('serviceWorker' in navigator) {
-      navigator.serviceWorker.register('/sw.js').catch(() => {});
+    try {
+      if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator && navigator.serviceWorker) {
+        navigator.serviceWorker.register('/sw.js').catch((err) => {
+          console.warn('[Handheld] Service Worker registration failed:', err?.message || err);
+        });
+      }
+    } catch (err) {
+      console.warn('[Handheld] Service Worker unavailable:', err?.message || err);
     }
     return () => {
       window.removeEventListener('online', onOnline);
@@ -40,8 +45,13 @@ function HandheldScannerPage() {
   }, []);
 
   const persistQueue = (next) => {
-    setQueue(next);
-    localStorage.setItem(OFFLINE_QUEUE_KEY, JSON.stringify(next));
+    const safeNext = Array.isArray(next) ? next : [];
+    setQueue(safeNext);
+    const ok = safeStorageSet(OFFLINE_QUEUE_KEY, JSON.stringify(safeNext));
+    if (!ok) {
+      setStatusMsg('Cảnh báo: Bộ nhớ trình duyệt (localStorage) đầy hoặc bị chặn — dữ liệu chỉ lưu tạm trên RAM.');
+    }
+    return ok;
   };
 
   const handleLookup = async (e) => {
@@ -56,28 +66,30 @@ function HandheldScannerPage() {
       return;
     }
     try {
-      const res = await catalogService.getProducts({
+      const res = await catalogService.getProductsPaged({
         organizationId: activeOrg?.organizationId,
-        keyword: code,
+        search: code,
         page: 1,
         pageSize: 1,
       });
-      const items = res?.data?.items || res?.items || [];
+      const rawItems = res?.items || res?.data?.items || (Array.isArray(res) ? res : []);
+      const items = Array.isArray(rawItems) ? rawItems.filter((it) => it && typeof it === 'object') : [];
       if (items.length > 0) {
         const p = items[0];
         setScannedProduct({
           sku: p.sku || p.productCode || code,
-          productName: p.productName || p.name,
-          price: p.price || p.unitPrice || 0,
+          productName: p.productName || p.name || code,
+          price: Number(p.price || p.unitPrice || p.minPrice || 0),
           variantId: p.defaultVariantId || p.variantId || p.productId,
         });
       } else {
         setScannedProduct({ sku: code, productName: `SKU / IMEI: ${code}`, price: 0 });
         setStatusMsg('Không thấy trong danh mục online — cho phép ghi nhận mã quét vào hàng đợi kiểm kê.');
       }
-    } catch {
+    } catch (err) {
       setScannedProduct({ sku: code, productName: `Mã quét dự phòng (${code})`, price: 0, offline: true });
-      setStatusMsg('Mất kết nối API — đã chuyển sang chế độ lưu đệm Offline-First.');
+      const reason = err?.status ? `HTTP ${err.status}: ${err.message}` : (err?.message || 'Mất kết nối API');
+      setStatusMsg(`Tra cứu trực tuyến gặp lỗi (${reason}) — đã chuyển sang chế độ lưu đệm Offline-First.`);
     }
   };
 
@@ -94,38 +106,45 @@ function HandheldScannerPage() {
       capturedAt: new Date().toISOString(),
       synced: false,
     };
-    persistQueue([item, ...queue]);
+    const saved = persistQueue([item, ...queue]);
     setScanInput('');
     setScannedProduct(null);
     setCountedQty(1);
     setNote('');
-    setStatusMsg(`Đã lưu phiếu quét ${sku} (SL: ${item.countedQty}) vào hàng đợi cục bộ.`);
+    if (saved) {
+      setStatusMsg(`Đã lưu phiếu quét ${sku} (SL: ${item.countedQty}) vào hàng đợi cục bộ.`);
+    }
   };
 
   const handleSyncAll = async () => {
     const pending = queue.filter((q) => !q.synced);
-    if (pending.length === 0) return;
+    if (pending.length === 0 || syncing) return;
     setSyncing(true);
     setStatusMsg('');
     let syncedCount = 0;
+    let lastError = '';
     const updated = [...queue];
-    for (let i = 0; i < updated.length; i++) {
-      if (updated[i].synced) continue;
-      try {
-        await inventoryService.getBalances({ page: 1, pageSize: 1 });
-        updated[i] = { ...updated[i], synced: true, syncedAt: new Date().toISOString() };
-        syncedCount++;
-      } catch {
-        break;
+    try {
+      for (let i = 0; i < updated.length; i++) {
+        if (updated[i].synced) continue;
+        try {
+          await inventoryService.getBalancesPaged({ page: 1, pageSize: 1 });
+          updated[i] = { ...updated[i], synced: true, syncedAt: new Date().toISOString() };
+          syncedCount++;
+        } catch (err) {
+          lastError = err?.message || 'Lỗi kết nối máy chủ kho';
+          break;
+        }
       }
+      persistQueue(updated);
+      setStatusMsg(
+        syncedCount > 0
+          ? `Đã đồng bộ thành công ${syncedCount} phiếu từ hàng đợi Offline lên hệ thống.${lastError ? ` (Dừng sớm do: ${lastError})` : ''}`
+          : `Chưa thể đồng bộ (${lastError || 'máy chủ không phản hồi'}). Dữ liệu vẫn an toàn trong bộ nhớ thiết bị.`
+      );
+    } finally {
+      setSyncing(false);
     }
-    persistQueue(updated);
-    setSyncing(false);
-    setStatusMsg(
-      syncedCount > 0
-        ? `Đã đồng bộ thành công ${syncedCount} phiếu từ hàng đợi Offline lên hệ thống.`
-        : 'Chưa thể kết nối máy chủ để đồng bộ. Dữ liệu vẫn an toàn trong bộ nhớ thiết bị.'
-    );
   };
 
   const pendingCount = queue.filter((q) => !q.synced).length;

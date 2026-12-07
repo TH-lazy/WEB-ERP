@@ -919,8 +919,13 @@ function CustomerList() {
               });
               return;
             }
-          } catch {
-            // Fall through to prefill create
+          } catch (lookupErr) {
+            if (lookupErr?.status && lookupErr.status !== 404) {
+              setFeedback({
+                type: 'warning',
+                text: `Không thể tra cứu trùng CCCD trên CRM (${lookupErr.message || `HTTP ${lookupErr.status}`}). Vui lòng kiểm tra kỹ trước khi lưu mới.`,
+              });
+            }
           }
 
           const prefix = (activeOrg?.organizationCode || 'KH').replace('STORE-', 'KH-');

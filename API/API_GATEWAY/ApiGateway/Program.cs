@@ -129,30 +129,88 @@ app.Map("/{**catchAll}", async (HttpContext ctx, IHttpClientFactory factory) =>
     }
 
     // Round-Robin chọn node khỏe mạnh; nếu node vừa lỗi < 20s sẽ tự failover sang node kế tiếp
-    var allNodes = matched.Value.Destinations;
+    var allNodes = matched.Value.Destinations.Where(d => !string.IsNullOrWhiteSpace(d)).ToList();
+    if (allNodes.Count == 0)
+    {
+        ctx.Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
+        await ctx.Response.WriteAsJsonAsync(new { success = false, errorCode = "ERR_UPSTREAM_UNAVAILABLE", message = $"Cụm dịch vụ '{matched.Key}' chưa có destination hợp lệ." });
+        return;
+    }
     var healthyNodes = allNodes.Where(d => !unhealthyNodes.TryGetValue(d, out var until) || until <= DateTime.UtcNow).ToList();
     var candidates = healthyNodes.Count > 0 ? healthyNodes : allNodes;
 
-    var startIdx = Math.Abs(roundRobinCounters.AddOrUpdate(matched.Key, 0, (_, prev) => unchecked(prev + 1))) % candidates.Count;
+    var counter = roundRobinCounters.AddOrUpdate(matched.Key, 0, (_, prev) => unchecked(prev + 1));
+    var startIdx = (int)((uint)counter % (uint)candidates.Count);
     var client = factory.CreateClient("Proxy");
+    var logger = ctx.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger("ApiGateway");
 
     HttpResponseMessage? proxyRes = null;
     string? usedNode = null;
     Exception? lastEx = null;
+    var timedOut = false;
 
-    // Buffer request body nếu có nhiều node để hỗ trợ failover retry an toàn
+    // Buffer request body có kiểm soát giới hạn 15MB cho cả Transfer-Encoding: chunked
     byte[]? bodyBytes = null;
     if (ctx.Request.ContentLength > 0 || ctx.Request.Headers.ContainsKey("Transfer-Encoding"))
     {
-        using var ms = new MemoryStream();
-        await ctx.Request.Body.CopyToAsync(ms, ctx.RequestAborted);
-        bodyBytes = ms.ToArray();
+        try
+        {
+            using var ms = new MemoryStream();
+            var buf = new byte[81920];
+            long totalRead = 0;
+            int read;
+            while ((read = await ctx.Request.Body.ReadAsync(buf.AsMemory(0, buf.Length), ctx.RequestAborted)) > 0)
+            {
+                totalRead += read;
+                if (totalRead > maxGatewayBodyBytes)
+                {
+                    ctx.Response.StatusCode = StatusCodes.Status413PayloadTooLarge;
+                    await ctx.Response.WriteAsJsonAsync(new
+                    {
+                        success = false,
+                        errorCode = "ERR_PAYLOAD_TOO_LARGE",
+                        message = "Kích thước dữ liệu gửi lên vượt quá giới hạn 15 MB của API Gateway."
+                    });
+                    return;
+                }
+                ms.Write(buf, 0, read);
+            }
+            bodyBytes = ms.ToArray();
+        }
+        catch (OperationCanceledException) when (ctx.RequestAborted.IsCancellationRequested)
+        {
+            return;
+        }
+        catch (BadHttpRequestException ex)
+        {
+            var code = ex.StatusCode is >= 400 and < 500 ? ex.StatusCode : StatusCodes.Status400BadRequest;
+            ctx.Response.StatusCode = code;
+            await ctx.Response.WriteAsJsonAsync(new
+            {
+                success = false,
+                errorCode = code == StatusCodes.Status413PayloadTooLarge ? "ERR_PAYLOAD_TOO_LARGE" : "ERR_VALIDATION",
+                message = "Dữ liệu request gửi tới API Gateway không hợp lệ hoặc vượt giới hạn."
+            });
+            return;
+        }
+        catch (IOException ex)
+        {
+            logger.LogWarning(ex, "Client disconnected while reading request body at Gateway (Path={Path})", path);
+            return;
+        }
     }
 
+    var uriPath = ctx.Request.Path.ToUriComponent();
     for (var attempt = 0; attempt < candidates.Count; attempt++)
     {
         var node = candidates[(startIdx + attempt) % candidates.Count];
-        var targetUri = new Uri($"{node.TrimEnd('/')}{path}{ctx.Request.QueryString}");
+        if (!Uri.TryCreate($"{node.TrimEnd('/')}{uriPath}{ctx.Request.QueryString}", UriKind.Absolute, out var targetUri))
+        {
+            lastEx = new UriFormatException($"Destination URI không hợp lệ: '{node}'");
+            unhealthyNodes[node] = DateTime.UtcNow.AddSeconds(20);
+            continue;
+        }
+
         using var proxyReq = new HttpRequestMessage(new HttpMethod(ctx.Request.Method), targetUri);
 
         if (bodyBytes != null)
@@ -186,6 +244,17 @@ app.Map("/{**catchAll}", async (HttpContext ctx, IHttpClientFactory factory) =>
             unhealthyNodes.TryRemove(node, out _);
             break;
         }
+        catch (OperationCanceledException) when (ctx.RequestAborted.IsCancellationRequested)
+        {
+            return;
+        }
+        catch (TaskCanceledException ex)
+        {
+            lastEx = ex;
+            timedOut = true;
+            unhealthyNodes[node] = DateTime.UtcNow.AddSeconds(20);
+            logger.LogWarning(ex, "Upstream timeout on node {Node} for {Path}", node, path);
+        }
         catch (HttpRequestException ex)
         {
             lastEx = ex;
@@ -195,12 +264,14 @@ app.Map("/{**catchAll}", async (HttpContext ctx, IHttpClientFactory factory) =>
 
     if (proxyRes == null)
     {
-        ctx.Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
+        ctx.Response.StatusCode = timedOut ? StatusCodes.Status504GatewayTimeout : StatusCodes.Status503ServiceUnavailable;
         await ctx.Response.WriteAsJsonAsync(new
         {
             success = false,
-            errorCode = "ERR_UPSTREAM_UNAVAILABLE",
-            message = $"Dịch vụ downstream '{matched.Key}' tạm thời không phản hồi: {lastEx?.Message}"
+            errorCode = timedOut ? "ERR_UPSTREAM_TIMEOUT" : "ERR_UPSTREAM_UNAVAILABLE",
+            message = timedOut
+                ? $"Dịch vụ downstream '{matched.Key}' quá thời gian phản hồi."
+                : $"Dịch vụ downstream '{matched.Key}' tạm thời không phản hồi: {lastEx?.Message}"
         });
         return;
     }
@@ -216,7 +287,37 @@ app.Map("/{**catchAll}", async (HttpContext ctx, IHttpClientFactory factory) =>
         if (usedNode != null)
             ctx.Response.Headers["X-Upstream-Node"] = usedNode;
 
-        await proxyRes.Content.CopyToAsync(ctx.Response.Body, ctx.RequestAborted);
+        try
+        {
+            await proxyRes.Content.CopyToAsync(ctx.Response.Body, ctx.RequestAborted);
+        }
+        catch (OperationCanceledException) when (ctx.RequestAborted.IsCancellationRequested)
+        {
+            logger.LogDebug("Client aborted while streaming proxy response (Path={Path})", path);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or IOException or TaskCanceledException)
+        {
+            if (usedNode != null)
+                unhealthyNodes[usedNode] = DateTime.UtcNow.AddSeconds(20);
+            logger.LogWarning(ex, "Upstream stream interrupted from {Node} (Path={Path})", usedNode, path);
+            if (!ctx.Response.HasStarted)
+            {
+                ctx.Response.Clear();
+                ctx.Response.StatusCode = ex is TaskCanceledException
+                    ? StatusCodes.Status504GatewayTimeout
+                    : StatusCodes.Status502BadGateway;
+                await ctx.Response.WriteAsJsonAsync(new
+                {
+                    success = false,
+                    errorCode = ex is TaskCanceledException ? "ERR_UPSTREAM_TIMEOUT" : "ERR_UPSTREAM_STREAM",
+                    message = $"Kết nối truyền tải dữ liệu từ '{matched.Key}' bị gián đoạn."
+                });
+            }
+            else
+            {
+                ctx.Abort();
+            }
+        }
     }
 });
 

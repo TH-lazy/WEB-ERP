@@ -55,9 +55,25 @@ public sealed class JsonFileQaRepository : IQaRepository
     {
         if (File.Exists(_stateFilePath))
         {
-            var raw = File.ReadAllText(_stateFilePath);
-            var parsed = JsonSerializer.Deserialize<QaPersistedState>(raw, JsonOpts);
-            if (parsed != null) return parsed;
+            try
+            {
+                var raw = File.ReadAllText(_stateFilePath);
+                var parsed = JsonSerializer.Deserialize<QaPersistedState>(raw, JsonOpts);
+                if (parsed != null) return parsed;
+            }
+            catch (Exception ex) when (ex is JsonException or IOException)
+            {
+                try
+                {
+                    var backupPath = $"{_stateFilePath}.corrupt.{DateTime.UtcNow:yyyyMMddHHmmss}.bak";
+                    File.Copy(_stateFilePath, backupPath, overwrite: true);
+                    Console.Error.WriteLine($"[QA-REPO] Corrupted state file backed up to '{backupPath}': {ex.Message}");
+                }
+                catch
+                {
+                    Console.Error.WriteLine($"[QA-REPO] Failed reading corrupted state file '{_stateFilePath}': {ex.Message}");
+                }
+            }
         }
 
         // Seed ONLY realistic QA environment definitions & real runnable test case definitions (zero fake runs or KPIs!)

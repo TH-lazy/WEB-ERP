@@ -8,20 +8,29 @@ function SalesReport() {
   const { activeOrg } = useTenantAuth();
   const [days, setDays] = useState(30);
   const [report, setReport] = useState({ summary: null, byChannel: [] });
+  const [loading, setLoading] = useState(false);
+  const [loadError, setLoadError] = useState('');
 
   const loadReport = useCallback(async () => {
+    setLoading(true);
+    setLoadError('');
     try {
       const data = await orderService.getSalesReport(days);
-      setReport({ summary: data?.summary || null, byChannel: Array.isArray(data?.byChannel) ? data.byChannel : [] });
-    } catch {
-      setReport({ summary: null, byChannel: [] });
+      setReport({
+        summary: data?.summary || null,
+        byChannel: Array.isArray(data?.byChannel) ? data.byChannel.filter(Boolean) : [],
+      });
+    } catch (err) {
+      setLoadError(err?.message || 'Không thể tải báo cáo doanh thu từ OrderService.');
+    } finally {
+      setLoading(false);
     }
   }, [days]);
 
   useEffect(() => {
     const t = setTimeout(() => { loadReport(); }, 0);
     return () => clearTimeout(t);
-  }, [loadReport, activeOrg.organizationId]);
+  }, [loadReport, activeOrg?.organizationId]);
 
   const s = report.summary || {};
   const grossRev = Number(s.grossRevenue ?? s.GrossRevenue ?? 0);
@@ -55,9 +64,15 @@ function SalesReport() {
             <option value={90}>90 ngày gần nhất</option>
             <option value={365}>365 ngày</option>
           </select>
-          <button type="button" className="btn-outline" onClick={loadReport}><RefreshCw size={15} /> Làm mới</button>
+          <button type="button" className="btn-outline" disabled={loading} onClick={loadReport}><RefreshCw size={15} /> {loading ? 'Đang tải...' : 'Làm mới'}</button>
         </div>
       </div>
+
+      {loadError && (
+        <div className="card" style={{ marginBottom: '1rem', padding: '0.75rem 1rem', borderLeft: '4px solid var(--error)', color: 'var(--error)' }}>
+          {loadError}
+        </div>
+      )}
 
       {isLoss && (
         <div className="card" style={{ marginBottom: '1rem', borderLeft: '4px solid var(--error)', background: 'var(--error-soft)', padding: '0.85rem 1rem', display: 'flex', alignItems: 'center', gap: '0.65rem' }}>

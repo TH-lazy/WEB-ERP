@@ -32,79 +32,99 @@ namespace InventoryService.Workers
             ILogger? logger,
             CancellationToken stoppingToken)
         {
-            using var doc = JsonDocument.Parse(payload);
-            var root = doc.RootElement;
-            var msgId = root.TryGetProperty("messageId", out var mProp) && Guid.TryParse(mProp.GetString(), out var gMsg)
-                ? gMsg
-                : fallbackMsgId;
-            var orgId = root.TryGetProperty("organizationId", out var oProp) && Guid.TryParse(oProp.GetString(), out var gOrg)
-                ? gOrg
-                : Guid.Empty;
-            var grnNo = root.TryGetProperty("grnNo", out var grnProp) ? grnProp.GetString() ?? "" : "";
-            var poNo = root.TryGetProperty("poNo", out var poProp) ? poProp.GetString() : null;
-            var whRef = root.TryGetProperty("warehouseRef", out var whProp) ? whProp.GetString() ?? "ALL" : "ALL";
-            var totalVal = root.TryGetProperty("totalInventoryValue", out var valProp) && valProp.TryGetDecimal(out var tv) ? tv : 0m;
-
-            // 1. Hạch toán Sổ cái GL Nợ 156 / Có 331 (AccountingService :5108) — BẮT BUỘC HTTP 2xx
-            if (totalVal > 0 && orgId != Guid.Empty)
+            JsonDocument doc;
+            try
             {
-                var accClient = httpFactory.CreateClient("AccountingApi");
-                var accRes = await accClient.PostAsJsonAsync("/api/accounting/events/grn-received", new
-                {
-                    messageId = msgId,
-                    organizationId = orgId,
-                    grnNo,
-                    poNo,
-                    totalInventoryValue = totalVal,
-                    notes = $"Nhập kho {grnNo} tại kho {whRef}"
-                }, stoppingToken);
-
-                if (!accRes.IsSuccessStatusCode)
-                {
-                    var err = $"AccountingService GrnReceived returned HTTP {(int)accRes.StatusCode} for {grnNo}";
-                    logger?.LogWarning(err);
-                    return (false, err);
-                }
+                doc = JsonDocument.Parse(string.IsNullOrWhiteSpace(payload) ? "{}" : payload);
+            }
+            catch (JsonException ex)
+            {
+                var err = $"Invalid GrnReceived JSON payload: {ex.Message}";
+                logger?.LogWarning(ex, "{Error}", err);
+                return (false, err);
             }
 
-            // 2. Đồng bộ CostReferenceSnapshot sang ProductService (:5102) — BẮT BUỘC HTTP 2xx để Pricing Matrix không bị stale
-            if (orgId != Guid.Empty && root.TryGetProperty("costUpdates", out var updatesEl) && updatesEl.ValueKind == JsonValueKind.Array)
+            using (doc)
             {
-                var items = new List<object>();
-                foreach (var u in updatesEl.EnumerateArray())
-                {
-                    if (u.TryGetProperty("variantRef", out var vProp) && Guid.TryParse(vProp.GetString(), out var vId))
-                    {
-                        items.Add(new
-                        {
-                            productVariantId = vId,
-                            warehouseRef = whRef,
-                            avgCost = u.TryGetProperty("avgCost", out var aP) && aP.TryGetDecimal(out var aV) ? aV : 0m,
-                            latestReceiptCost = u.TryGetProperty("latestReceiptCost", out var lP) && lP.TryGetDecimal(out var lV) ? lV : 0m,
-                            nextFifoCost = u.TryGetProperty("nextFifoCost", out var nP) && nP.TryGetDecimal(out var nV) ? nV : 0m
-                        });
-                    }
-                }
+                var root = doc.RootElement;
+                if (root.ValueKind != JsonValueKind.Object)
+                    return (false, "GrnReceived payload must be a JSON object.");
 
-                if (items.Count > 0)
+                var msgId = root.TryGetProperty("messageId", out var mProp) && mProp.ValueKind == JsonValueKind.String && Guid.TryParse(mProp.GetString(), out var gMsg)
+                    ? gMsg
+                    : fallbackMsgId;
+                var orgId = root.TryGetProperty("organizationId", out var oProp) && oProp.ValueKind == JsonValueKind.String && Guid.TryParse(oProp.GetString(), out var gOrg)
+                    ? gOrg
+                    : Guid.Empty;
+                var grnNo = root.TryGetProperty("grnNo", out var grnProp) && grnProp.ValueKind == JsonValueKind.String ? grnProp.GetString() ?? "" : "";
+                var poNo = root.TryGetProperty("poNo", out var poProp) && poProp.ValueKind == JsonValueKind.String ? poProp.GetString() : null;
+                var whRef = root.TryGetProperty("warehouseRef", out var whProp) && whProp.ValueKind == JsonValueKind.String ? whProp.GetString() ?? "ALL" : "ALL";
+                var totalVal = root.TryGetProperty("totalInventoryValue", out var valProp) && valProp.ValueKind == JsonValueKind.Number && valProp.TryGetDecimal(out var tv) ? tv : 0m;
+
+                // 1. Hạch toán Sổ cái GL Nợ 156 / Có 331 (AccountingService :5108) — BẮT BUỘC HTTP 2xx
+                if (totalVal > 0 && orgId != Guid.Empty)
                 {
-                    var prodClient = httpFactory.CreateClient("ProductApi");
-                    var prodRes = await prodClient.PostAsJsonAsync("/api/pricing/internal/sync-cost-snapshots", new
+                    var accClient = httpFactory.CreateClient("AccountingApi");
+                    using var accRes = await accClient.PostAsJsonAsync("/api/accounting/events/grn-received", new
                     {
+                        messageId = msgId,
                         organizationId = orgId,
-                        items
+                        grnNo,
+                        poNo,
+                        totalInventoryValue = totalVal,
+                        notes = $"Nhập kho {grnNo} tại kho {whRef}"
                     }, stoppingToken);
 
-                    if (!prodRes.IsSuccessStatusCode)
+                    if (!accRes.IsSuccessStatusCode)
                     {
-                        var err = $"ProductService sync-cost-snapshots returned HTTP {(int)prodRes.StatusCode} for {grnNo}";
+                        var err = $"AccountingService GrnReceived returned HTTP {(int)accRes.StatusCode} for {grnNo}";
                         logger?.LogWarning(err);
                         return (false, err);
                     }
                 }
-            }
 
-            return (true, null);
+                // 2. Đồng bộ CostReferenceSnapshot sang ProductService (:5102) — BẮT BUỘC HTTP 2xx để Pricing Matrix không bị stale
+                if (orgId != Guid.Empty && root.TryGetProperty("costUpdates", out var updatesEl) && updatesEl.ValueKind == JsonValueKind.Array)
+                {
+                    var items = new List<object>();
+                    foreach (var u in updatesEl.EnumerateArray())
+                    {
+                        if (u.ValueKind == JsonValueKind.Object
+                            && u.TryGetProperty("variantRef", out var vProp)
+                            && vProp.ValueKind == JsonValueKind.String
+                            && Guid.TryParse(vProp.GetString(), out var vId))
+                        {
+                            items.Add(new
+                            {
+                                productVariantId = vId,
+                                warehouseRef = whRef,
+                                avgCost = u.TryGetProperty("avgCost", out var aP) && aP.ValueKind == JsonValueKind.Number && aP.TryGetDecimal(out var aV) ? aV : 0m,
+                                latestReceiptCost = u.TryGetProperty("latestReceiptCost", out var lP) && lP.ValueKind == JsonValueKind.Number && lP.TryGetDecimal(out var lV) ? lV : 0m,
+                                nextFifoCost = u.TryGetProperty("nextFifoCost", out var nP) && nP.ValueKind == JsonValueKind.Number && nP.TryGetDecimal(out var nV) ? nV : 0m
+                            });
+                        }
+                    }
+
+                    if (items.Count > 0)
+                    {
+                        var prodClient = httpFactory.CreateClient("ProductApi");
+                        using var prodRes = await prodClient.PostAsJsonAsync("/api/pricing/internal/sync-cost-snapshots", new
+                        {
+                            organizationId = orgId,
+                            items
+                        }, stoppingToken);
+
+                        if (!prodRes.IsSuccessStatusCode)
+                        {
+                            var err = $"ProductService sync-cost-snapshots returned HTTP {(int)prodRes.StatusCode} for {grnNo}";
+                            logger?.LogWarning(err);
+                            return (false, err);
+                        }
+                    }
+                }
+
+                return (true, null);
+            }
         }
 
         protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -120,12 +140,16 @@ namespace InventoryService.Workers
 
                     foreach (var msg in pending)
                     {
-                        long id = msg.OutboxMessageId;
-                        string eventName = msg.EventName;
-                        string payload = msg.Payload?.ToString() ?? "{}";
+                        if (stoppingToken.IsCancellationRequested) break;
+                        long id = 0;
+                        string eventName = "Unknown";
 
                         try
                         {
+                            id = msg.OutboxMessageId;
+                            eventName = msg.EventName?.ToString() ?? "Unknown";
+                            string payload = msg.Payload?.ToString() ?? "{}";
+
                             if (string.Equals(eventName, "GrnReceived", StringComparison.OrdinalIgnoreCase))
                             {
                                 var (ok, err) = await RelayGrnReceivedAsync(httpFactory, payload, (Guid)msg.MessageId, _logger, stoppingToken);
@@ -136,19 +160,44 @@ namespace InventoryService.Workers
                                 await repo.MarkOutboxProcessedAsync(id, true, null);
                             }
                         }
+                        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+                        {
+                            break;
+                        }
                         catch (Exception ex)
                         {
                             _logger.LogError(ex, "InventoryOutboxRelayWorker failed processing OutboxMessage {Id} ({EventName})", id, eventName);
-                            await repo.MarkOutboxProcessedAsync(id, false, ex.Message);
+                            if (id > 0)
+                            {
+                                try
+                                {
+                                    await repo.MarkOutboxProcessedAsync(id, false, ex.Message);
+                                }
+                                catch (Exception markEx)
+                                {
+                                    _logger.LogError(markEx, "InventoryOutboxRelayWorker could not persist retry failure for OutboxMessage {Id}", id);
+                                }
+                            }
                         }
                     }
                 }
+                catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+                {
+                    break;
+                }
                 catch (Exception ex)
                 {
-                    _logger.LogDebug(ex, "InventoryOutboxRelayWorker skipped tick.");
+                    _logger.LogError(ex, "InventoryOutboxRelayWorker tick failed.");
                 }
 
-                await Task.Delay(TimeSpan.FromSeconds(15), stoppingToken);
+                try
+                {
+                    await Task.Delay(TimeSpan.FromSeconds(15), stoppingToken);
+                }
+                catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+                {
+                    break;
+                }
             }
         }
     }

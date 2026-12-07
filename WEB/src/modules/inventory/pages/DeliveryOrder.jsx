@@ -19,21 +19,31 @@ function DeliveryOrder() {
 
   const loadData = useCallback(async () => {
     try {
-      const [deliv, ser] = await Promise.all([
+      const [delivRes, serRes] = await Promise.allSettled([
         orderService.getDeliveries(page, pageSize),
         inventoryService.getSerials('', '', 1, 20),
       ]);
-      setDeliveries({ items: deliv?.items || [], totalCount: Number(deliv?.totalCount || 0) });
-      setSerials({ items: ser?.items || [], totalCount: Number(ser?.totalCount || 0) });
-    } catch {
-      // ignore offline
+      const errs = [];
+      if (delivRes.status === 'fulfilled') {
+        setDeliveries({ items: Array.isArray(delivRes.value?.items) ? delivRes.value.items.filter(Boolean) : [], totalCount: Number(delivRes.value?.totalCount || 0) });
+      } else {
+        errs.push(delivRes.reason?.message || 'Không tải được phiếu giao hàng');
+      }
+      if (serRes.status === 'fulfilled') {
+        setSerials({ items: Array.isArray(serRes.value?.items) ? serRes.value.items.filter(Boolean) : [], totalCount: Number(serRes.value?.totalCount || 0) });
+      } else {
+        errs.push(serRes.reason?.message || 'Không tải được danh sách IMEI/Serial');
+      }
+      if (errs.length > 0) setFeedback({ type: 'error', text: errs.join(' · ') });
+    } catch (err) {
+      setFeedback({ type: 'error', text: err?.message || 'Không thể tải dữ liệu giao hàng & serial.' });
     }
   }, [page, pageSize]);
 
   useEffect(() => {
     const t = setTimeout(() => { loadData(); }, 0);
     return () => clearTimeout(t);
-  }, [loadData, activeOrg.organizationId]);
+  }, [loadData, activeOrg?.organizationId]);
 
   const handleAssignSerial = async (e) => {
     e.preventDefault();

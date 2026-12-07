@@ -139,6 +139,8 @@ namespace ERP.BuildingBlocks.Validation
                     }
                     else if (item.ValueKind == JsonValueKind.Object && item.TryGetProperty("url", out var urlEl))
                     {
+                        if (urlEl.ValueKind != JsonValueKind.String)
+                            throw new BusinessException("URL ảnh thư viện phải là chuỗi ký tự.");
                         ValidateSafeMediaUrl(urlEl.GetString(), "URL ảnh thư viện");
                     }
                 }
@@ -155,7 +157,9 @@ namespace ERP.BuildingBlocks.Validation
                     if (block.ValueKind != JsonValueKind.Object)
                         throw new BusinessException("Mỗi khối nội dung trong richBlocks phải là JSON Object.");
 
-                    var type = block.TryGetProperty("type", out var tEl) ? tEl.GetString() : null;
+                    var type = block.TryGetProperty("type", out var tEl) && tEl.ValueKind == JsonValueKind.String
+                        ? tEl.GetString()
+                        : null;
                     if (string.IsNullOrWhiteSpace(type) || !AllowedRichBlockTypes.Contains(type))
                         throw new BusinessException($"Loại khối mô tả '{type ?? "(trống)"}' không được hỗ trợ.");
 
@@ -178,6 +182,8 @@ namespace ERP.BuildingBlocks.Validation
                             }
                             else if (subImg.ValueKind == JsonValueKind.Object && subImg.TryGetProperty("url", out var subUrl))
                             {
+                                if (subUrl.ValueKind != JsonValueKind.String)
+                                    throw new BusinessException("URL ảnh trong lưới mô tả phải là chuỗi ký tự.");
                                 var s = subUrl.GetString();
                                 if (!string.IsNullOrWhiteSpace(s))
                                     ValidateSafeMediaUrl(s, "URL ảnh trong lưới mô tả");
@@ -223,6 +229,8 @@ namespace ERP.BuildingBlocks.Validation
                 {
                     foreach (var keyEl in pubKeysEl.EnumerateArray())
                     {
+                        if (keyEl.ValueKind != JsonValueKind.String)
+                            throw new BusinessException("Danh sách publicSpecKeys chỉ được chứa chuỗi ký tự.");
                         var key = keyEl.GetString()?.Trim();
                         if (!string.IsNullOrWhiteSpace(key) && ForbiddenPublicSpecKeys.Contains(key))
                         {

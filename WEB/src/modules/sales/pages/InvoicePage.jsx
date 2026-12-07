@@ -23,37 +23,53 @@ function InvoicePage() {
 
   const loadData = useCallback(async () => {
     try {
-      const [invRes, ordRes] = await Promise.all([
+      const [invSettled, ordSettled] = await Promise.allSettled([
         orderService.getInvoices(page, pageSize),
         orderService.getOrdersPaged({ page: 1, pageSize: 50 }),
       ]);
-      const invItems = invRes?.items || [];
-      setInvoices({ items: invItems, totalCount: Number(invRes?.totalCount || 0) });
+      const errs = [];
+      let invItems = [];
+      if (invSettled.status === 'fulfilled') {
+        const invRes = invSettled.value;
+        invItems = Array.isArray(invRes?.items) ? invRes.items.filter(Boolean) : [];
+        setInvoices({ items: invItems, totalCount: Number(invRes?.totalCount || 0) });
+      } else {
+        errs.push(invSettled.reason?.message || 'Không tải được danh sách hóa đơn.');
+      }
 
-      // U1: Lọc bỏ đơn CANCELLED / PENDING_CONFIRMATION / EXPIRED và đơn đã phát hành hóa đơn
-      const issuedOrderNos = new Set(
-        invItems.map((inv) => String(inv.orderNo || inv.OrderNo || '').trim().toUpperCase()).filter(Boolean)
-      );
-      const eligibleOrders = (ordRes?.items || []).filter((o) => {
-        const st = String(o.orderStatus || o.OrderStatus || '').toUpperCase();
-        const no = String(o.orderNo || o.OrderNo || '').trim().toUpperCase();
-        return !INELIGIBLE_INVOICE_STATUSES.has(st) && (!no || !issuedOrderNos.has(no));
-      });
-      setOrders(eligibleOrders);
-      // U4: Dùng functional updater để không đưa selectedOrderId vào deps -> khử gọi API lặp 2 lần khi mount
-      setSelectedOrderId((prev) => {
-        if (prev && eligibleOrders.some((o) => (o.orderId || o.OrderId) === prev)) return prev;
-        return eligibleOrders[0] ? (eligibleOrders[0].orderId || eligibleOrders[0].OrderId) : '';
-      });
-    } catch {
-      // ignore offline
+      if (ordSettled.status === 'fulfilled') {
+        const ordRes = ordSettled.value;
+        // U1: Lọc bỏ đơn CANCELLED / PENDING_CONFIRMATION / EXPIRED và đơn đã phát hành hóa đơn
+        const issuedOrderNos = new Set(
+          invItems.map((inv) => String(inv.orderNo || inv.OrderNo || '').trim().toUpperCase()).filter(Boolean)
+        );
+        const eligibleOrders = (Array.isArray(ordRes?.items) ? ordRes.items.filter(Boolean) : []).filter((o) => {
+          const st = String(o.orderStatus || o.OrderStatus || '').toUpperCase();
+          const no = String(o.orderNo || o.OrderNo || '').trim().toUpperCase();
+          return !INELIGIBLE_INVOICE_STATUSES.has(st) && (!no || !issuedOrderNos.has(no));
+        });
+        setOrders(eligibleOrders);
+        // U4: Dùng functional updater để không đưa selectedOrderId vào deps -> khử gọi API lặp 2 lần khi mount
+        setSelectedOrderId((prev) => {
+          if (prev && eligibleOrders.some((o) => (o.orderId || o.OrderId) === prev)) return prev;
+          return eligibleOrders[0] ? (eligibleOrders[0].orderId || eligibleOrders[0].OrderId) : '';
+        });
+      } else {
+        errs.push(ordSettled.reason?.message || 'Không tải được danh sách đơn hàng chờ xuất hóa đơn.');
+      }
+
+      if (errs.length > 0) {
+        setFeedback({ type: 'error', text: errs.join(' · ') });
+      }
+    } catch (err) {
+      setFeedback({ type: 'error', text: err?.message || 'Không thể tải dữ liệu hóa đơn từ OrderService.' });
     }
   }, [page, pageSize]);
 
   useEffect(() => {
     const t = setTimeout(() => { loadData(); }, 0);
     return () => clearTimeout(t);
-  }, [loadData, activeOrg.organizationId]);
+  }, [loadData, activeOrg?.organizationId]);
 
   const handleIssue = async (e) => {
     e.preventDefault();

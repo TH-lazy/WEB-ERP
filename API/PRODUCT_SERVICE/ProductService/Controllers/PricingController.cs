@@ -161,6 +161,10 @@ namespace ProductService.Controllers
             {
                 throw new BusinessException(ex.Message);
             }
+            catch (OverflowException)
+            {
+                throw new BusinessException("Giá trị tính giá vượt quá giới hạn số học cho phép.");
+            }
         }
 
         /// <summary>
@@ -179,6 +183,10 @@ namespace ProductService.Controllers
             {
                 throw new BusinessException(ex.Message);
             }
+            catch (OverflowException)
+            {
+                throw new BusinessException("Giá trị tính giá vượt quá giới hạn số học cho phép.");
+            }
         }
 
         /// <summary>
@@ -196,6 +204,10 @@ namespace ProductService.Controllers
             catch (ArgumentException ex)
             {
                 throw new BusinessException(ex.Message);
+            }
+            catch (OverflowException)
+            {
+                throw new BusinessException("Giá trị tính giá vượt quá giới hạn số học cho phép.");
             }
         }
 

@@ -1,5 +1,9 @@
 # SQL scripts & database assets (excluded from remote repository)
 SQL/
+*.sql
+*.bak
+*.mdf
+*.ldf
 
 # GitHub Actions workflows (excluded for OAuth push without workflow scope)
 .github/workflows/

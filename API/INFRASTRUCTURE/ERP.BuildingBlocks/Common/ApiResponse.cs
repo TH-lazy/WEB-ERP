@@ -39,6 +39,9 @@ namespace ERP.BuildingBlocks.Common
         public const string Unauthorized = "ERR_UNAUTHORIZED";
         public const string Forbidden = "ERR_FORBIDDEN";
         public const string Conflict = "ERR_CONFLICT";
+        public const string ServiceUnavailable = "ERR_SERVICE_UNAVAILABLE";
+        public const string Timeout = "ERR_TIMEOUT";
+        public const string PayloadTooLarge = "ERR_PAYLOAD_TOO_LARGE";
         public const string OverrideConfirmationRequired = "ERR_ORG_CODE_OVERRIDE_REQUIRED";
         public const string AmbiguousCode = "ERR_AMBIGUOUS_CODE";
         public const string NotEnoughStock = "INV_NOT_ENOUGH_STOCK";
