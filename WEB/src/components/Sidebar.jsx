@@ -165,12 +165,16 @@ function Sidebar({ mobileOpen = false, onCloseMobile }) {
 
   const visibleGroups = useMemo(() => {
     const industryCap = getIndustryCapabilities(activeOrg?.primaryIndustryCode);
+    const hasFnbIndustry =
+      Boolean(industryCap.hasFnbDining) ||
+      (Array.isArray(activeOrg?.industries) && activeOrg.industries.includes('IND-FNB'));
     const deferDailyPriceItems = !industryCap.hasDailyPriceBoard;
     const advancedPricingItems = [];
 
     const mainGroups = ADMIN_DOMAIN_GROUPS.map((group) => {
       const accessible = group.items
         .filter((item) => canAccessNavItem(item, hasAdminGroup, hasPermission))
+        .filter((item) => !item.requiresFnbIndustry || hasFnbIndustry)
         .map((item) => ({
           ...item,
           displayLabel: item.dynamicLabel ? item.dynamicLabel(activeOrg) : item.label,

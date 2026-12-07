@@ -128,6 +128,7 @@ export const ADMIN_DOMAIN_GROUPS = [
         icon: UtensilsCrossed,
         legacyGroup: 'SALES',
         permission: 'order.orders.create',
+        requiresFnbIndustry: true,
         keywords: 'fnb so do ban nha hang cafe goi mon tach bill gop ban qr menu',
       },
       {
@@ -138,6 +139,7 @@ export const ADMIN_DOMAIN_GROUPS = [
         icon: Flame,
         legacyGroup: 'SALES',
         permission: 'order.orders.view',
+        requiresFnbIndustry: true,
         keywords: 'kds bep quay bar pha che kitchen display ticket sla',
       },
       {
@@ -383,6 +385,7 @@ export const ADMIN_DOMAIN_GROUPS = [
         icon: ChefHat,
         legacyGroup: 'MANAGE',
         permission: 'product.products.view',
+        requiresFnbIndustry: true,
         keywords: 'fnb bom recipe cong thuc pha che dinh muc nguyen lieu topping ca phe',
       },
       {
@@ -403,6 +406,7 @@ export const ADMIN_DOMAIN_GROUPS = [
         icon: BarChart3,
         legacyGroup: 'MANAGE',
         permission: 'inventory.stock.view',
+        requiresFnbIndustry: true,
         keywords: 'hao hut huy hang waste kiem ke da dong stocktake variance that thoat fnb',
       },
       {

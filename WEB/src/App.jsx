@@ -305,6 +305,8 @@ function AppRouter() {
         <Routes>
           <Route path="/price-board" element={<PublicPriceBoardPage />} />
           <Route path="/customer-display" element={<CustomerDisplayPage />} />
+          <Route path="/qr/:qrToken" element={<QrTableMenuPage />} />
+          <Route path="/s/:orgSlug/qr/:qrToken" element={<QrTableMenuPage />} />
           <Route path="/admin/login" element={<LoginPage />} />
           <Route path="/login" element={<Navigate to="/admin/login" replace />} />
           <Route path="/admin/*" element={<AdminShell />} />

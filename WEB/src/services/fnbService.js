@@ -92,7 +92,7 @@ export const fnbService = {
   async getFloorStatus(branchCode = '') {
     const q = branchCode ? `?branchCode=${encodeURIComponent(branchCode)}` : '';
     const res = await apiRequest(`/api/fnb/floor-status${q}`);
-    return res?.data ?? { zones: [], tables: [] };
+    return res?.data ?? { zones: [], tables: [], openSplitBills: [] };
   },
 
   upsertZone(payload) {
@@ -113,7 +113,7 @@ export const fnbService = {
   addOrderRound(orderId, payload) {
     return apiRequest(`/api/fnb/orders/${encodeURIComponent(orderId)}/rounds`, {
       method: 'POST',
-      body: payload,
+      body: { idempotencyKey: payload?.idempotencyKey || generateMessageId(), ...payload },
     });
   },
 
@@ -152,7 +152,7 @@ export const fnbService = {
   checkoutTableOrder(orderId, payload) {
     return apiRequest(`/api/fnb/orders/${encodeURIComponent(orderId)}/checkout`, {
       method: 'POST',
-      body: payload,
+      body: { idempotencyKey: payload?.idempotencyKey || generateMessageId(), ...payload },
     });
   },
 
@@ -177,7 +177,7 @@ export const fnbService = {
   submitQrTableOrder(qrToken, payload) {
     return apiRequest(`/api/public/qr-menu/${encodeURIComponent(qrToken)}/orders`, {
       method: 'POST',
-      body: payload,
+      body: { idempotencyKey: payload?.idempotencyKey || generateMessageId(), ...payload },
     });
   },
 };

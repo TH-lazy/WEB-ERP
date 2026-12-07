@@ -20,17 +20,19 @@ public static class InternalServiceTokenHelper
         return (serviceName ?? "").Trim().ToLowerInvariant() switch
         {
             "order-expiration-worker" => new[] { "internal.system", "inventory.stock.issue", "order.orders.update" },
-            "outbox-relay-worker"     => new[] { "internal.system", "crm.loyalty.view", "crm.debt.view", "accounting.ledger.post", "platform.notifications.view" },
+            "outbox-relay-worker"     => new[] { "internal.system", "product.products.view", "inventory.stock.view", "inventory.stock.issue", "crm.loyalty.view", "crm.debt.view", "accounting.ledger.post", "platform.notifications.view" },
             "inventory-po-sync"       => new[] { "internal.system", "purchase.orders.approve" },
             "order-saga"              => new[]
             {
                 "internal.system",
+                "product.products.view",
                 "inventory.stock.view", "inventory.stock.issue", "inventory.stock.receipt",
                 "pricing.cost.view", "pricing.prices.view", "settings.system.view"
             },
             _ => new[]
             {
                 "internal.system",
+                "product.products.view",
                 "inventory.stock.view", "inventory.stock.issue", "inventory.stock.receipt",
                 "pricing.cost.view", "pricing.prices.view", "settings.system.view",
                 "purchase.orders.view", "purchase.orders.approve",

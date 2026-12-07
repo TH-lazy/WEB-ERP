@@ -41,8 +41,22 @@ export default function KdsDisplayPage() {
 
   useEffect(() => {
     if (!autoRefresh) return undefined;
-    const t = setInterval(loadTickets, 5000);
-    return () => clearInterval(t);
+    const pollIfVisible = () => {
+      if (typeof document === 'undefined' || !document.hidden) {
+        loadTickets();
+      }
+    };
+    const t = setInterval(pollIfVisible, 5000);
+    const onVisibilityChange = () => {
+      if (typeof document !== 'undefined' && !document.hidden) {
+        loadTickets();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => {
+      clearInterval(t);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+    };
   }, [autoRefresh, loadTickets]);
 
   const itemsByTicket = useMemo(() => {

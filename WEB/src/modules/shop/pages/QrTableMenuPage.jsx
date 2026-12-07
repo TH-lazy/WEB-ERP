@@ -3,9 +3,17 @@ import { useParams } from 'react-router-dom';
 import { CheckCircle2, Minus, Plus, Send, ShieldAlert, ShoppingBag, UtensilsCrossed } from 'lucide-react';
 import { fnbService } from '../../../services/fnbService';
 import { catalogService } from '../../../services/catalogService';
-import { safeStorageSet } from '../../../utils/safeStorage';
 
 const fmtMoney = (v) => `${Math.round(Number(v) || 0).toLocaleString('vi-VN')} đ`;
+
+function resolveCatalogPrice(item) {
+  const candidates = [item?.currentPrice, item?.CurrentPrice, item?.sellingPrice, item?.SellingPrice, item?.basePrice, item?.BasePrice];
+  for (const c of candidates) {
+    const num = Number(c);
+    if (Number.isFinite(num) && num > 0) return num;
+  }
+  return 0;
+}
 
 export default function QrTableMenuPage() {
   const { qrToken } = useParams();
@@ -29,11 +37,11 @@ export default function QrTableMenuPage() {
         setTableInfo(tbl);
         const orgId = tbl?.OrganizationId || tbl?.organizationId;
         if (orgId) {
-          safeStorageSet('erp_elite_active_org_id', orgId);
+          // DEF-V15-009: Tuyệt đối KHÔNG ghi đè erp_elite_active_org_id trong localStorage; truyền organizationId trực tiếp qua query API
           const prodRes = await catalogService.getProductsPaged({ organizationId: orgId, page: 1, pageSize: 100 });
           if (!alive) return;
           const items = prodRes?.items || prodRes?.data?.items || (Array.isArray(prodRes) ? prodRes : []);
-          setMenu(items);
+          setMenu(items.filter((m) => resolveCatalogPrice(m) > 0));
         }
       } catch (err) {
         if (alive) setError(err?.message || 'Mã QR bàn không hợp lệ hoặc đã hết hạn.');
@@ -46,6 +54,9 @@ export default function QrTableMenuPage() {
     };
   }, [qrToken]);
 
+  const tableStatus = String(tableInfo?.TableStatus || tableInfo?.tableStatus || 'AVAILABLE').toUpperCase();
+  const canSubmitOrder = tableStatus === 'OCCUPIED' && Boolean(tableInfo?.ActiveOrderId || tableInfo?.activeOrderId);
+
   const filteredMenu = useMemo(() => {
     const kw = search.trim().toLowerCase();
     if (!kw) return menu;
@@ -53,9 +64,11 @@ export default function QrTableMenuPage() {
   }, [menu, search]);
 
   const addItem = (item) => {
+    const price = resolveCatalogPrice(item);
+    if (price <= 0) return;
     const vid = item.defaultVariantId || item.DefaultVariantId || item.variantId || item.productId;
     const pid = item.productId || item.ProductId || vid;
-    const price = Number(item.currentPrice ?? item.sellingPrice ?? item.basePrice ?? 35000);
+    const stationCode = (item.prepStationCode || item.PrepStationCode || 'BAR').toUpperCase();
     setCart((prev) => {
       const idx = prev.findIndex((c) => c.variantRef === vid);
       if (idx >= 0) return prev.map((c, i) => (i === idx ? { ...c, qty: c.qty + 1 } : c));
@@ -70,7 +83,7 @@ export default function QrTableMenuPage() {
           qty: 1,
           unitPrice: price,
           lineNotes: '',
-          prepStationCode: 'BAR',
+          prepStationCode: stationCode,
         },
       ];
     });
@@ -88,7 +101,7 @@ export default function QrTableMenuPage() {
   const totalCount = useMemo(() => cart.reduce((s, c) => s + c.qty, 0), [cart]);
 
   const handleSubmitOrder = async () => {
-    if (cart.length === 0) return;
+    if (cart.length === 0 || !canSubmitOrder) return;
     setSubmitting(true);
     setError('');
     try {
@@ -126,11 +139,23 @@ export default function QrTableMenuPage() {
               <UtensilsCrossed size={20} /> {tableInfo.TableName} — {tableInfo.ZoneName}
             </h1>
           </div>
-          <span className="badge" style={{ background: '#22c55e', color: '#ffffff', fontWeight: 700 }}>
-            Đang mở
+          <span className="badge" style={{ background: canSubmitOrder ? '#22c55e' : '#f59e0b', color: '#ffffff', fontWeight: 700 }}>
+            {canSubmitOrder ? 'Đang phục vụ' : tableStatus === 'BILL_PRINTED' ? 'Đã tạm tính' : 'Chờ mở bàn'}
           </span>
         </div>
       </header>
+
+      {!canSubmitOrder && (
+        <div className="alert alert-warning" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <ShieldAlert size={18} />
+          <div>
+            <strong>Bàn chưa sẵn sàng nhận gọi món qua QR ({tableStatus}).</strong>
+            <div style={{ fontSize: '0.82rem' }}>
+              Quý khách vẫn có thể xem thực đơn bên dưới; vui lòng báo nhân viên mở bàn để gửi món xuống Bếp/Bar.
+            </div>
+          </div>
+        </div>
+      )}
 
       {error && <div className="alert alert-danger">{error}</div>}
       {submittedRound && (
@@ -155,7 +180,7 @@ export default function QrTableMenuPage() {
         {filteredMenu.map((item) => {
           const vid = item.defaultVariantId || item.DefaultVariantId || item.variantId || item.productId;
           const inCart = cart.find((c) => c.variantRef === vid);
-          const price = Number(item.currentPrice ?? item.sellingPrice ?? item.basePrice ?? 35000);
+          const price = resolveCatalogPrice(item);
           return (
             <div key={vid} className="card" style={{ padding: '0.75rem', display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: '0.5rem' }}>
               <div>
@@ -173,13 +198,18 @@ export default function QrTableMenuPage() {
                   </button>
                 </div>
               ) : (
-                <button type="button" className="btn-primary" style={{ padding: '0.35rem', fontSize: '0.82rem' }} onClick={() => addItem(item)}>
+                <button type="button" className="btn-primary" disabled={!canSubmitOrder} style={{ padding: '0.35rem', fontSize: '0.82rem' }} onClick={() => addItem(item)}>
                   <Plus size={14} /> Chọn món
                 </button>
               )}
             </div>
           );
         })}
+        {filteredMenu.length === 0 && (
+          <div className="text-muted" style={{ gridColumn: '1 / -1', textAlign: 'center', padding: '2rem' }}>
+            Không tìm thấy món phù hợp có giá niêm yết.
+          </div>
+        )}
       </div>
 
       {/* Cart Notes Preview */}
@@ -225,10 +255,10 @@ export default function QrTableMenuPage() {
         >
           <div style={{ maxWidth: 620, width: '100%', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
             <div>
-              <div style={{ fontSize: '0.76rem', opacity: 0.8 }}>{totalCount} món đã chọn</div>
+              <div style={{ fontSize: '0.76rem', opacity: 0.8 }}>{totalCount} món đã chọn (giá đối chiếu máy chủ)</div>
               <div style={{ fontSize: '1.1rem', fontWeight: 800 }}>{fmtMoney(totalAmount)}</div>
             </div>
-            <button type="button" className="btn-primary" disabled={submitting} onClick={handleSubmitOrder} style={{ padding: '0.55rem 1.15rem', fontWeight: 700 }}>
+            <button type="button" className="btn-primary" disabled={submitting || !canSubmitOrder} onClick={handleSubmitOrder} style={{ padding: '0.55rem 1.15rem', fontWeight: 700 }}>
               <Send size={15} /> {submitting ? 'Đang gửi...' : 'Gửi gọi món ngay'}
             </button>
           </div>
