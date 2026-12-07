@@ -72,12 +72,17 @@ const SupplierPayablesPage = lazy(() => import('./modules/purchase/pages/Supplie
 const PrintCenterPage = lazy(() => import('./modules/print/pages/PrintCenterPage'));
 const RecipeBomManagementPage = lazy(() => import('./modules/fnb/pages/RecipeBomManagementPage'));
 const FnbWasteVariancePage = lazy(() => import('./modules/inventory/pages/FnbWasteVariancePage'));
+const FnbFloorPosPage = lazy(() => import('./modules/fnb/pages/FnbFloorPosPage'));
+const KdsDisplayPage = lazy(() => import('./modules/fnb/pages/KdsDisplayPage'));
+const QrTableMenuPage = lazy(() => import('./modules/shop/pages/QrTableMenuPage'));
 
 // Ánh xạ 1-1 component với Single Source of Truth (ADMIN_ROUTE_DEFINITIONS -> 0 RBAC Drift!)
 const ROUTE_COMPONENT_MAP = {
   dashboard: <GeneralDashboard />,
   'orders/create': <CreateOrder />,
   'orders/trading-grid': <TradingGridPosPage />,
+  'fnb/pos': <FnbFloorPosPage />,
+  'fnb/kds': <KdsDisplayPage />,
   'orders/formula-pos': <FormulaPosPage />,
   'orders/list': <OrderList />,
   'orders/invoices': <InvoicePage />,
@@ -284,6 +289,8 @@ function AppRouter() {
         <Routes>
           <Route path="/price-board" element={<PublicPriceBoardPage />} />
           <Route path="/customer-display" element={<CustomerDisplayPage />} />
+          <Route path="/qr/:qrToken" element={<QrTableMenuPage />} />
+          <Route path="/s/:orgSlug/qr/:qrToken" element={<QrTableMenuPage />} />
           <Route path="/s/:orgSlug/*" element={<SlugStorefrontWrapper />} />
           <Route path="/admin/*" element={<Navigate to="/" replace />} />
           <Route path="/*" element={<StorefrontShell />} />
@@ -313,6 +320,8 @@ function AppRouter() {
       <Routes>
         <Route path="/price-board" element={<PublicPriceBoardPage />} />
         <Route path="/customer-display" element={<CustomerDisplayPage />} />
+        <Route path="/qr/:qrToken" element={<QrTableMenuPage />} />
+        <Route path="/s/:orgSlug/qr/:qrToken" element={<QrTableMenuPage />} />
         <Route path="/s/:orgSlug/*" element={<SlugStorefrontWrapper />} />
         <Route path="/admin/login" element={<LoginPage />} />
         <Route path="/admin/*" element={<AdminShell />} />

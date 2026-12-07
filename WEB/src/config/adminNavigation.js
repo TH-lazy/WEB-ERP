@@ -10,6 +10,7 @@ import {
   CreditCard,
   Crown,
   FileBarChart,
+  Flame,
   GitPullRequest,
   Home,
   Layers,
@@ -30,6 +31,7 @@ import {
   Truck,
   Tv,
   Users,
+  UtensilsCrossed,
   Wallet,
 } from 'lucide-react';
 
@@ -117,6 +119,26 @@ export const ADMIN_DOMAIN_GROUPS = [
         legacyGroup: 'SALES',
         permission: 'order.orders.create',
         keywords: 'luoi mua ban thu doi vang cu quyet toan trading grid excel pos',
+      },
+      {
+        id: 'fnb-floor-pos',
+        label: 'POS Nhà hàng / Cafe (Sơ đồ bàn)',
+        path: '/admin/fnb/pos',
+        routePath: 'fnb/pos',
+        icon: UtensilsCrossed,
+        legacyGroup: 'SALES',
+        permission: 'order.orders.create',
+        keywords: 'fnb so do ban nha hang cafe goi mon tach bill gop ban qr menu',
+      },
+      {
+        id: 'fnb-kds',
+        label: 'Màn hình Bếp & Quầy Bar (KDS)',
+        path: '/admin/fnb/kds',
+        routePath: 'fnb/kds',
+        icon: Flame,
+        legacyGroup: 'SALES',
+        permission: 'order.orders.view',
+        keywords: 'kds bep quay bar pha che kitchen display ticket sla',
       },
       {
         id: 'orders-formula-pos',
