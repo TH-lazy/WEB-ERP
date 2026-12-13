@@ -287,8 +287,9 @@ export function TenantAuthProvider({ children }) {
         // Chỉ cho phép fallback offline demo trong môi trường DEV khi Backend chưa khởi động
       }
 
+      const devDemoPassword = import.meta.env.DEV ? (import.meta.env.VITE_DEV_DEMO_PASSWORD || '') : '';
       const demoAcc = DEMO_CUSTOMER_ACCOUNTS.find((c) => c.username.toLowerCase() === cleanUser);
-      if (demoAcc && (password === 'Elite@2026' || password === 'Customer@123')) {
+      if (import.meta.env.DEV && devDemoPassword && demoAcc && password === devDemoPassword) {
         const check = evaluateClientLoginScope(demoAcc, activeOrg);
         if (!check.allowed) {
           throw new Error(check.reason);
@@ -307,7 +308,7 @@ export function TenantAuthProvider({ children }) {
       }
 
       throw new Error(
-        `Sai tài khoản/mật khẩu hoặc tài khoản không thuộc ${activeOrg.organizationName} (Mẫu: ${activeOrg.demoCustomerUsername} / Customer@123).`
+        `Sai tài khoản/mật khẩu hoặc tài khoản không thuộc ${activeOrg.organizationName}.`
       );
     },
     [activeOrg]
@@ -394,7 +395,8 @@ export function TenantAuthProvider({ children }) {
         // Chỉ cho phép offline demo fallback trong môi trường DEV khi backend chưa bật
       }
 
-      if (demoProfile && (password === 'Elite@2026' || password === 'Admin@123')) {
+      const devAdminPassword = import.meta.env.DEV ? (import.meta.env.VITE_DEV_DEMO_PASSWORD || '') : '';
+      if (import.meta.env.DEV && devAdminPassword && demoProfile && password === devAdminPassword) {
         if (targetOrg) {
           const check = evaluateClientLoginScope(demoProfile, targetOrg);
           if (!check.allowed) throw new Error(check.reason);
@@ -411,9 +413,7 @@ export function TenantAuthProvider({ children }) {
         return staffSession;
       }
 
-      throw new Error(
-        `Sai tài khoản/mật khẩu quản trị (Mẫu cho cửa hàng này: ${activeOrg.demoAdminUsername} / Admin@123).`
-      );
+      throw new Error('Sai tài khoản hoặc mật khẩu quản trị.');
     },
     [activeOrg, isPortLocked]
   );

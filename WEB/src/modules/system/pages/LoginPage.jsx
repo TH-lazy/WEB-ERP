@@ -31,9 +31,9 @@ function LoginPage() {
   const { loginAdmin, activeOrg, isPortLocked } = useTenantAuth();
   const { preferences, resolvedAccent, openAppearanceDrawer } = useAppearance();
 
-  // U5 (Security): Chỉ điền sẵn tài khoản mẫu trong môi trường DEV; bản Production khởi tạo rỗng hoàn toàn
-  const [username, setUsername] = useState(() => (IS_DEV ? activeOrg?.demoAdminUsername || 'admin_mobile' : ''));
-  const [password, setPassword] = useState(() => (IS_DEV ? 'Admin@123' : ''));
+  // Chỉ hỗ trợ gợi ý tài khoản trong DEV; không hardcode mật khẩu trong mã nguồn
+  const [username, setUsername] = useState(() => (IS_DEV ? activeOrg?.demoAdminUsername || '' : ''));
+  const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState(null);
 
@@ -64,7 +64,7 @@ function LoginPage() {
 
   const applyDemoAccount = (acc) => {
     setUsername(acc.username);
-    setPassword('Admin@123');
+    setPassword('');
     setMessage(null);
   };
 
@@ -178,7 +178,7 @@ function LoginPage() {
                   autoComplete="username"
                   value={username}
                   onChange={(e) => setUsername(e.target.value)}
-                  placeholder={IS_DEV ? `VD: ${activeOrg?.demoAdminUsername || 'admin_mobile'}` : 'Nhập tên đăng nhập...'}
+                  placeholder={IS_DEV && activeOrg?.demoAdminUsername ? `VD: ${activeOrg.demoAdminUsername}` : 'Nhập tên đăng nhập...'}
                 />
               </div>
             </div>
@@ -214,9 +214,9 @@ function LoginPage() {
                 </h3>
               </div>
               <p className="text-muted" style={{ fontSize: '0.82rem', margin: 0 }}>
-                Mật khẩu mặc định: <code>Admin@123</code>.{' '}
+                Nhập mật khẩu đã cấu hình trong local seed của bạn.{' '}
                 {isPortLocked
-                  ? 'Thử nhập tài khoản cửa hàng khác (VD: admin_pc / admin_fnb) để kiểm chứng lớp bảo vệ cô lập Store.'
+                  ? 'Thử đăng nhập tài khoản cửa hàng khác để kiểm chứng lớp bảo vệ cô lập Store.'
                   : 'Chọn một cửa hàng bên dưới để kiểm nghiệm phân quyền & cô lập dữ liệu:'}
               </p>
             </div>
