@@ -172,6 +172,28 @@ export const INDUSTRY_CAPABILITIES = Object.freeze({
     priceBoardShowsBuyPrice: false,
     priceBoardShowsPurity: false,
   }),
+  'IND-GROCERY': Object.freeze({
+    ...GENERIC_CAPABILITY,
+    industryCode: 'IND-GROCERY',
+    displayName: 'Siêu thị & Tạp hóa (FMCG)',
+    hasDailyPriceBoard: true,
+    priceBoardTheme: 'fresh',
+    idleDisplayMode: 'STOREFRONT_SHOWCASE',
+    hasWeightFormula: true,
+    hasScaleBarcode: true,
+    hasFnbDining: false,
+    hasLotExpiry: true,
+    allowedCalcModes: ['FIXED_UNIT_PRICE', 'FRESH_WEIGHT_PLUS_PREP'],
+    defaultCalcMode: 'FIXED_UNIT_PRICE',
+    allowedUnitCodes: ['PCS', 'PACK', 'BOX', 'CARTON', 'CAN', 'BOTTLE', 'BAG', 'KG', 'GRAM', 'LTR', 'ML'],
+    defaultUnitCode: 'PCS',
+    allowedVisibleFields: ['Qty', 'UnitCode', 'UnitPrice', 'PrepFee', 'LineDiscount'],
+    defaultVisibleFields: ['Qty', 'UnitCode', 'UnitPrice', 'LineDiscount'],
+    allowedReceiptTemplates: ['K80_RETAIL', 'K80_FRESH_WEIGHT'],
+    defaultReceiptTemplate: 'K80_RETAIL',
+    priceBoardShowsBuyPrice: false,
+    priceBoardShowsPurity: false,
+  }),
 });
 
 export function getIndustryCapabilities(industryCode) {

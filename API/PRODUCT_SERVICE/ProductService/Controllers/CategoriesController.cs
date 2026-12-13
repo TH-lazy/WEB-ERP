@@ -1,4 +1,5 @@
 using ERP.BuildingBlocks.Common;
+using ERP.BuildingBlocks.Security.Authorization;
 using ERP.BuildingBlocks.Tenancy;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -13,11 +14,25 @@ namespace ProductService.Controllers
     {
         private readonly MasterDataService _service;
         private readonly TenantContext _tenant;
+        private readonly CurrentUserContext _current;
 
-        public CategoriesController(MasterDataService service, TenantContext tenant)
+        public CategoriesController(MasterDataService service, TenantContext tenant, CurrentUserContext current)
         {
             _service = service;
             _tenant = tenant;
+            _current = current;
+        }
+
+        private Guid? ResolveEffectiveOrganization(Guid? organizationId)
+        {
+            var scope = CatalogScopeGuard.ResolveAndAuthorize(
+                _tenant, _current, organizationId, null, requireOrganization: false);
+            var effectiveOrg = scope.OrganizationId == Guid.Empty ? (Guid?)null : scope.OrganizationId;
+            if (effectiveOrg.HasValue && !_tenant.OrganizationId.HasValue)
+            {
+                _tenant.OrganizationId = effectiveOrg;
+            }
+            return effectiveOrg;
         }
 
         [HttpGet]
@@ -27,7 +42,12 @@ namespace ProductService.Controllers
             [FromQuery] string? industryCode = null,
             [FromQuery] bool includeInactive = false)
         {
-            var effectiveOrg = _tenant.OrganizationId ?? organizationId;
+            var effectiveOrg = ResolveEffectiveOrganization(organizationId);
+            if (!effectiveOrg.HasValue && !_tenant.IsSystemBypass)
+            {
+                return Ok(ApiResponse<List<CategoryDto>>.Ok(new(), "Lấy danh mục thành công."));
+            }
+
             var data = await _service.GetCategoriesAsync(effectiveOrg, industryCode, includeInactive);
             return Ok(ApiResponse<List<CategoryDto>>.Ok(data, "Lấy danh mục thành công."));
         }
@@ -39,7 +59,12 @@ namespace ProductService.Controllers
             [FromQuery] string? industryCode = null,
             [FromQuery] bool includeInactive = false)
         {
-            var effectiveOrg = _tenant.OrganizationId ?? organizationId;
+            var effectiveOrg = ResolveEffectiveOrganization(organizationId);
+            if (!effectiveOrg.HasValue && !_tenant.IsSystemBypass)
+            {
+                return Ok(ApiResponse<List<CategoryTreeNode>>.Ok(new(), "Lấy cây danh mục thành công."));
+            }
+
             var data = await _service.GetCategoryTreeAsync(effectiveOrg, industryCode, includeInactive);
             return Ok(ApiResponse<List<CategoryTreeNode>>.Ok(data, "Lấy cây danh mục thành công."));
         }

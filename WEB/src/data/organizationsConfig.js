@@ -92,11 +92,21 @@ export const INDUSTRY_CATALOG = {
   'IND-FNB': {
     code: 'IND-FNB',
     order: 8,
-    name: 'Thực phẩm, đồ uống',
-    shortName: 'Thực phẩm & Đồ uống',
-    workflowTag: 'Quy đổi ĐVT đa cấp (Thùng/Lốc/Lon) & FEFO',
+    name: 'Nhà hàng, Cafe & Đồ uống',
+    shortName: 'Nhà hàng & Cafe',
+    workflowTag: 'Sơ đồ bàn, Bếp KDS, QR Menu & Định mức BOM',
     filters: [
-      { key: 'pack', label: 'Đóng gói', options: ['Lon / Thùng 24', 'Hộp / Thùng 48', 'Gói / Thùng 30', 'Túi 5kg'] },
+      { key: 'pack', label: 'Phân loại món', options: ['Đồ uống pha chế', 'Món ăn chế biến', 'Hải sản cân ký'] },
+    ],
+  },
+  'IND-GROCERY': {
+    code: 'IND-GROCERY',
+    order: 9,
+    name: 'Siêu thị & Tạp hóa (FMCG)',
+    shortName: 'Siêu thị & Tạp hóa',
+    workflowTag: 'Quy đổi Thùng/Lốc/Gói, Cân ký tươi sống & FEFO',
+    filters: [
+      { key: 'pack', label: 'Đóng gói', options: ['Lon / Thùng 24', 'Gói / Lốc', 'Túi 5kg', 'Cân ký (KG)'] },
     ],
   },
 };
@@ -282,9 +292,9 @@ export const DEFAULT_ORGANIZATIONS = [
   buildSingleIndustryStore({
     organizationId: '70000000-0000-0000-0000-000000000008',
     organizationCode: 'STORE-FNB',
-    organizationName: 'ELITE Gourmet F&B — Thực phẩm & Đồ uống',
+    organizationName: 'ELITE Gourmet F&B — Nhà hàng & Cafe',
     slug: 'elite-fnb',
-    tagline: 'Tươi sạch mỗi ngày · Quy đổi Thùng/Lốc/Lon & Hạn dùng FEFO',
+    tagline: 'Sơ đồ bàn thông minh · Bếp KDS & Định mức BOM chính xác',
     primaryColor: '#059669',
     hotline: '1800-5008',
     headquarters: '800 Nguyễn Văn Linh, Q.7, TP.HCM',
@@ -295,7 +305,26 @@ export const DEFAULT_ORGANIZATIONS = [
     demoAdminUsername: 'admin_fnb',
     demoCustomerUsername: 'cus_fnb01',
     showrooms: [
-      { code: 'WH-FNB', name: 'Siêu thị ELITE Gourmet Phú Mỹ Hưng', address: '800 Nguyễn Văn Linh, Q.7, TP.HCM', hours: '06:30 – 22:30' },
+      { code: 'WH-FNB', name: 'Nhà hàng ELITE Gourmet Phú Mỹ Hưng', address: '800 Nguyễn Văn Linh, Q.7, TP.HCM', hours: '06:30 – 22:30' },
+    ],
+  }),
+  buildSingleIndustryStore({
+    organizationId: '70000000-0000-0000-0000-000000000009',
+    organizationCode: 'STORE-GROCERY',
+    organizationName: 'ELITE FreshMart — Siêu thị & Tạp hóa',
+    slug: 'elite-grocery',
+    tagline: 'Siêu thị tiện lợi · Quy đổi Thùng/Lốc/Lon, Cân ký tươi sống & FEFO',
+    primaryColor: '#16a34a',
+    hotline: '1800-5009',
+    headquarters: '125 Nguyễn Thị Thập, Q.7, TP.HCM',
+    primaryIndustryCode: 'IND-GROCERY',
+    customerAuthMode: 'ISOLATED',
+    storefrontPort: 5009,
+    adminPort: 6009,
+    demoAdminUsername: 'admin_grocery',
+    demoCustomerUsername: 'cus_grocery01',
+    showrooms: [
+      { code: 'WH-GROCERY', name: 'Siêu thị ELITE FreshMart Q.7', address: '125 Nguyễn Thị Thập, Q.7, TP.HCM', hours: '06:00 – 23:00' },
     ],
   }),
 ];
@@ -309,6 +338,9 @@ export function resolveRuntimePortContext() {
     return { mode: 'HUB', lockedStore: null, isPortLocked: false, port: 5173 };
   }
   const portNum = Number(window.location.port || 0);
+  if (portNum === 7000) {
+    return { mode: 'PLATFORM', lockedStore: null, isPortLocked: true, port: 7000 };
+  }
   const shopStore = DEFAULT_ORGANIZATIONS.find((s) => s.storefrontPort === portNum);
   if (shopStore) {
     return { mode: 'STOREFRONT', lockedStore: shopStore, isPortLocked: true, port: portNum };

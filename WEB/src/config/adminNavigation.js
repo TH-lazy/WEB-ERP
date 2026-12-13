@@ -537,16 +537,6 @@ export const ADMIN_DOMAIN_GROUPS = [
         keywords: 'bo phan phong ban chi nhanh ten mien department branch domain',
       },
       {
-        id: 'platform-tenants',
-        label: 'Quản trị Doanh nghiệp & License',
-        path: '/admin/platform/tenants',
-        routePath: 'platform/tenants',
-        icon: Crown,
-        legacyGroup: 'MANAGE',
-        permission: 'platform.tenants.read',
-        keywords: 'platform superadmin doanh nghiep tenant onboarding license goi',
-      },
-      {
         id: 'system-users',
         label: 'Người dùng & Phạm vi',
         path: '/admin/system/users',

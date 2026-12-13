@@ -11,6 +11,7 @@ import {
   Warehouse,
 } from 'lucide-react';
 import { iamAdminService } from '../../../services/iamAdminService';
+import { saasService } from '../../../services/saasService';
 import { useTenantAuth } from '../../../context/TenantAuthContext';
 import Pagination from '../../../components/Pagination';
 
@@ -25,13 +26,15 @@ function UserManagement() {
   const { activeOrg } = useTenantAuth();
   const [users, setUsers] = useState([]);
   const [roles, setRoles] = useState([]);
+  const [departments, setDepartments] = useState([]);
+  const [branches, setBranches] = useState([]);
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
   const [apiMode, setApiMode] = useState('checking');
   const [feedback, setFeedback] = useState(null);
   const [showCreate, setShowCreate] = useState(false);
-  const [form, setForm] = useState({ username: '', password: '', displayName: '', email: '', roleId: '' });
+  const [form, setForm] = useState({ username: '', password: '', displayName: '', email: '', roleId: '', departmentId: '', branchId: '' });
 
   const [selectedUser, setSelectedUser] = useState(null);
   const [overridePerm, setOverridePerm] = useState('product.products.view_cost');
@@ -42,12 +45,16 @@ function UserManagement() {
 
   const loadData = useCallback(async () => {
     try {
-      const [uList, rList] = await Promise.all([
+      const [uList, rList, deptRes, brRes] = await Promise.all([
         iamAdminService.getUsers(search),
         iamAdminService.getRoles(),
+        saasService.getDepartments().catch(() => ({ data: [] })),
+        saasService.getBranches().catch(() => ({ data: [] })),
       ]);
       setUsers(uList);
       setRoles(rList);
+      setDepartments(Array.isArray(deptRes?.data) ? deptRes.data : []);
+      setBranches(Array.isArray(brRes?.data) ? brRes.data : []);
       setApiMode('live');
     } catch {
       const filtered = FALLBACK_USERS.filter(
@@ -78,17 +85,26 @@ function UserManagement() {
     e.preventDefault();
     setFeedback(null);
     try {
-      await iamAdminService.createUser({
+      const created = await iamAdminService.createUser({
         username: form.username.trim(),
         password: form.password,
         displayName: form.displayName.trim(),
         email: form.email.trim() || null,
         accountType: 'STAFF',
+        departmentId: form.departmentId || null,
+        branchId: form.branchId || null,
         roleIds: form.roleId ? [form.roleId] : [],
       });
+      if ((form.departmentId || form.branchId) && (created?.userId || created?.UserId)) {
+        await saasService.assignUserOrgUnit(created.userId || created.UserId, {
+          departmentId: form.departmentId || null,
+          branchId: form.branchId || null,
+          applyDefaults: true,
+        }).catch(() => {});
+      }
       setShowCreate(false);
-      setForm({ username: '', password: '', displayName: '', email: '', roleId: '' });
-      setFeedback({ type: 'success', text: 'Đã tạo tài khoản Staff mới và ghi nhật ký phân quyền.' });
+      setForm({ username: '', password: '', displayName: '', email: '', roleId: '', departmentId: '', branchId: '' });
+      setFeedback({ type: 'success', text: 'Đã tạo tài khoản nhân viên theo bộ phận/chi nhánh và đồng bộ phân quyền.' });
       await loadData();
     } catch (err) {
       setFeedback({ type: 'error', text: err.message || 'Không thể tạo tài khoản.' });
@@ -172,6 +188,43 @@ function UserManagement() {
           <div className="input-field">
             <label>Họ và tên *</label>
             <input required value={form.displayName} onChange={(e) => setForm({ ...form, displayName: e.target.value })} placeholder="Nguyễn Văn A" />
+          </div>
+          <div className="input-field">
+            <label>Chi nhánh</label>
+            <select
+              value={form.branchId}
+              onChange={(e) => setForm({ ...form, branchId: e.target.value })}
+            >
+              <option value="">-- Toàn doanh nghiệp / HQ --</option>
+              {branches.map((b) => (
+                <option key={b.BranchId || b.branchId} value={b.BranchId || b.branchId}>
+                  {b.BranchName || b.branchName} ({b.BranchCode || b.branchCode})
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="input-field">
+            <label>Bộ phận / Phòng ban</label>
+            <select
+              value={form.departmentId}
+              onChange={(e) => {
+                const deptId = e.target.value;
+                const picked = departments.find((d) => (d.DepartmentId || d.departmentId) === deptId);
+                setForm({
+                  ...form,
+                  departmentId: deptId,
+                  branchId: picked?.BranchId || picked?.branchId || form.branchId,
+                  roleId: picked?.DefaultRoleId || picked?.defaultRoleId || form.roleId,
+                });
+              }}
+            >
+              <option value="">-- Chọn bộ phận --</option>
+              {departments.map((d) => (
+                <option key={d.DepartmentId || d.departmentId} value={d.DepartmentId || d.departmentId}>
+                  {d.DepartmentName || d.departmentName} ({d.DepartmentCode || d.departmentCode})
+                </option>
+              ))}
+            </select>
           </div>
           <div className="input-field">
             <label>Vai trò khởi tạo</label>

@@ -55,14 +55,17 @@ function buildInitialRow(hit, scheduleMap, lineType = 'SALE', forcedQty = null, 
   const calcMode = hit.effectiveCalculationMode || (hit.pricingMode === 'JEWELRY_GOLD_CRAFT' ? 'GOLD_TLV_PLUS_LABOR' : hit.pricingMode === 'FRESH_WEIGHT_PREP' ? 'FRESH_WEIGHT_PLUS_PREP' : 'FIXED_UNIT_PRICE');
   const visibleFields = parseVisibleFields(hit.visibleFieldsJson, calcMode);
   const schedItem = hit.priceScheduleItemCode ? scheduleMap[hit.priceScheduleItemCode] : null;
-  const unitCode = hit.formulaDefaultUnitCode || hit.scheduleUnitCode || hit.baseUnitCode || fallbackUnitCode || 'PCS';
+  const baseUnitCode = hit.baseUnitCode || fallbackUnitCode || 'PCS';
+  const unitCode = calcMode === 'FIXED_UNIT_PRICE'
+    ? baseUnitCode
+    : (hit.formulaDefaultUnitCode || hit.scheduleUnitCode || baseUnitCode);
   const scheduleUnitCode = hit.scheduleUnitCode || schedItem?.unitCode || '';
   const unitPrice =
     lineType === 'BUYBACK'
       ? Number(hit.scheduleBuyPrice ?? schedItem?.buyPrice ?? hit.buyPrice ?? hit.currentPrice ?? 0)
       : Number(hit.scheduleSellPrice ?? schedItem?.sellPrice ?? hit.currentPrice ?? 0);
 
-  const initialQty = forcedQty != null ? forcedQty : (calcMode === 'GOLD_TLV_PLUS_LABOR' ? 1 : 1);
+  const initialQty = forcedQty != null ? forcedQty : 1;
 
   return {
     id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
@@ -81,7 +84,11 @@ function buildInitialRow(hit, scheduleMap, lineType = 'SALE', forcedQty = null, 
     schedulePriceSourceStatus: hit.schedulePriceSourceStatus || schedItem?.priceSourceStatus || null,
     scheduleUnitCode,
     unitCode,
-    baseUnitCode: hit.baseUnitCode || unitCode,
+    baseUnitCode,
+    conversionFactor: 1,
+    allowedUnits: [{ unitCode, factorToBase: 1, isBaseUnit: unitCode === baseUnitCode }],
+    unitPriceMap: {},
+    baseUnitPrice: unitPrice,
     totalWeight: calcMode === 'GOLD_TLV_PLUS_LABOR' ? initialQty : null,
     stoneWeight: calcMode === 'GOLD_TLV_PLUS_LABOR' ? 0 : null,
     qty: initialQty,
@@ -118,7 +125,6 @@ export default function FormulaPosPage() {
     capabilities.allowedVisibleFields.includes('LaborFee') ||
     capabilities.allowedVisibleFields.includes('StoneFee') ||
     capabilities.allowedVisibleFields.includes('PrepFee');
-  const allowedUnitOptions = capabilities.allowedUnitCodes || ['PCS'];
   const holdStorageKey = `erp_pos_hold_orders_${activeOrgId || 'default'}_formula`;
 
   const scanInputRef = useRef(null);
@@ -186,7 +192,7 @@ export default function FormulaPosPage() {
   const loadPosBootstrap = useCallback(async () => {
     try {
       const [prodRes, whList, boardRes, effSettings] = await Promise.all([
-        catalogService.getProductsPaged({ page: 1, pageSize: 80 }),
+        catalogService.getProductsPaged({ page: 1, pageSize: 80, inventoryTrackingType: 'WEIGHT_FORMULA' }),
         inventoryService.getWarehouses().catch(() => []),
         catalogService.getDailyPriceBoard({}).catch(() => ({ items: [] })),
         settingsService.getEffective().catch(() => []),
@@ -364,13 +370,36 @@ export default function FormulaPosPage() {
         return;
       }
       setRows((prev) => [...prev, row]);
+      if (row.productRef) {
+        catalogService.getAllowedUnits(row.productRef, { organizationId: activeOrgId }).then((uInfo) => {
+          const list = Array.isArray(uInfo?.allowedUnits) ? uInfo.allowedUnits : [];
+          if (list.length === 0) return;
+          const priceMap = {};
+          (Array.isArray(uInfo?.unitPrices) ? uInfo.unitPrices : []).forEach((up) => {
+            const c = String(up.unitCode || up.UnitCode || '').toUpperCase();
+            if (c) priceMap[c] = Number(up.sellingPrice ?? up.SellingPrice ?? 0);
+          });
+          setRows((prev) =>
+            prev.map((item) => {
+              if (item.id !== row.id) return item;
+              const matched = list.find((x) => x.unitCode === item.unitCode) || list[0];
+              return {
+                ...item,
+                allowedUnits: list,
+                unitPriceMap: priceMap,
+                conversionFactor: Number(matched?.factorToBase || 1),
+              };
+            })
+          );
+        }).catch(() => {});
+      }
       playScanSuccessBeep(posSettings.enableAudio);
       setFeedback({
         type: 'success',
         text: `Đã thêm [${row.lineType === 'BUYBACK' ? 'THU ĐỔI' : 'BÁN'}] ${row.productName}${forcedQty != null ? ` · ${forcedQty} ${row.unitCode}` : ''}.`,
       });
     },
-    [scheduleMap, newRowType, posSettings.enableAudio, capabilities.hasGoldBuyback, capabilities.defaultUnitCode]
+    [scheduleMap, newRowType, posSettings.enableAudio, capabilities.hasGoldBuyback, capabilities.defaultUnitCode, activeOrgId]
   );
 
   const handleScanOrSearch = async (e) => {
@@ -534,8 +563,8 @@ export default function FormulaPosPage() {
             productNameSnapshot: r.productName,
             unitCodeSnapshot: r.unitCode,
             baseUnitCodeSnapshot: r.baseUnitCode || r.unitCode,
-            conversionFactorSnapshot: 1,
-            baseQtySnapshot: r.calc.effectiveWeight,
+            conversionFactorSnapshot: Number(r.conversionFactor || 1),
+            baseQtySnapshot: Number(((r.calc.effectiveWeight || r.qty) * Number(r.conversionFactor || 1)).toFixed(6)),
             pricingModeSnapshot: r.calculationMode,
             pricingParametersJson: JSON.stringify({
               calculationMode: r.calculationMode,
@@ -1134,10 +1163,25 @@ export default function FormulaPosPage() {
                         <td>
                           <select
                             value={r.unitCode}
-                            onChange={(e) => updateRow(r.id, { unitCode: e.target.value })}
-                            style={{ ...CELL_INPUT_STYLE, fontSize: '0.78rem', width: 74 }}
+                            onChange={(e) => {
+                              const nextUnit = e.target.value;
+                              const uMeta = (r.allowedUnits || []).find((x) => x.unitCode === nextUnit);
+                              const nextFactor = Number(uMeta?.factorToBase || 1);
+                              const explicitPrice = r.unitPriceMap?.[nextUnit];
+                              const nextPrice =
+                                explicitPrice > 0
+                                  ? explicitPrice
+                                  : r.calculationMode === 'FIXED_UNIT_PRICE'
+                                    ? Math.round((r.baseUnitPrice || r.unitPrice) * nextFactor)
+                                    : r.unitPrice;
+                              updateRow(r.id, { unitCode: nextUnit, conversionFactor: nextFactor, unitPrice: nextPrice });
+                            }}
+                            style={{ ...CELL_INPUT_STYLE, fontSize: '0.78rem', width: 78 }}
                           >
-                            {Array.from(new Set([...allowedUnitOptions, r.unitCode].filter(Boolean))).map((u) => (
+                            {(Array.isArray(r.allowedUnits) && r.allowedUnits.length > 0
+                              ? r.allowedUnits.map((u) => u.unitCode)
+                              : [r.unitCode || r.baseUnitCode || 'PCS']
+                            ).map((u) => (
                               <option key={u} value={u}>{u}</option>
                             ))}
                           </select>

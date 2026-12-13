@@ -519,5 +519,53 @@ namespace ProductService.Repositories
                 },
                 commandType: CommandType.StoredProcedure);
         }
+
+        public async Task<(dynamic? ProductInfo, List<dynamic> Conversions, List<dynamic> UnitPrices)> GetAllowedUnitsRawAsync(
+            Guid organizationId, Guid productId, string? branchCode = null)
+        {
+            using var conn = _db.CreateConnection();
+            using var multi = await conn.QueryMultipleAsync(
+                "cat.usp_Product_GetAllowedUnits",
+                new
+                {
+                    OrganizationId = organizationId,
+                    ProductId = productId,
+                    BranchCode = string.IsNullOrWhiteSpace(branchCode) ? null : branchCode.Trim().ToUpperInvariant()
+                },
+                commandType: CommandType.StoredProcedure);
+
+            var info = await multi.ReadFirstOrDefaultAsync<dynamic>();
+            var conversions = multi.IsConsumed ? new List<dynamic>() : (await multi.ReadAsync<dynamic>()).ToList();
+            var unitPrices = multi.IsConsumed ? new List<dynamic>() : (await multi.ReadAsync<dynamic>()).ToList();
+            return (info, conversions, unitPrices);
+        }
+
+        public async Task<List<dynamic>> UpsertProductUnitPriceAsync(
+            Guid organizationId, Guid productId, Guid? productVariantId, Guid unitId, string? branchCode, decimal sellingPrice, decimal? originalPrice)
+        {
+            using var conn = _db.CreateConnection();
+            return (await conn.QueryAsync<dynamic>(
+                "cat.usp_ProductUnitPrice_Upsert",
+                new
+                {
+                    OrganizationId = organizationId,
+                    ProductId = productId,
+                    ProductVariantId = productVariantId,
+                    UnitId = unitId,
+                    BranchCode = string.IsNullOrWhiteSpace(branchCode) ? null : branchCode.Trim().ToUpperInvariant(),
+                    SellingPrice = sellingPrice,
+                    OriginalPrice = originalPrice
+                },
+                commandType: CommandType.StoredProcedure)).ToList();
+        }
+
+        public async Task<int> DeleteUnitConversionAsync(Guid conversionId, Guid productId)
+        {
+            using var conn = _db.CreateConnection();
+            return await conn.ExecuteScalarAsync<int>(
+                "cat.usp_ProductUnitConversion_Delete",
+                new { ConversionId = conversionId, ProductId = productId },
+                commandType: CommandType.StoredProcedure);
+        }
     }
 }

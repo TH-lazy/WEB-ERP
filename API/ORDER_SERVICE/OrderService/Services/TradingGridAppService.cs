@@ -97,8 +97,10 @@ namespace OrderService.Services
             // Step 3: Đồng bộ Kho (Xuất kho hàng bán có VariantRef & Nhập kho thu mua có VariantRef)
             int invIssued = 0;
             int invBuyback = 0;
+            int lineIdx = 0;
             foreach (var line in calc.ComputedLines)
             {
+                lineIdx++;
                 if (!line.Source.VariantRef.HasValue || line.Source.VariantRef.Value == Guid.Empty)
                     continue;
 
@@ -110,13 +112,13 @@ namespace OrderService.Services
                         organizationId,
                         new
                         {
+                            messageId = Guid.NewGuid(),
+                            refNo = orderNo,
                             warehouseRef = wh,
+                            refLine = lineIdx,
                             variantRef = line.Source.VariantRef.Value,
                             qty = line.Source.Qty <= 0 ? 1m : line.Source.Qty,
-                            refOrderNo = orderNo,
-                            consumeReservation = false,
-                            idempotencyKey = Guid.NewGuid(),
-                            actor
+                            consumeReservation = false
                         });
                     if (ok) invIssued++;
                 }
@@ -127,13 +129,17 @@ namespace OrderService.Services
                         organizationId,
                         new
                         {
+                            refNo = orderNo,
+                            organizationId,
                             warehouseRef = wh,
+                            productRef = line.Source.ProductRef,
                             variantRef = line.Source.VariantRef.Value,
+                            skuCode = line.Source.SkuCode ?? string.Empty,
+                            productName = line.Source.ProductName ?? string.Empty,
+                            unitCode = string.IsNullOrWhiteSpace(line.Source.UnitCode) ? "CHI" : line.Source.UnitCode.Trim().ToUpperInvariant(),
                             qty = line.Source.Qty <= 0 ? 1m : line.Source.Qty,
                             unitCost = line.LineTotal,
-                            refOrderNo = orderNo,
-                            idempotencyKey = Guid.NewGuid(),
-                            actor
+                            reason = "Thu doi Trading Grid"
                         });
                     if (ok) invBuyback++;
                 }

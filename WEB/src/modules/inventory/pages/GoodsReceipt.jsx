@@ -48,7 +48,7 @@ function GoodsReceipt() {
         const pid = first.productId || first.ProductId;
         const vid = first.defaultVariantId || first.DefaultVariantId || pid;
         const price = Number(first.minPrice ?? first.MinPrice ?? 10000);
-        return [
+          return [
           {
             id: Date.now(),
             productRef: pid,
@@ -57,6 +57,9 @@ function GoodsReceipt() {
             sku: first.sku || first.SKU || first.productCode || first.ProductCode,
             qty: 10,
             unit: first.baseUnitCode || first.BaseUnitCode || 'PCS',
+            baseUnitCode: first.baseUnitCode || first.BaseUnitCode || 'PCS',
+            conversionFactor: 1,
+            allowedUnits: [{ unitCode: first.baseUnitCode || first.BaseUnitCode || 'PCS', factorToBase: 1 }],
             cost: Math.round(price * 0.7),
             landedCost: 0,
             lotNumber: '',
@@ -103,16 +106,28 @@ function GoodsReceipt() {
       if (existing) {
         return prev.map((x) => (x.variantRef === vid ? { ...x, qty: x.qty + 10 } : x));
       }
+      const rowId = Date.now() + Math.random();
+      const baseUnit = p.baseUnitCode || p.BaseUnitCode || 'PCS';
+      if (pid) {
+        catalogService.getAllowedUnits(pid, { organizationId: activeOrgId }).then((uInfo) => {
+          const list = Array.isArray(uInfo?.allowedUnits) ? uInfo.allowedUnits : [];
+          if (list.length === 0) return;
+          setItems((cur) => cur.map((x) => (x.id === rowId ? { ...x, allowedUnits: list } : x)));
+        }).catch(() => {});
+      }
       return [
         ...prev,
         {
-          id: Date.now() + Math.random(),
+          id: rowId,
           productRef: pid,
           variantRef: vid,
           name: p.productName || p.ProductName,
           sku,
           qty: 10,
-          unit: p.baseUnitCode || p.BaseUnitCode || 'PCS',
+          unit: baseUnit,
+          baseUnitCode: baseUnit,
+          conversionFactor: 1,
+          allowedUnits: [{ unitCode: baseUnit, factorToBase: 1 }],
           cost: Math.round(price * 0.7),
           landedCost: 0,
           lotNumber: '',
@@ -151,16 +166,19 @@ function GoodsReceipt() {
         businessDocNo: businessDocNo.trim(),
         remarks,
         createdBy: adminUser?.username || 'admin',
-        lines: items.map((item) => ({
-          variantRef: item.variantRef,
-          productRef: item.productRef,
-          lineQty: Number(item.qty),
-          unitCost: Number(item.cost),
-          landedCostPerUnit: Number(item.landedCost || 0),
-          lotNumber: item.lotNumber?.trim() || null,
-          expiryDate: item.expiryDate || null,
-          serialNo: item.serialNo?.trim() || null,
-        })),
+        lines: items.map((item) => {
+          const factor = Number(item.conversionFactor || 1) > 0 ? Number(item.conversionFactor || 1) : 1;
+          return {
+            variantRef: item.variantRef,
+            productRef: item.productRef,
+            lineQty: Number((Number(item.qty) * factor).toFixed(3)),
+            unitCost: Number((Number(item.cost) / factor).toFixed(4)),
+            landedCostPerUnit: Number((Number(item.landedCost || 0) / factor).toFixed(4)),
+            lotNumber: item.lotNumber?.trim() || null,
+            expiryDate: item.expiryDate || null,
+            serialNo: item.serialNo?.trim() || null,
+          };
+        }),
       });
       const createdDocNo = res?.data?.documentNo || businessDocNo.trim();
       setLastReceiptDocNo(createdDocNo);
@@ -379,7 +397,28 @@ function GoodsReceipt() {
                       onChange={(e) => updateLine(item.id, 'qty', e.target.value)}
                     />
                   </td>
-                  <td><code>{item.unit}</code></td>
+                  <td>
+                    <select
+                      className="table-input"
+                      style={{ width: 82 }}
+                      value={item.unit}
+                      onChange={(e) => {
+                        const nextUnit = e.target.value;
+                        const uMeta = (item.allowedUnits || []).find((x) => x.unitCode === nextUnit);
+                        const factor = Number(uMeta?.factorToBase || 1);
+                        setItems((prev) =>
+                          prev.map((x) => (x.id === item.id ? { ...x, unit: nextUnit, conversionFactor: factor } : x))
+                        );
+                      }}
+                    >
+                      {(Array.isArray(item.allowedUnits) && item.allowedUnits.length > 0
+                        ? item.allowedUnits
+                        : [{ unitCode: item.unit || 'PCS', factorToBase: 1 }]
+                      ).map((u) => (
+                        <option key={u.unitCode} value={u.unitCode}>{u.unitCode}</option>
+                      ))}
+                    </select>
+                  </td>
                   <td>
                     <input
                       type="number"

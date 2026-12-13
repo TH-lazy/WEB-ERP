@@ -157,7 +157,11 @@ function CreateOrder() {
         bankAccountName: settingMap['payment.bankaccountname'] || '',
       }));
 
-      const prodList = Array.isArray(prodsPaged?.items) ? prodsPaged.items : [];
+      const rawList = Array.isArray(prodsPaged?.items) ? prodsPaged.items : [];
+      const prodList = rawList.filter((p) => {
+        const role = String(p.itemRole || p.ItemRole || 'FINISHED_GOOD').toUpperCase();
+        return role !== 'RAW_MATERIAL' && role !== 'PACKAGING' && (p.allowRetailPos ?? p.AllowRetailPos ?? true);
+      });
       setProducts(prodList);
 
       const normWh = (Array.isArray(whList) ? whList : []).map((w) => ({
@@ -379,6 +383,9 @@ function CreateOrder() {
           unitCode: baseUnit,
           baseUnitCode: baseUnit,
           conversionFactor: 1,
+          allowedUnits: [{ unitCode: baseUnit, factorToBase: 1 }],
+          unitPriceMap: {},
+          baseUnitPrice: price,
           warehouseRef: chosenWarehouse,
           availableQty: availableInChosen,
           taxRate: Number(p.defaultVatRate ?? p.DefaultVatRate ?? 10),
@@ -399,6 +406,23 @@ function CreateOrder() {
     setResultMsg(null);
 
     // DEF-V7-002 + V8.0: Gọi đúng catalogService.resolvePrice để lấy giá hiệu lực, giá sàn & cờ Margin Guard
+    if (productId) {
+      catalogService.getAllowedUnits(productId, { organizationId: activeOrgId }).then((uInfo) => {
+        const list = Array.isArray(uInfo?.allowedUnits) ? uInfo.allowedUnits : [];
+        if (list.length === 0) return;
+        const priceMap = {};
+        (Array.isArray(uInfo?.unitPrices) ? uInfo.unitPrices : []).forEach((up) => {
+          const c = String(up.unitCode || up.UnitCode || '').toUpperCase();
+          if (c) priceMap[c] = Number(up.sellingPrice ?? up.SellingPrice ?? 0);
+        });
+        setCart((prev) =>
+          prev.map((item) =>
+            item.variantRef === variantRef ? { ...item, allowedUnits: list, unitPriceMap: priceMap } : item
+          )
+        );
+      }).catch(() => {});
+    }
+
     catalogService
       .resolvePrice({
         variantId: variantRef,
@@ -1321,6 +1345,32 @@ function CreateOrder() {
                         <Plus size={13} />
                       </button>
                     </div>
+                    {Array.isArray(item.allowedUnits) && item.allowedUnits.length > 1 ? (
+                      <select
+                        value={item.unitCode}
+                        onChange={(e) => {
+                          const nextUnit = e.target.value;
+                          const uMeta = item.allowedUnits.find((x) => x.unitCode === nextUnit);
+                          const nextFactor = Number(uMeta?.factorToBase || 1);
+                          const explicit = item.unitPriceMap?.[nextUnit];
+                          const nextPrice = explicit > 0 ? explicit : Math.round((item.baseUnitPrice || item.price) * nextFactor);
+                          setCart((prev) =>
+                            prev.map((x) =>
+                              x.variantRef === item.variantRef
+                                ? { ...x, unitCode: nextUnit, conversionFactor: nextFactor, price: nextPrice }
+                                : x
+                            )
+                          );
+                        }}
+                        style={{ fontSize: '0.75rem', padding: '0.18rem 0.35rem', borderRadius: 6 }}
+                      >
+                        {item.allowedUnits.map((u) => (
+                          <option key={u.unitCode} value={u.unitCode}>{u.unitCode}</option>
+                        ))}
+                      </select>
+                    ) : (
+                      <span className="text-muted" style={{ fontSize: '0.75rem' }}>{item.unitCode}</span>
+                    )}
                     <strong className="tabular">{formatVnd(Math.max(0, item.price * item.qty - (Number(item.lineDiscount) || 0)))}</strong>
                     <button
                       type="button"

@@ -28,6 +28,7 @@ app.UseCors("AllowFrontend");
 app.UseAuthentication();
 app.UseMiddleware<TenantContextMiddleware>();
 app.UseAuthorization();
+app.UseMiddleware<ERP.BuildingBlocks.Tenancy.LicenseGuardMiddleware>();
 app.MapGet("/health", () => Results.Ok(new { status = "healthy", service = "ERP-ELITE CRM Service", timestampUtc = DateTime.UtcNow }));
 app.MapControllers();
 app.Run();

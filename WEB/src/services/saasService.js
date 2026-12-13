@@ -9,19 +9,19 @@ export const saasService = {
     return apiRequest(`/api/tenants/resolve?${qs.toString()}`, { timeoutMs: 4000 });
   },
 
-  // === Platform SuperAdmin Control Plane ===
+  // === Platform SuperAdmin Control Plane (authScope: 'platform') ===
   getPlatformOrganizations({ keyword = '', industryCode = '', lifecycleStatus = '', page = 1, pageSize = 50 } = {}) {
     const qs = new URLSearchParams({ page: String(page), pageSize: String(pageSize) });
     if (keyword) qs.set('keyword', keyword);
     if (industryCode) qs.set('industryCode', industryCode);
     if (lifecycleStatus) qs.set('lifecycleStatus', lifecycleStatus);
-    return apiRequest(`/api/platform/organizations?${qs.toString()}`, { authScope: 'admin' });
+    return apiRequest(`/api/platform/organizations?${qs.toString()}`, { authScope: 'platform' });
   },
 
   provisionOrganization(payload) {
     return apiRequest('/api/platform/organizations/provision', {
       method: 'POST',
-      authScope: 'admin',
+      authScope: 'platform',
       body: JSON.stringify(payload),
     });
   },
@@ -29,7 +29,7 @@ export const saasService = {
   updateOrganizationStatus(orgId, payload) {
     return apiRequest(`/api/platform/organizations/${orgId}/status`, {
       method: 'PATCH',
-      authScope: 'admin',
+      authScope: 'platform',
       body: JSON.stringify(payload),
     });
   },
@@ -40,15 +40,64 @@ export const saasService = {
     if (status) qs.set('status', status);
     if (expiringWithinDays) qs.set('expiringWithinDays', String(expiringWithinDays));
     const query = qs.toString();
-    return apiRequest(`/api/platform/licenses${query ? `?${query}` : ''}`, { authScope: 'admin' });
+    return apiRequest(`/api/platform/licenses${query ? `?${query}` : ''}`, { authScope: 'platform' });
   },
 
   getPlanEntitlements() {
-    return apiRequest('/api/platform/entitlements', { authScope: 'admin' });
+    return apiRequest('/api/platform/entitlements', { authScope: 'platform' });
   },
 
   issueOrUpdateLicense(payload) {
     return apiRequest('/api/platform/licenses/issue', {
+      method: 'POST',
+      authScope: 'platform',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  getPlatformPlans(includeInactive = true) {
+    return apiRequest(`/api/platform/plans?includeInactive=${includeInactive ? 'true' : 'false'}`, { authScope: 'platform' });
+  },
+
+  upsertPlatformPlan(payload) {
+    return apiRequest('/api/platform/plans', {
+      method: 'POST',
+      authScope: 'platform',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  upsertPlanEntitlement(payload) {
+    return apiRequest('/api/platform/entitlements', {
+      method: 'PUT',
+      authScope: 'platform',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  getPlanRequests(status = '') {
+    const q = status ? `?status=${encodeURIComponent(status)}` : '';
+    return apiRequest(`/api/platform/plan-requests${q}`, { authScope: 'platform' });
+  },
+
+  reviewPlanRequest(requestId, payload) {
+    return apiRequest(`/api/platform/plan-requests/${requestId}/review`, {
+      method: 'POST',
+      authScope: 'platform',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  getPlatformAuditLogs(page = 1, pageSize = 30) {
+    return apiRequest(`/api/platform/audit-logs?page=${page}&pageSize=${pageSize}`, { authScope: 'platform' });
+  },
+
+  triggerLicenseSweep() {
+    return apiRequest('/api/platform/licenses/sweep', { method: 'POST', authScope: 'platform' });
+  },
+
+  requestPlanChange(payload) {
+    return apiRequest('/api/subscriptions/request-change', {
       method: 'POST',
       authScope: 'admin',
       body: JSON.stringify(payload),

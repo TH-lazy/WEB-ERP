@@ -468,7 +468,9 @@ namespace IdentityService.Services
                 effective?.AllowedBranches,
                 effectiveEcoId,
                 user.CustomerAuthMode,
-                user.SessionId);
+                user.SessionId,
+                isPlatformAdmin: user.IsPlatformAdmin,
+                departmentId: user.DepartmentId);
 
             return new AuthResponse
             {

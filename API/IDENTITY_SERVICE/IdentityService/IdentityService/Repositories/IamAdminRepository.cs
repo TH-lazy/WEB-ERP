@@ -193,11 +193,12 @@ namespace IdentityService.Repositories
             return user;
         }
 
-        public async Task<List<IamRoleItemDto>> GetRolesAsync()
+        public async Task<List<IamRoleItemDto>> GetRolesAsync(Guid? organizationId = null, bool isPlatformAdmin = false)
         {
             using var conn = _db.CreateConnection();
             return (await conn.QueryAsync<IamRoleItemDto>(
                 "iam.usp_Role_GetAll",
+                new { OrganizationId = organizationId, IsPlatformAdmin = isPlatformAdmin },
                 commandType: CommandType.StoredProcedure)).ToList();
         }
 

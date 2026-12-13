@@ -186,7 +186,8 @@ namespace IdentityService.Services
             return data;
         }
 
-        public Task<List<IamRoleItemDto>> GetRolesAsync() => _repo.GetRolesAsync();
+        public Task<List<IamRoleItemDto>> GetRolesAsync(Guid? organizationId = null, bool isPlatformAdmin = false) =>
+            _repo.GetRolesAsync(organizationId, isPlatformAdmin);
 
         public async Task<Guid> CreateRoleAsync(CreateRoleRequest req, Guid? organizationId, Guid? actorUserId, string? actorUsername)
         {
@@ -236,9 +237,9 @@ namespace IdentityService.Services
             try
             {
                 var matrix = await _repo.GetRoleMatrixAsync(roleId);
-                var isSuper = actorRoles?.Any(r => string.Equals(r, "SYS_ADMIN", StringComparison.OrdinalIgnoreCase) || string.Equals(r, "ADMIN", StringComparison.OrdinalIgnoreCase)) ?? true;
-                if (matrix.Role.IsSystemRole && !isSuper)
-                    throw new ForbiddenException("Chỉ Quản trị hệ thống mới được phép chỉnh sửa Vai trò Hệ thống (IsSystemRole).");
+                var isPlatformSuper = actorRoles?.Any(r => string.Equals(r, "SYS_ADMIN", StringComparison.OrdinalIgnoreCase)) ?? false;
+                if (matrix.Role.IsSystemRole && !isPlatformSuper)
+                    throw new ForbiddenException("Chỉ Quản trị Nền tảng (SYS_ADMIN) mới được phép chỉnh sửa Vai trò Hệ thống (IsSystemRole).");
 
                 var res = await _repo.UpdateRolePermissionsAsync(roleId, req.PermissionCodes, organizationId, actorUserId, actorUsername);
                 await _cache.RemoveAsync("iam:permissions:catalog");

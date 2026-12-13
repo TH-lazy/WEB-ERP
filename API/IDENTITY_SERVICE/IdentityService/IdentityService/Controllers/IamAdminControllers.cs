@@ -114,7 +114,7 @@ namespace IdentityService.Controllers
         [Authorize(Policy = "identity.roles.manage")]
         public async Task<IActionResult> GetAll()
         {
-            var data = await _svc.GetRolesAsync();
+            var data = await _svc.GetRolesAsync(_tenant.OrganizationId, _tenant.IsPlatformAdmin);
             return Ok(ApiResponse<List<IamRoleItemDto>>.Ok(data, "Lấy danh sách vai trò thành công."));
         }
 

@@ -137,6 +137,30 @@ export const catalogService = {
     return res?.data ?? null;
   },
 
+  async getAllowedUnits(productId, options = {}) {
+    const params = new URLSearchParams();
+    if (options.organizationId) params.set('organizationId', options.organizationId);
+    if (options.branchCode) params.set('branchCode', options.branchCode);
+    const q = params.toString() ? `?${params.toString()}` : '';
+    const res = await apiRequest(`/api/products/${encodeURIComponent(productId)}/allowed-units${q}`);
+    return res?.data ?? null;
+  },
+
+  async upsertUnitPrice(productId, payload) {
+    const res = await apiRequest(`/api/products/${encodeURIComponent(productId)}/unit-prices`, {
+      method: 'POST',
+      body: payload,
+    });
+    return res?.data ?? [];
+  },
+
+  async deleteUnitConversion(productId, conversionId) {
+    const res = await apiRequest(`/api/products/${encodeURIComponent(productId)}/unit-conversions/${encodeURIComponent(conversionId)}`, {
+      method: 'DELETE',
+    });
+    return res?.data ?? null;
+  },
+
   async upsertUnitConversion(productId, payload) {
     const res = await apiRequest(`/api/products/${encodeURIComponent(productId)}/unit-conversions`, {
       method: 'POST',

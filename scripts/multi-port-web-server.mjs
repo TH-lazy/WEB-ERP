@@ -32,6 +32,7 @@ const STORES = [
   { code: 'STORE-JEWELRY', name: 'ELITE Fine Jewelry', industry: 'IND-JEWELRY', authMode: 'ISOLATED', shopPort: 5006, adminPort: 6006, adminUser: 'admin_jewelry', customerUser: 'cus_jewelry01' },
   { code: 'STORE-BEAUTY', name: 'ELITE Beauty & Spa', industry: 'IND-BEAUTY', authMode: 'ISOLATED', shopPort: 5007, adminPort: 6007, adminUser: 'admin_beauty', customerUser: 'cus_beauty01' },
   { code: 'STORE-FNB', name: 'ELITE Gourmet F&B', industry: 'IND-FNB', authMode: 'ISOLATED', shopPort: 5008, adminPort: 6008, adminUser: 'admin_fnb', customerUser: 'cus_fnb01' },
+  { code: 'STORE-GROCERY', name: 'ELITE FreshMart', industry: 'IND-GROCERY', authMode: 'ISOLATED', shopPort: 5009, adminPort: 6009, adminUser: 'admin_grocery', customerUser: 'cus_grocery01' },
 ];
 
 const MIME_TYPES = {
@@ -113,6 +114,11 @@ async function startAllPorts() {
     bindings.push({ port: store.shopPort, store, role: 'STOREFRONT' });
     bindings.push({ port: store.adminPort, store, role: 'ADMIN' });
   }
+  bindings.push({
+    port: 7000,
+    store: { code: 'PLATFORM-SUPERADMIN', name: 'ERP ELITE SaaS Control Plane', industry: 'PLATFORM', authMode: 'PLATFORM' },
+    role: 'PLATFORM',
+  });
 
   for (const b of bindings) {
     await new Promise((resolve, reject) => {

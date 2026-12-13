@@ -98,6 +98,62 @@ namespace OrderService.Services
             return new ReturnAccountingSummary(netRev, taxAmt, cogsAmt, restockSummary);
         }
 
+        private async Task ValidateAndNormalizeOrderLineUnitsAsync(Guid organizationId, string? branchCode, List<CreateOrderLineRequest> lines)
+        {
+            if (organizationId == Guid.Empty || lines.Count == 0) return;
+            HttpClient prodClient;
+            try
+            {
+                prodClient = _httpFactory.CreateClient("ProductInternalApi");
+                if (prodClient.BaseAddress == null) return;
+            }
+            catch { return; }
+
+            var cache = new Dictionary<Guid, (string BaseUnitCode, Dictionary<string, decimal> FactorMap)>();
+            foreach (var l in lines)
+            {
+                if (!cache.TryGetValue(l.ProductRef, out var unitInfo))
+                {
+                    try
+                    {
+                        var url = $"/api/products/{l.ProductRef}/allowed-units?organizationId={organizationId}"
+                            + (string.IsNullOrWhiteSpace(branchCode) ? "" : $"&branchCode={Uri.EscapeDataString(branchCode)}");
+                        using var res = await prodClient.GetAsync(url);
+                        if (!res.IsSuccessStatusCode) continue;
+                        using var doc = await JsonDocument.ParseAsync(await res.Content.ReadAsStreamAsync());
+                        if (!doc.RootElement.TryGetProperty("data", out var data)) continue;
+                        var baseCode = data.TryGetProperty("baseUnitCode", out var bu) ? (bu.GetString() ?? "PCS").Trim().ToUpperInvariant() : "PCS";
+                        var factors = new Dictionary<string, decimal>(StringComparer.OrdinalIgnoreCase);
+                        if (data.TryGetProperty("allowedUnits", out var au) && au.ValueKind == JsonValueKind.Array)
+                        {
+                            foreach (var u in au.EnumerateArray())
+                            {
+                                var code = u.TryGetProperty("unitCode", out var uc) ? uc.GetString()?.Trim().ToUpperInvariant() : null;
+                                var factor = u.TryGetProperty("factorToBase", out var ft) && ft.TryGetDecimal(out var fv) ? fv : 1m;
+                                if (!string.IsNullOrWhiteSpace(code) && factor > 0m) factors[code] = factor;
+                            }
+                        }
+                        if (factors.Count == 0) factors[baseCode] = 1m;
+                        unitInfo = (baseCode, factors);
+                        cache[l.ProductRef] = unitInfo;
+                    }
+                    catch { continue; }
+                }
+
+                var reqUnit = string.IsNullOrWhiteSpace(l.UnitCodeSnapshot) ? unitInfo.BaseUnitCode : l.UnitCodeSnapshot.Trim().ToUpperInvariant();
+                if (!unitInfo.FactorMap.TryGetValue(reqUnit, out var trueFactor))
+                {
+                    throw new BusinessException(
+                        $"Đơn vị tính '{reqUnit}' không hợp lệ cho sản phẩm '{l.SkuCode}'. Các ĐVT được phép: {string.Join(", ", unitInfo.FactorMap.Keys)}.");
+                }
+
+                l.UnitCodeSnapshot = reqUnit;
+                l.BaseUnitCodeSnapshot = unitInfo.BaseUnitCode;
+                l.ConversionFactorSnapshot = trueFactor;
+                l.BaseQtySnapshot = Math.Round(l.Qty * trueFactor, 6, MidpointRounding.AwayFromZero);
+            }
+        }
+
         private HttpClient CreateInternalInventoryClient(Guid? organizationId = null, string? branchCode = null)
         {
             var client = _httpFactory.CreateClient("InventoryInternalApi");
@@ -427,6 +483,8 @@ namespace OrderService.Services
                     catch { throw new BusinessException("PricingParametersJson không đúng định dạng JSON."); }
                 }
             }
+
+            await ValidateAndNormalizeOrderLineUnitsAsync(request.OrganizationId, request.BranchCode, sortedRaw);
 
             var transactionType = OrderDomainRules.ResolveTransactionType(request.TransactionType, sortedRaw);
             var isWebDeferred = OrderDomainRules.IsDeferredReserveChannel(request.Channel, transactionType);
@@ -814,6 +872,17 @@ namespace OrderService.Services
                 decimal remainingToRelease = (decimal)line.Qty - (decimal)line.ShippedQty - (decimal)line.CancelledQty;
                 if (remainingToRelease <= 0) continue;
 
+                var lineDict = line as IDictionary<string, object>;
+                decimal convFactor = lineDict != null
+                    && lineDict.TryGetValue("ConversionFactorSnapshot", out var cfObj)
+                    && cfObj != null
+                    && decimal.TryParse(cfObj.ToString(), out var cfVal)
+                    && cfVal > 0m
+                    ? cfVal
+                    : 1m;
+                decimal releaseBaseQty = Math.Round(remainingToRelease * convFactor, 3, MidpointRounding.AwayFromZero);
+                if (releaseBaseQty <= 0m) releaseBaseQty = remainingToRelease;
+
                 var releasePayload = new
                 {
                     messageId = Guid.NewGuid(),
@@ -821,7 +890,7 @@ namespace OrderService.Services
                     warehouseRef = (string)line.WarehouseRef,
                     refLine = (int)line.LineNumber,
                     variantRef = (Guid)line.VariantRef,
-                    qty = remainingToRelease
+                    qty = releaseBaseQty
                 };
 
                 try

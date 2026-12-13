@@ -40,6 +40,7 @@ const INDUSTRY_ICONS = {
   'IND-JEWELRY': Gem,
   'IND-BEAUTY': Sparkles,
   'IND-FNB': ShoppingBasket,
+  'IND-GROCERY': ShoppingBasket,
 };
 
 function StorefrontLayout({ children }) {

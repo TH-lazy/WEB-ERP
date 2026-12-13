@@ -1,6 +1,7 @@
 import { Suspense, lazy, useEffect, useState } from 'react';
 import { BrowserRouter as Router, Link, Navigate, Route, Routes, useParams } from 'react-router-dom';
 import { TenantAuthProvider, useTenantAuth } from './context/TenantAuthContext';
+import { SuperAdminAuthProvider } from './context/SuperAdminAuthContext';
 import { AppearanceProvider } from './context/AppearanceContext';
 import { TerminologyProvider } from './context/TerminologyContext';
 import { AdminRoute, CustomerRoute } from './components/RouteGuards';
@@ -58,7 +59,7 @@ const LoginPage = lazy(() => import('./modules/system/pages/LoginPage'));
 const AccountingLedger = lazy(() => import('./modules/accounting/pages/AccountingLedger'));
 const WorkflowFilesPage = lazy(() => import('./modules/platform/pages/WorkflowFilesPage'));
 const SubscriptionPage = lazy(() => import('./modules/platform/pages/SubscriptionPage'));
-const PlatformTenantConsolePage = lazy(() => import('./modules/platform/pages/PlatformTenantConsolePage'));
+const SuperAdminShell = lazy(() => import('./modules/platform/pages/SuperAdminShell'));
 const DepartmentManagementPage = lazy(() => import('./modules/system/pages/DepartmentManagementPage'));
 const HandheldScannerPage = lazy(() => import('./modules/handheld/pages/HandheldScannerPage'));
 const SecurityCenterPage = lazy(() => import('./modules/system/pages/SecurityCenterPage'));
@@ -116,7 +117,6 @@ const ROUTE_COMPONENT_MAP = {
   'accounting/ledger': <AccountingLedger />,
   'reports/closing': <DailyClosing />,
   'system/departments': <DepartmentManagementPage />,
-  'platform/tenants': <PlatformTenantConsolePage />,
   'system/users': <UserManagement />,
   'system/roles': <RolePermission />,
   'platform/workflows': <WorkflowFilesPage />,
@@ -283,6 +283,19 @@ function SlugStorefrontWrapper() {
 function AppRouter() {
   const { portalMode } = useTenantAuth();
 
+  if (portalMode === 'PLATFORM') {
+    return (
+      <SuperAdminAuthProvider>
+        <Suspense fallback={<RouteFallback />}>
+          <Routes>
+            <Route path="/superadmin/*" element={<SuperAdminShell />} />
+            <Route path="*" element={<Navigate to="/superadmin/tenants" replace />} />
+          </Routes>
+        </Suspense>
+      </SuperAdminAuthProvider>
+    );
+  }
+
   if (portalMode === 'STOREFRONT') {
     return (
       <Suspense fallback={<RouteFallback />}>
@@ -316,10 +329,18 @@ function AppRouter() {
     );
   }
 
-  // Dev Hub (:5173): hỗ trợ song song Storefront & Admin để lập trình và kiểm thử nhanh
+  // Dev Hub (:5173): hỗ trợ song song Storefront, Admin & SuperAdmin (/superadmin/*)
   return (
     <Suspense fallback={<RouteFallback />}>
       <Routes>
+        <Route
+          path="/superadmin/*"
+          element={
+            <SuperAdminAuthProvider>
+              <SuperAdminShell />
+            </SuperAdminAuthProvider>
+          }
+        />
         <Route path="/price-board" element={<PublicPriceBoardPage />} />
         <Route path="/customer-display" element={<CustomerDisplayPage />} />
         <Route path="/qr/:qrToken" element={<QrTableMenuPage />} />
