@@ -2,7 +2,7 @@
 
 > **Ngày kiểm kê**: `2026-11-27`  
 > **Nguồn chân lý**: Quét trực tiếp toàn bộ 17 tệp Controller trong `API/` và `ApiGateway/appsettings.json`.  
-> **Bằng chứng thực thi**: [gateway_live_security_probe.json](./QA/reports/gateway_live_security_probe.json), [qa_audit_dotnet_results.trx](./QA/reports/qa_audit_dotnet_results.trx).  
+> **Bằng chứng thực thi**: `QA/reports/gateway_live_security_probe.json` *(local artifact)*, `QA/reports/qa_audit_dotnet_results.trx` *(local artifact)*.  
 > **Chú giải trạng thái**:
 > - `PASS`: Đã thực thi thực tế và đạt Expected Result.
 > - `FAIL`: Đã tái hiện lỗi thực tế (Live / Unit / Contract / Reflection).

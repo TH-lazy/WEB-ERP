@@ -26,7 +26,7 @@ After inspecting every source file (`Program.cs`, `QaApplicationServices.cs`, `R
    - Missing One-Click "Start Full System Audit" / "Start Smoke Test" workflow that automatically chains Preflight -> Discovery -> Coverage Gap Analysis -> Risk Plan -> Job Dispatch -> Execution -> Failure Analysis -> Defect Proposal -> Quality Gate -> Final Report.
    - Missing Pause Scheduling, Resume, Emergency Stop, and Retry Failed Tests controls.
 4. **Missing 4 Critical Real Runners + AI Tester Agent**:
-   - **Playwright Runner**: Missing — even though BOTH `C:\Program Files\Google\Chrome\Application\chrome.exe` and `C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe` ARE installed on this host!
+   - **Playwright Runner**: Missing — even though system Chromium/Edge browsers are available on the host.
    - **Business Scenario Runner**: Missing (no chained multi-step O2C / Financial / SQL cross-service runner).
    - **Security Runner**: Missing (no live OWASP / RBAC / Rate-limit / Chunked-body / SQL RLS runner).
    - **Performance Runner (`k6`)**: Missing adapter (and `k6` CLI is not installed on host, requiring honest `RUNNER_NOT_INSTALLED` reporting).
@@ -38,7 +38,7 @@ After inspecting every source file (`Program.cs`, `QaApplicationServices.cs`, `R
    - Missing `qa` CLI (`qa doctor`, `qa discover`, `qa smoke`, `qa run`, `qa status`, `qa cancel`, `qa report`) and unified startup script (`QA/scripts/start-qa-platform.ps1`).
 7. **Target ERP Runtime Environment Offline on Host**:
    - Host port audit on `2026-11-28` confirmed:
-     - **ONLINE**: SQL Server `ADMIN` (`:1433`), Chrome & Edge browsers installed.
+     - **ONLINE**: Local SQL Server (`:1433`), Chromium & Edge browsers installed.
      - **OFFLINE**: ERP microservices (`:5100..:5111`), ERP 16-port SPA (`:4001..:4108`), Redis (`:6379`), RabbitMQ (`:5672`), Meilisearch (`:7700`), Docker Desktop daemon, `k6`.
 
 ---
@@ -59,7 +59,7 @@ After inspecting every source file (`Program.cs`, `QaApplicationServices.cs`, `R
 | **Test Scheduler (`CONTINUOUS_QA`)** | MISSING | NO | No cron/interval scheduler with pause/resume/resource caps |
 | **Existing Test Cases (Seeded)** | PARTIAL | YES (5 cases) | Only 5 seeded cases + 1 suite (`SUITE-MVP-SMOKE`); missing Playwright, API live, Business Scenario, Security, and Exploratory cases |
 | **Test Data Factory** | MISSING | NO | No deterministic `TestRunId`-scoped fixture generator/cleaner for isolated test runs |
-| **Environment Configuration** | PARTIAL | YES (2 envs) | `LOCAL-QA-ISOLATED` (`:5100`) & `ADMIN-SHARED-READONLY` seeded; missing explicit Web 16-port URLs and Gateway probe target config |
+| **Environment Configuration** | PARTIAL | YES (2 envs) | `LOCAL-QA-ISOLATED` (`:5100`) & `PROTECTED-SHARED-READONLY` seeded; missing explicit Web 16-port URLs and Gateway probe target config |
 | **Evidence Storage (`LocalEvidenceStore`)** | IMPLEMENTED | YES (SHA-256) | Works with tamper check; needs Playwright screenshot/trace/console/network artifact types |
 | **Real-time Logging & SSE/SignalR** | MISSING | NO | Zero streaming infrastructure |
 | **Docker & Startup Scripts** | PARTIAL | Docker Offline | `docker-compose.qa.yml` authored; missing local turnkey startup script & `qa` CLI |
@@ -68,4 +68,4 @@ After inspecting every source file (`Program.cs`, `QaApplicationServices.cs`, `R
 ---
 
 ## 3. Remediation Scope (Executed Immediately in This Phase)
-Every gap above that can be solved cleanly inside `QA/` (without modifying ERP production code or mutating `ADMIN` DB) will now be engineered, built, started, and verified live with real artifacts, screenshots, Playwright trace, and SQL evidence.
+Every gap above that can be solved cleanly inside `QA/` (without modifying ERP production code or mutating the protected shared DB) will now be engineered, built, started, and verified live with real artifacts, screenshots, Playwright trace, and SQL evidence.

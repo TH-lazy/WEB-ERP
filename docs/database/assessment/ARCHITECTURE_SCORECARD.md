@@ -21,7 +21,7 @@
 | Data Integration & Consistency | 10% | 2.3 / 5.0 | 0.230 | VERIFIED_SOURCE | Đã xây dựng bảng Outbox/Inbox và IdempotencyKey; NHƯNG Outbox enqueue ngoài transaction SQL, OutboxRelayWorker nuốt lỗi HTTP vẫn mark Processed, InventoryDb có 19 Outbox mồ côi không có worker, Redis & RabbitMQ chưa nối thật. |
 | Performance | 10% | 2.8 / 5.0 | 0.280 | INFERRED (Static Analysis + Catalog Sizes) | Có 253 indexes, TVP set-based, QueryMultipleAsync giảm roundtrip; NHƯNG tìm kiếm catalog dùng LIKE '%...%' kèm 3 OUTER APPLY (Meilisearch tắt), SQL Express giới hạn 10GB/1GB RAM, chưa có execution plan / workload stats chính thức. |
 | Migration & Operations | 5% | 1.8 / 5.0 | 0.090 | VERIFIED_RUNTIME | Script SQL rerunnable tốt qua deploy.manifest.json; NHƯNG Recovery Model=SIMPLE trên toàn bộ 9 DB, chưa có backup/restore tự động hay PITR, phát hiện drift 13_V6 với .deploy-state.json và lệch bản SQL 2019 vs 2022. |
-| Data Governance | 5% | 2.0 / 5.0 | 0.100 | VERIFIED_SOURCE | Có quy chuẩn Rules.md và CI chặn inline T-SQL/SA password; NHƯNG thiếu chính sách Data Retention/Archiving, thiếu Data Classification & PII masking chính thức, thiếu reconciliation job xuyên service. |
+| Data Governance | 5% | 2.0 / 5.0 | 0.100 | VERIFIED_SOURCE | Có quy chuẩn kỹ thuật dự án và CI chặn inline T-SQL/SA password; NHƯNG thiếu chính sách Data Retention/Archiving, thiếu Data Classification & PII masking chính thức, thiếu reconciliation job xuyên service. |
 | Testing & Documentation | 5% | 3.5 / 5.0 | 0.175 | VERIFIED_SOURCE | Có nền tảng ERP.QA chuyên biệt, ERP.UnitTests, ERP.QaAuditTests và readonly_integrity_audit.sql; trừ điểm do SqlQaStoredProcedureClient mới bọc 2/7 SP và audit script drift tên bảng ProductAttributeValues. |
 
 

@@ -4,7 +4,7 @@
 | :--- | :--- | :--- | :-: | :-: |
 | **QA Control Plane & DB** | None; static Markdown docs + ad-hoc scripts | Modular Monolith ASP.NET Core 8 Control Plane + `Shop_QaDb` (100% Stored Procedures, zero inline SQL) | **Critical** | Phase 2 (MVP) |
 | **System Discovery & Diff** | Manual/one-off scripts; dossier drifted by +7 APIs, -17 tables | Automated source/SQL/route discovery scanner with persisted snapshots & drift detection | **High** | Phase 2 (MVP) |
-| **Environment Guard** | None; manual discipline prevents hitting `ADMIN` DB | Fail-closed `EnvironmentGuard` verifying target host/DB fingerprint, allowlist, and test-type policy | **Critical** | Phase 2 (MVP) |
+| **Environment Guard** | None; manual discipline prevents hitting protected shared DB | Fail-closed `EnvironmentGuard` verifying target host/DB fingerprint, allowlist, and test-type policy | **Critical** | Phase 2 (MVP) |
 | **Execution Orchestration** | Manual CLI `dotnet test` / `node` commands | Queue, worker leasing, heartbeat, timeout, cancel, bounded retry preserving prior FAIL attempts | **High** | Phase 2 (MVP) |
 | **Runner Adapters & Security** | Unnormalized raw stdout; 16/74 existing unit tests fake | Allowlisted `IRunnerAdapter` framework (xUnit TRX, HTTP API, SQL Read-Only, Financial Oracle, Playwright, k6) | **Critical** | Phase 2–3 |
 | **Defect & Release Gate** | Static `BUG_REGISTER.md`; manual NO-GO review | DB-backed Defect Lifecycle + Automated `QualityGateEvaluator` (`GO`/`CONDITIONAL_GO`/`NO_GO`/`INSUFFICIENT_EVIDENCE`) | **High** | Phase 2 & 5 |

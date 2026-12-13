@@ -13,13 +13,13 @@ function CustomerLoginPage() {
   // U2: Nếu giỏ trống và không có redirect chỉ định -> điều hướng về /products thay vì /cart trống
   const redirectTo = explicitRedirect || (Array.isArray(cart) && cart.length > 0 ? '/cart' : '/products');
 
-  const defaultDemoUser = activeOrg?.demoCustomerUsername || 'vip_0909123456';
+  const defaultDemoUser = activeOrg?.demoCustomerUsername || '';
   const isEcosystem = activeOrg?.customerAuthMode === 'ECOSYSTEM_SSO';
 
   const [mode, setMode] = useState(searchParams.get('mode') === 'register' ? 'register' : 'login');
-  // U5 (Security): Chỉ điền sẵn tài khoản mẫu trong DEV; Production khởi tạo rỗng hoàn toàn
+  // Không hardcode mật khẩu trong mã nguồn; chỉ hỗ trợ gợi ý username trong DEV
   const [username, setUsername] = useState(() => (IS_DEV ? defaultDemoUser : ''));
-  const [password, setPassword] = useState(() => (IS_DEV ? 'Customer@123' : ''));
+  const [password, setPassword] = useState('');
   // Register state
   const [regFullName, setRegFullName] = useState('');
   const [regPhone, setRegPhone] = useState('');
@@ -167,10 +167,10 @@ function CustomerLoginPage() {
               {loading ? 'Đang xác thực...' : 'Đăng nhập & Tiếp tục mua sắm'}
             </button>
 
-            {IS_DEV && (
+            {IS_DEV && defaultDemoUser && (
               <div className="surface-muted" style={{ fontSize: '0.8rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem', flexWrap: 'wrap' }}>
                 <span className="text-muted">
-                  Tài khoản mẫu: <code>{defaultDemoUser}</code> / <code>Customer@123</code>
+                  Tài khoản DEV gợi ý: <code>{defaultDemoUser}</code>
                 </span>
                 <button
                   type="button"
@@ -178,11 +178,10 @@ function CustomerLoginPage() {
                   style={{ fontSize: '0.78rem', padding: 0 }}
                   onClick={() => {
                     setUsername(defaultDemoUser);
-                    setPassword('Customer@123');
                     setError('');
                   }}
                 >
-                  <Check size={13} /> Điền sẵn
+                  <Check size={13} /> Điền username
                 </button>
               </div>
             )}

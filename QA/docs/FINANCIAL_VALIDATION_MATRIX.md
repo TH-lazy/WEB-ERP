@@ -6,8 +6,8 @@
 | Check ID | Financial Rule | Independent Oracle Formula | ERP Status / Known Defect |
 |---|---|---|---|
 | `FIN-01` | Circular 200 Double-Entry GL | `SUM(Line.Debit) == SUM(Line.Credit) > 0` & `TotalDebit == TotalCredit` | Enforced via `RECON-ACC-GL-01` & `FinancialBalance` operator |
-| `FIN-02` | Exact COGS vs 70% Fallback | `COGS == SUM(Qty * UnitCostSnapshot)`; `UnitCostSnapshot IS NOT NULL` | **FAILS ON LIVE `ADMIN`** (`BUG-FIN-00`: 12/12 order lines NULL -> 70% fallback!) |
-| `FIN-03` | Moving Weighted Average Cost (MWAC) | `NewAvg = (OldQty*OldAvg + InQty*InCost) / (OldQty + InQty)`; `InCost > 0` | **FAILS ON LIVE `ADMIN`** (`BUG-FIN-05`: 11 stocked rows with `AvgCost = 0`) |
+| `FIN-02` | Exact COGS vs 70% Fallback | `COGS == SUM(Qty * UnitCostSnapshot)`; `UnitCostSnapshot IS NOT NULL` | **FAILS ON Live Read-Only SQL** (`BUG-FIN-00`: 12/12 order lines NULL -> 70% fallback!) |
+| `FIN-03` | Moving Weighted Average Cost (MWAC) | `NewAvg = (OldQty*OldAvg + InQty*InCost) / (OldQty + InQty)`; `InCost > 0` | **FAILS ON Live Read-Only SQL** (`BUG-FIN-05`: 11 stocked rows with `AvgCost = 0`) |
 | `FIN-04` | VAT Rate Unit Consistency | `Taxable = MAX(0, Subtotal - Discount); VAT = ROUND(Taxable * Rate, 2)` | **CONFIRMED CONFLICT (`BUG-FIN-03`)**: Differential oracle catches 0.10 vs 10% (`-99%` VAT drift = `990,000 VND` on `10M` order!) |
 | `FIN-05` | Sales Return Full Reversal | `DR 5212 + DR 3331 + CR 131/111` AND `DR 156 + CR 632` | **CONFIRMED CONFLICT (`BUG-ACC-02`)**: VAT & COGS legs omitted in return handler |
 | `FIN-06` | Order Line Permutation Invariance | `Total(OrderLines) == Total(Reversed(OrderLines))` within `0.05 VND` | **PASS** (Metamorphic oracle with exact voucher allocation) |

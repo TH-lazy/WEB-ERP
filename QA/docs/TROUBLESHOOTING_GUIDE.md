@@ -12,7 +12,7 @@
 
 ### Issue: Test Run finishes with `BLOCKED`
 - **Cause**: `EnvironmentGuard` blocked the test case because:
-  - Target environment is `PRODUCTION` or `IsProductionLike = true` (such as `ADMIN-SHARED-READONLY`), and the test case is mutating/destructive/load/chaos; OR
+  - Target environment is `PRODUCTION` or `IsProductionLike = true` (such as `PROTECTED-SHARED-READONLY`), and the test case is mutating/destructive/load/chaos; OR
   - Target environment `AllowedTestTypes` does not allow the test case's `TestType`.
 - **Resolution**: Register and target a verified `ISOLATED_QA` environment (e.g., Docker QA SQL `:1434`). Never bypass `EnvironmentGuard`.
 

@@ -9,7 +9,7 @@ import subprocess
 import sys
 from datetime import datetime, timezone
 
-SERVER = os.environ.get("ERP_SQL_SERVER", "ADMIN")
+SERVER = os.environ.get("ERP_SQL_SERVER", "localhost")
 DATABASES = [
     "Shop_IdentityDb",
     "Shop_SettingsDb",

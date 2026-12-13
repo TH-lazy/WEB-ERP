@@ -3,7 +3,7 @@
 - **Last Updated**: `2026-11-29`
 - **Target System**: `ERP ELITE V6.2` (`<repo-root>`)
 - **Current Phase**: **v3.0 Advanced Test Case & Multi-Layer Validation Engine — COMPLETE & VERIFIED LIVE**
-- **Production Safety Check**: `ZERO` edits to `API/`, `WEB/`, `SQL/`, `scripts/`, `Rules.md` (`scripts/verify-project.ps1 -Quick` PASS); `ZERO` write mutations to `ADMIN` SQL Server.
+- **Production Safety Check**: `ZERO` edits to `API/`, `WEB/`, `SQL/`, `scripts/` (`scripts/verify-project.ps1 -Quick` PASS); `ZERO` write mutations to protected shared SQL Server.
 
 ---
 
@@ -38,6 +38,6 @@
 ---
 
 ## 3. Honestly Tracked External Blockers (Not Faked)
-1. **Isolated Write-QA Databases (`AC-11`, SP Write Tests)**: `ADMIN\MSSQLSERVER25` is online with `0` user DBs; once isolated copies of the 9 `Shop_*` databases are restored there, live write-DB concurrency, rollback, and SP write suites can execute safely without touching `ADMIN`.
+1. **Isolated Write-QA Databases (`AC-11`, SP Write Tests)**: `<ISOLATED_SQL_INSTANCE>` is online with `0` user DBs; once isolated copies of the 9 `Shop_*` databases are restored there, live write-DB concurrency, rollback, and SP write suites can execute safely without touching `ADMIN`.
 2. **Offline Message Broker & Cache (`AC-12`, `V13_CACHE`)**: Start Docker Desktop to enable `RabbitMQ (:5672)`, `Redis (:6379)`, and `Meilisearch (:7700)` for live broker replay and cache invalidation tests.
 3. **Optional Tooling**: `k6` CLI in PATH for live load testing; `QA_AI_PROVIDER_ENDPOINT` for LLM-assisted exploratory augmentation.

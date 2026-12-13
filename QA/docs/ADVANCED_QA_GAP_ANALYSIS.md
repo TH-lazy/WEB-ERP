@@ -26,7 +26,7 @@
 
 ## 2. ERP Source-Level Coverage Gaps (Verified Exact Counts)
 - **APIs discovered**: `168` business endpoints -> `165+` lacked automated Negative / Boundary / AuthZ / Cross-Tenant tests in QA Platform.
-- **Stored Procedures**: `193` deployed (`182` in DDL scripts) -> only `5` covered by automated read-only SQL templates; write/concurrency SPs `BLOCKED` pending isolated DB seeding (`ADMIN\MSSQLSERVER25` verified empty & available).
+- **Stored Procedures**: `193` deployed (`182` in DDL scripts) -> only `5` covered by automated read-only SQL templates; write/concurrency SPs `BLOCKED` pending isolated DB seeding (`<ISOLATED_SQL_INSTANCE>` verified empty & available).
 - **Database Tables**: `123` deployed (`115` in DDL) with `101` `CHECK`/`UNIQUE` constraints.
 - **UI Routes**: `57` React routes across `16` portals (`5001..5008`, `6001..6008`) -> render verified on `16/16` portals + full Storefront journey on `:5001`; Admin CRUD/validation forms need deep coverage.
 - **Existing ERP Defects Without Automated QA Platform Regression**: `39` cataloged bugs (`6` Blocker, `13` Critical) in `QA/BUG_REGISTER.md` -> must be linked to Business Rule Registry & Regression Candidates.

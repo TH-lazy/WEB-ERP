@@ -1071,7 +1071,7 @@ app.MapPost("/api/qa/advanced/reconcile", async (
     await repo.WriteAuditAsync(new QaAuditLogRecord
     {
         Actor = principal.Username, ActorRole = principal.Role,
-        ActionType = "CROSS_DB_RECONCILE", TargetType = "SQL_ADMIN_READONLY", TargetId = report.ReconciliationId.ToString(),
+        ActionType = "CROSS_DB_RECONCILE", TargetType = "SQL_SHARED_READONLY", TargetId = report.ReconciliationId.ToString(),
         Outcome = report.Passed ? "PASS" : "DISCREPANCIES_FOUND"
     });
     return Results.Ok(new { success = true, data = new { report, assertions = assertionList } });
@@ -1317,7 +1317,8 @@ public sealed class QaBackgroundExecutionWorker : BackgroundService
         // 3. Startup Safe System Health Probe
         try
         {
-            var health = await _healthProbe.CheckAllAsync("ADMIN", stoppingToken);
+            var sqlHost = Environment.GetEnvironmentVariable("ERP_SQL_SERVER") ?? "localhost";
+            var health = await _healthProbe.CheckAllAsync(sqlHost, stoppingToken);
             await _repo.SaveHealthSnapshotAsync(health);
             _liveHub.BroadcastEvent("health", health);
             _liveHub.PublishLog(new LiveExecutionLogEntry

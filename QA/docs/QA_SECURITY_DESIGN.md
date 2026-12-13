@@ -11,7 +11,7 @@
 - Inspects **actual target URL, database server/name, and fingerprint** — NOT just the environment label!
 - Hard-denies (`BlockedByEnvironmentGuard`) if:
   - Target host/DB contains production patterns (`prod`, `production`, `live`, or non-allowlisted host/DB) for any destructive, load, security, or chaos test type.
-  - Target `Shop_*` database on shared `ADMIN` instance is targeted with write/destructive tests (only `READONLY` inspection permitted unless explicitly isolated QA DB).
+  - Target `Shop_*` database on protected shared SQL instance is targeted with write/destructive tests (only `READONLY` inspection permitted unless explicitly isolated QA DB).
   - Target environment is unverified (`IsVerified == false`) or not in `AllowedTestTypes`.
   - Default action on ambiguity: **DENY (Fail-Closed)**.
 

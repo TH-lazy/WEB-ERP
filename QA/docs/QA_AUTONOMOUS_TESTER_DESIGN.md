@@ -7,7 +7,7 @@ The `AiTesterAgent` (`ai-tester-agent` allowlisted adapter) models a disciplined
 Every exploratory session strictly walks through all 9 auditable stages and streams each stage to the Live Execution Log:
 
 1. **`DISCOVER`**: Queries `SystemDiscoveryService` catalog & coverage gaps (untested API endpoints, uncovered SPs, uncovered React routes, open defects) and live `SystemHealth`.
-2. **`UNDERSTAND`**: Evaluates module risk (`CRITICAL`/`HIGH`/`MEDIUM`), target environment constraints (`EnvironmentGuard`), and available runtime targets (e.g., live Gateway URL, live Storefront/Admin URLs, read-only SQL `ADMIN`).
+2. **`UNDERSTAND`**: Evaluates module risk (`CRITICAL`/`HIGH`/`MEDIUM`), target environment constraints (`EnvironmentGuard`), and available runtime targets (e.g., live Gateway URL, live Storefront/Admin URLs, read-only Shared SQL Server).
 3. **`PLAN`**: Generates a bounded, deterministic or LLM-assisted `ExploratoryActionPlan` (e.g., verify Storefront DOM/navigation/console errors, verify Gateway OWASP headers & unauthorized endpoints, verify read-only SQL financial/inventory invariants, verify independent MWAC/COGS rules).
 4. **`VALIDATE`**: Validates every planned tool invocation against:
    - Tool allowlist (`browser.navigate`, `browser.inspect_dom`, `browser.screenshot`, `api.request_safe`, `sql.readonly_assertion`, `source.inspect`, `coverage.analyze`).

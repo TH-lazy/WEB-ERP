@@ -8,11 +8,11 @@
 
 | Tầng kiểm thử | Công cụ sử dụng | Vị trí mã nguồn QA | Mục tiêu chính |
 | :--- | :--- | :--- | :--- |
-| **1. Domain, Financial Oracle & Security Unit/Contract** | xUnit (.NET 8), Reflection & Real Middleware Invocation | [QA/automation/dotnet/ERP.QaAuditTests](./QA/automation/dotnet/ERP.QaAuditTests/ERP.QaAuditTests.csproj) | Kiểm chứng công thức tài chính bằng Oracle độc lập; gọi trực tiếp class/middleware/controller thật (chống fake mirror tests). |
-| **2. Database Integrity & Concurrency** | `sqlcmd` + T-SQL QA Scripts (tách biệt hoàn toàn khỏi `API/`) | [readonly_integrity_audit.sql](./QA/automation/sql/readonly_integrity_audit.sql), [isolated_sp_and_concurrency_suite.sql](./QA/automation/sql/isolated_sp_and_concurrency_suite.sql) | Kiểm chứng toàn vẹn dữ liệu, ràng buộc, TVP, trigger bất biến, RLS `SESSION_CONTEXT`, khóa `UPDLOCK/HOLDLOCK`, `RowVersion`. |
-| **3. API Gateway & Microservices Security/Contract** | Node HTTP Probes + xUnit Integration | [gateway-live-security-probe.mjs](./QA/automation/e2e/gateway-live-security-probe.mjs) | Kiểm chứng HTTP thực tế: OWASP headers, `/events` block, `Transfer-Encoding: chunked` DoS, Rate Limit 429, Correlation-Id, AuthN/AuthZ. |
-| **4. UI/UX, 16-Port Isolation & PWA E2E** | Playwright + Node 16-Port Harness | [playwright-16ports-audit.mjs](./QA/automation/e2e/playwright-16ports-audit.mjs) | Kiểm chứng 8 Storefronts + 8 Admin Portals, route guard, responsive viewport, PWA manifest/SW, console/network errors, screenshots. |
-| **5. Performance, Concurrency & Resilience** | k6 + Controlled Fault Injection | [k6-erp-enterprise-suite.js](./QA/automation/perf/k6-erp-enterprise-suite.js) | Smoke, Baseline, Load, Stress, Spike, Anti-Oversell 50 VU race; đo p50/p95/p99, error rate, DB lock waits, phục hồi sau mất dịch vụ. |
+| **1. Domain, Financial Oracle & Security Unit/Contract** | xUnit (.NET 8), Reflection & Real Middleware Invocation | `QA/automation/dotnet/ERP.QaAuditTests/ERP.QaAuditTests.csproj` | Kiểm chứng công thức tài chính bằng Oracle độc lập; gọi trực tiếp class/middleware/controller thật (chống fake mirror tests). |
+| **2. Database Integrity & Concurrency** | `sqlcmd` + T-SQL QA Scripts (tách biệt hoàn toàn khỏi `API/`) | `QA/automation/sql/readonly_integrity_audit.sql`, `QA/automation/sql/isolated_sp_and_concurrency_suite.sql` | Kiểm chứng toàn vẹn dữ liệu, ràng buộc, TVP, trigger bất biến, RLS `SESSION_CONTEXT`, khóa `UPDLOCK/HOLDLOCK`, `RowVersion`. |
+| **3. API Gateway & Microservices Security/Contract** | Node HTTP Probes + xUnit Integration | `QA/automation/e2e/gateway-live-security-probe.mjs` | Kiểm chứng HTTP thực tế: OWASP headers, `/events` block, `Transfer-Encoding: chunked` DoS, Rate Limit 429, Correlation-Id, AuthN/AuthZ. |
+| **4. UI/UX, 16-Port Isolation & PWA E2E** | Playwright + Node 16-Port Harness | `QA/automation/e2e/playwright-16ports-audit.mjs` | Kiểm chứng 8 Storefronts + 8 Admin Portals, route guard, responsive viewport, PWA manifest/SW, console/network errors, screenshots. |
+| **5. Performance, Concurrency & Resilience** | k6 + Controlled Fault Injection | `QA/automation/perf/k6-erp-enterprise-suite.js` | Smoke, Baseline, Load, Stress, Spike, Anti-Oversell 50 VU race; đo p50/p95/p99, error rate, DB lock waits, phục hồi sau mất dịch vụ. |
 
 ---
 
@@ -28,7 +28,7 @@
    - Đọc token/connection string từ biến môi trường (`QA_BEARER_TOKEN`, `QA_SQL_SERVER`, `ERP_GATEWAY_URL`).
    - Toàn bộ request/response evidence lưu trong `QA/reports/` phải che `Authorization`, `password`, `refreshToken`, `secretBase32`.
 5. **Tách biệt SQL QA khỏi Production Code**:
-   - Tôn trọng luật `Zero Inline T-SQL` trong `API/**/*.cs` (`Rules.md`).
+   - Tôn trọng luật `Zero Inline T-SQL` trong `API/**/*.cs` (theo chuẩn kỹ thuật dự án).
    - Toàn bộ SQL kiểm chứng QA nằm trong `QA/automation/sql/`, không tác động vào cổng kiểm tra CI của `API/`.
 6. **Báo cáo Machine-Readable & Tích hợp CI/CD**:
    - `.NET xUnit` xuất chuẩn `.trx` (`QA/reports/qa_audit_dotnet_results.trx`).

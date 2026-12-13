@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import time
 from collections import defaultdict
 from pathlib import Path
@@ -696,7 +697,7 @@ def export_web_fallback_8stores(
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Bulk load 8-industry scraped data into SQL Server & WEB fallback")
-    parser.add_argument("--server", default="ADMIN")
+    parser.add_argument("--server", default=os.environ.get("ERP_SQL_SERVER", "localhost"))
     parser.add_argument("--limit-per-industry", type=int, default=0, help="0 = nạp toàn bộ")
     parser.add_argument("--web-out", default=str(DEFAULT_WEB_FALLBACK))
     parser.add_argument("--per-store-fallback", type=int, default=30)

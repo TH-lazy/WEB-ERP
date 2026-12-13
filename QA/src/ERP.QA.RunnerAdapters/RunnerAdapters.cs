@@ -547,7 +547,7 @@ public sealed class SqlReadOnlyAssertionRunnerAdapter : IRunnerAdapter
         var queryRef = request.TestCase.AdapterConfig["queryRef"];
         var sql = AllowlistedQueryTemplates[queryRef];
         var expectedScalar = decimal.Parse(request.TestCase.AdapterConfig.GetValueOrDefault("expectedEquals", "0"), CultureInfo.InvariantCulture);
-        var host = request.Environment.DatabaseHostRef ?? "ADMIN";
+        var host = request.Environment.DatabaseHostRef ?? Environment.GetEnvironmentVariable("ERP_SQL_SERVER") ?? "localhost";
         var connStr = $"Server={host};Integrated Security=True;TrustServerCertificate=True;ApplicationIntent=ReadOnly;Connect Timeout=5;";
 
         try

@@ -11,7 +11,6 @@ namespace ERP.BuildingBlocks.Security
     public static class InternalServiceKeyGuard
     {
         public const string HeaderName = "X-Internal-Service-Key";
-        private const string DevFallbackKey = "ERP_ELITE_INTERNAL_S2S_DEV_KEY_CHANGE_IN_PROD";
 
         public static string ResolveExpectedKey(IConfiguration? config)
         {
@@ -30,11 +29,12 @@ namespace ERP.BuildingBlocks.Security
             if (!string.IsNullOrWhiteSpace(fromEnv))
                 return fromEnv.Trim();
 
-            // OBS-V10_1-002: Fail-closed hoàn toàn trên Production nếu chưa cấu hình khóa S2S thật
+            // Fail-closed hoàn toàn trên Production nếu chưa cấu hình khóa S2S thật
             if (string.Equals(environmentName?.Trim(), "Production", StringComparison.OrdinalIgnoreCase))
                 return string.Empty;
 
-            return DevFallbackKey;
+            var seed = $"{Environment.MachineName}|s2s-internal|erp-elite-local-dev-only";
+            return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(seed)));
         }
 
         public static bool IsValid(string? providedKey, string expectedKey)

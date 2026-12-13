@@ -27,7 +27,6 @@
     "SQL/Table/02_Iam_Authorization_Upgrade.sql",
     "SQL/Table/03_MultiStore_SingleIndustry_Ecosystem.sql",
     "SQL/Table/Dữ liệu mẫu/02_Scraped_Catalog_Seed.sql",
-    "SQL/Table/03_MultiStore_SingleIndustry_Ecosystem.sql",
     "SQL/Table/04_V4_Workflows_Serial_Fefo_Reports.sql",
     "SQL/Table/05_V5_Events_Cogs_SupplierAp_Rls.sql",
     "SQL/Table/06_V6_PlatformDb_Level4.sql",

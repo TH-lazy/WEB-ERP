@@ -7,15 +7,15 @@
 
 | DB ID | Database Name | Owner Service | DBMS | Version | Schemas | Tables | Columns | PKs | FKs | Indexes | SPs | Data/Log (MB) | Criticality | Status |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| DB-IDENTITY | Shop_IdentityDb | IdentityService | Microsoft SQL Server | 15.0.2000.5 | dbo, iam, msg | 31 | 301 | 31 | 26 | 68 | 47 | 8.0 / 8.0 | Tier-0 (Critical) | VERIFIED_RUNTIME |
-| DB-SETTINGS | Shop_SettingsDb | SettingsService | Microsoft SQL Server | 15.0.2000.5 | cfg, dbo | 10 | 69 | 10 | 6 | 11 | 6 | 8.0 / 8.0 | Tier-1 (High) | VERIFIED_RUNTIME |
-| DB-CATALOG | Shop_CatalogDb | ProductService | Microsoft SQL Server | 15.0.2000.5 | cat, dbo, sec | 17 | 171 | 17 | 21 | 33 | 31 | 328.0 / 584.0 | Tier-1 (High) | VERIFIED_RUNTIME |
-| DB-INVENTORY | Shop_InventoryDb | InventoryService | Microsoft SQL Server | 15.0.2000.5 | dbo, inv, msg | 25 | 427 | 25 | 43 | 64 | 38 | 200.0 / 456.0 | Tier-0 (Critical) | VERIFIED_RUNTIME |
-| DB-ORDER | Shop_OrderDb | OrderService | Microsoft SQL Server | 15.0.2000.5 | dbo, msg, ord | 14 | 182 | 14 | 16 | 30 | 23 | 8.0 / 8.0 | Tier-0 (Critical) | VERIFIED_RUNTIME |
-| DB-PURCHASE | Shop_PurchaseDb | PurchaseService | Microsoft SQL Server | 15.0.2000.5 | dbo, pur | 6 | 71 | 6 | 5 | 10 | 13 | 8.0 / 8.0 | Tier-1 (High) | VERIFIED_RUNTIME |
-| DB-CRM | Shop_CrmDb | CrmService | Microsoft SQL Server | 15.0.2000.5 | crm, dbo, msg | 8 | 70 | 8 | 5 | 14 | 14 | 8.0 / 8.0 | Tier-1 (High) | VERIFIED_RUNTIME |
-| DB-PLATFORM | Shop_PlatformDb | PlatformService | Microsoft SQL Server | 15.0.2000.5 | dbo, fil, msg, ntf, sub, wf | 8 | 88 | 8 | 3 | 14 | 14 | 8.0 / 8.0 | Tier-2 (Medium) | VERIFIED_RUNTIME |
-| DB-ACCOUNTING | Shop_AccountingDb | AccountingService | Microsoft SQL Server | 15.0.2000.5 | acc, dbo, msg | 4 | 28 | 4 | 2 | 9 | 7 | 8.0 / 8.0 | Tier-0 (Critical) | VERIFIED_RUNTIME |
+| DB-IDENTITY | Shop_IdentityDb | IdentityService | Microsoft SQL Server | 2019+ | dbo, iam, msg | 31 | 301 | 31 | 26 | 68 | 47 | 8.0 / 8.0 | Tier-0 (Critical) | VERIFIED_RUNTIME |
+| DB-SETTINGS | Shop_SettingsDb | SettingsService | Microsoft SQL Server | 2019+ | cfg, dbo | 10 | 69 | 10 | 6 | 11 | 6 | 8.0 / 8.0 | Tier-1 (High) | VERIFIED_RUNTIME |
+| DB-CATALOG | Shop_CatalogDb | ProductService | Microsoft SQL Server | 2019+ | cat, dbo, sec | 17 | 171 | 17 | 21 | 33 | 31 | 328.0 / 584.0 | Tier-1 (High) | VERIFIED_RUNTIME |
+| DB-INVENTORY | Shop_InventoryDb | InventoryService | Microsoft SQL Server | 2019+ | dbo, inv, msg | 25 | 427 | 25 | 43 | 64 | 38 | 200.0 / 456.0 | Tier-0 (Critical) | VERIFIED_RUNTIME |
+| DB-ORDER | Shop_OrderDb | OrderService | Microsoft SQL Server | 2019+ | dbo, msg, ord | 14 | 182 | 14 | 16 | 30 | 23 | 8.0 / 8.0 | Tier-0 (Critical) | VERIFIED_RUNTIME |
+| DB-PURCHASE | Shop_PurchaseDb | PurchaseService | Microsoft SQL Server | 2019+ | dbo, pur | 6 | 71 | 6 | 5 | 10 | 13 | 8.0 / 8.0 | Tier-1 (High) | VERIFIED_RUNTIME |
+| DB-CRM | Shop_CrmDb | CrmService | Microsoft SQL Server | 2019+ | crm, dbo, msg | 8 | 70 | 8 | 5 | 14 | 14 | 8.0 / 8.0 | Tier-1 (High) | VERIFIED_RUNTIME |
+| DB-PLATFORM | Shop_PlatformDb | PlatformService | Microsoft SQL Server | 2019+ | dbo, fil, msg, ntf, sub, wf | 8 | 88 | 8 | 3 | 14 | 14 | 8.0 / 8.0 | Tier-2 (Medium) | VERIFIED_RUNTIME |
+| DB-ACCOUNTING | Shop_AccountingDb | AccountingService | Microsoft SQL Server | 2019+ | acc, dbo, msg | 4 | 28 | 4 | 2 | 9 | 7 | 8.0 / 8.0 | Tier-0 (Critical) | VERIFIED_RUNTIME |
 | DB-QA | Shop_QaDb | ERP.QA (Api + Worker) | Microsoft SQL Server | NOT_VERIFIED (Defined for SQL Server 2022 in QA/deployment/docker-compose.qa.yml; local defaults to JsonFile) | aud, qac, qad, qae, qaf, qag, qar, qat | 15 | 160 | 15 | 8 | 30 | 7 | 0.0 / 0.0 | Tier-2 (Support/Governance) | VERIFIED_MIGRATION |
 
 
@@ -28,7 +28,7 @@
 | Database Name | `Shop_IdentityDb` |
 | Owner Service | `IdentityService` (`SVC-IDENTITY`) |
 | DBMS | Microsoft SQL Server (Express Edition (64-bit)) |
-| DBMS Version | `15.0.2000.5` (Compat: `150`, Collation: `SQL_Latin1_General_CP1_CI_AS`) |
+| DBMS Version | `2019+` (Compat: `150`, Collation: `SQL_Latin1_General_CP1_CI_AS`) |
 | Database Provider | Microsoft.Data.SqlClient 6.1.4 + Dapper 2.1.66 (Zero Inline T-SQL / 100% Stored Procedures) |
 | Schema | `dbo, iam, msg` (3 schemas) |
 | DbContext | `IdentityDbContext (Dapper SqlConnection Factory)` |
@@ -41,8 +41,8 @@
 | Data Classification | Restricted / Confidential (Security & PII) |
 | Multi-Tenancy | Shared Database / Shared Schema (OrganizationId discriminator) |
 | Criticality | Tier-0 (Critical) |
-| Backup Strategy | UNKNOWN / NOT CONFIGURED (Recovery Model = SIMPLE trên SQL Server 2019 Express; không tìm thấy script/schedule backup tự động trong workspace) |
-| Evidence | Live SQL Server ADMIN catalog (VERIFIED_RUNTIME) + deploy.manifest.json |
+| Backup Strategy | UNKNOWN / NOT CONFIGURED (Recovery Model = SIMPLE trên SQL Server 2019+; không tìm thấy script/schedule backup tự động trong workspace) |
+| Evidence | Live SQL Server catalog (VERIFIED_RUNTIME) + deploy.manifest.json |
 | Verification Status | `VERIFIED_RUNTIME` |
 ### DB-SETTINGS — `Shop_SettingsDb`
 
@@ -51,7 +51,7 @@
 | Database Name | `Shop_SettingsDb` |
 | Owner Service | `SettingsService` (`SVC-SETTINGS`) |
 | DBMS | Microsoft SQL Server (Express Edition (64-bit)) |
-| DBMS Version | `15.0.2000.5` (Compat: `150`, Collation: `SQL_Latin1_General_CP1_CI_AS`) |
+| DBMS Version | `2019+` (Compat: `150`, Collation: `SQL_Latin1_General_CP1_CI_AS`) |
 | Database Provider | Microsoft.Data.SqlClient 6.1.4 + Dapper 2.1.66 (Zero Inline T-SQL / 100% Stored Procedures) |
 | Schema | `cfg, dbo` (2 schemas) |
 | DbContext | `SettingsDbContext (Dapper SqlConnection Factory)` |
@@ -64,8 +64,8 @@
 | Data Classification | Internal / Configuration |
 | Multi-Tenancy | Shared Database / Shared Schema (OrganizationId discriminator) |
 | Criticality | Tier-1 (High) |
-| Backup Strategy | UNKNOWN / NOT CONFIGURED (Recovery Model = SIMPLE trên SQL Server 2019 Express; không tìm thấy script/schedule backup tự động trong workspace) |
-| Evidence | Live SQL Server ADMIN catalog (VERIFIED_RUNTIME) + deploy.manifest.json |
+| Backup Strategy | UNKNOWN / NOT CONFIGURED (Recovery Model = SIMPLE trên SQL Server 2019+; không tìm thấy script/schedule backup tự động trong workspace) |
+| Evidence | Live SQL Server catalog (VERIFIED_RUNTIME) + deploy.manifest.json |
 | Verification Status | `VERIFIED_RUNTIME` |
 ### DB-CATALOG — `Shop_CatalogDb`
 
@@ -74,7 +74,7 @@
 | Database Name | `Shop_CatalogDb` |
 | Owner Service | `ProductService` (`SVC-PRODUCT`) |
 | DBMS | Microsoft SQL Server (Express Edition (64-bit)) |
-| DBMS Version | `15.0.2000.5` (Compat: `150`, Collation: `SQL_Latin1_General_CP1_CI_AS`) |
+| DBMS Version | `2019+` (Compat: `150`, Collation: `SQL_Latin1_General_CP1_CI_AS`) |
 | Database Provider | Microsoft.Data.SqlClient 6.1.4 + Dapper 2.1.66 (Zero Inline T-SQL / 100% Stored Procedures) |
 | Schema | `cat, dbo, sec` (3 schemas) |
 | DbContext | `CatalogDbContext (Dapper SqlConnection Factory)` |
@@ -87,8 +87,8 @@
 | Data Classification | Internal / Public Catalog |
 | Multi-Tenancy | Shared Database / Shared Schema (OrganizationId discriminator) + Fail-Open RLS on cat.Products |
 | Criticality | Tier-1 (High) |
-| Backup Strategy | UNKNOWN / NOT CONFIGURED (Recovery Model = SIMPLE trên SQL Server 2019 Express; không tìm thấy script/schedule backup tự động trong workspace) |
-| Evidence | Live SQL Server ADMIN catalog (VERIFIED_RUNTIME) + deploy.manifest.json |
+| Backup Strategy | UNKNOWN / NOT CONFIGURED (Recovery Model = SIMPLE trên SQL Server 2019+; không tìm thấy script/schedule backup tự động trong workspace) |
+| Evidence | Live SQL Server catalog (VERIFIED_RUNTIME) + deploy.manifest.json |
 | Verification Status | `VERIFIED_RUNTIME` |
 ### DB-INVENTORY — `Shop_InventoryDb`
 
@@ -97,7 +97,7 @@
 | Database Name | `Shop_InventoryDb` |
 | Owner Service | `InventoryService` (`SVC-INVENTORY`) |
 | DBMS | Microsoft SQL Server (Express Edition (64-bit)) |
-| DBMS Version | `15.0.2000.5` (Compat: `150`, Collation: `SQL_Latin1_General_CP1_CI_AS`) |
+| DBMS Version | `2019+` (Compat: `150`, Collation: `SQL_Latin1_General_CP1_CI_AS`) |
 | Database Provider | Microsoft.Data.SqlClient 6.1.4 + Dapper 2.1.66 (Zero Inline T-SQL / 100% Stored Procedures) |
 | Schema | `dbo, inv, msg` (3 schemas) |
 | DbContext | `InventoryDbContext (Dapper SqlConnection Factory)` |
@@ -110,8 +110,8 @@
 | Data Classification | Internal / Financial-Operational |
 | Multi-Tenancy | Shared Database / Shared Schema (OrganizationId discriminator) |
 | Criticality | Tier-0 (Critical) |
-| Backup Strategy | UNKNOWN / NOT CONFIGURED (Recovery Model = SIMPLE trên SQL Server 2019 Express; không tìm thấy script/schedule backup tự động trong workspace) |
-| Evidence | Live SQL Server ADMIN catalog (VERIFIED_RUNTIME) + deploy.manifest.json |
+| Backup Strategy | UNKNOWN / NOT CONFIGURED (Recovery Model = SIMPLE trên SQL Server 2019+; không tìm thấy script/schedule backup tự động trong workspace) |
+| Evidence | Live SQL Server catalog (VERIFIED_RUNTIME) + deploy.manifest.json |
 | Verification Status | `VERIFIED_RUNTIME` |
 ### DB-ORDER — `Shop_OrderDb`
 
@@ -120,7 +120,7 @@
 | Database Name | `Shop_OrderDb` |
 | Owner Service | `OrderService` (`SVC-ORDER`) |
 | DBMS | Microsoft SQL Server (Express Edition (64-bit)) |
-| DBMS Version | `15.0.2000.5` (Compat: `150`, Collation: `SQL_Latin1_General_CP1_CI_AS`) |
+| DBMS Version | `2019+` (Compat: `150`, Collation: `SQL_Latin1_General_CP1_CI_AS`) |
 | Database Provider | Microsoft.Data.SqlClient 6.1.4 + Dapper 2.1.66 (Zero Inline T-SQL / 100% Stored Procedures) |
 | Schema | `dbo, msg, ord` (3 schemas) |
 | DbContext | `OrderDbContext (Dapper SqlConnection Factory)` |
@@ -133,8 +133,8 @@
 | Data Classification | Confidential / Financial & PII |
 | Multi-Tenancy | Shared Database / Shared Schema (OrganizationId discriminator) |
 | Criticality | Tier-0 (Critical) |
-| Backup Strategy | UNKNOWN / NOT CONFIGURED (Recovery Model = SIMPLE trên SQL Server 2019 Express; không tìm thấy script/schedule backup tự động trong workspace) |
-| Evidence | Live SQL Server ADMIN catalog (VERIFIED_RUNTIME) + deploy.manifest.json |
+| Backup Strategy | UNKNOWN / NOT CONFIGURED (Recovery Model = SIMPLE trên SQL Server 2019+; không tìm thấy script/schedule backup tự động trong workspace) |
+| Evidence | Live SQL Server catalog (VERIFIED_RUNTIME) + deploy.manifest.json |
 | Verification Status | `VERIFIED_RUNTIME` |
 ### DB-PURCHASE — `Shop_PurchaseDb`
 
@@ -143,7 +143,7 @@
 | Database Name | `Shop_PurchaseDb` |
 | Owner Service | `PurchaseService` (`SVC-PURCHASE`) |
 | DBMS | Microsoft SQL Server (Express Edition (64-bit)) |
-| DBMS Version | `15.0.2000.5` (Compat: `150`, Collation: `SQL_Latin1_General_CP1_CI_AS`) |
+| DBMS Version | `2019+` (Compat: `150`, Collation: `SQL_Latin1_General_CP1_CI_AS`) |
 | Database Provider | Microsoft.Data.SqlClient 6.1.4 + Dapper 2.1.66 (Zero Inline T-SQL / 100% Stored Procedures) |
 | Schema | `dbo, pur` (2 schemas) |
 | DbContext | `PurchaseDbContext (Dapper SqlConnection Factory)` |
@@ -156,8 +156,8 @@
 | Data Classification | Confidential / Financial & Partner Data |
 | Multi-Tenancy | Shared Database / Shared Schema (OrganizationId discriminator) |
 | Criticality | Tier-1 (High) |
-| Backup Strategy | UNKNOWN / NOT CONFIGURED (Recovery Model = SIMPLE trên SQL Server 2019 Express; không tìm thấy script/schedule backup tự động trong workspace) |
-| Evidence | Live SQL Server ADMIN catalog (VERIFIED_RUNTIME) + deploy.manifest.json |
+| Backup Strategy | UNKNOWN / NOT CONFIGURED (Recovery Model = SIMPLE trên SQL Server 2019+; không tìm thấy script/schedule backup tự động trong workspace) |
+| Evidence | Live SQL Server catalog (VERIFIED_RUNTIME) + deploy.manifest.json |
 | Verification Status | `VERIFIED_RUNTIME` |
 ### DB-CRM — `Shop_CrmDb`
 
@@ -166,7 +166,7 @@
 | Database Name | `Shop_CrmDb` |
 | Owner Service | `CrmService` (`SVC-CRM`) |
 | DBMS | Microsoft SQL Server (Express Edition (64-bit)) |
-| DBMS Version | `15.0.2000.5` (Compat: `150`, Collation: `SQL_Latin1_General_CP1_CI_AS`) |
+| DBMS Version | `2019+` (Compat: `150`, Collation: `SQL_Latin1_General_CP1_CI_AS`) |
 | Database Provider | Microsoft.Data.SqlClient 6.1.4 + Dapper 2.1.66 (Zero Inline T-SQL / 100% Stored Procedures) |
 | Schema | `crm, dbo, msg` (3 schemas) |
 | DbContext | `CrmDbContext (Dapper SqlConnection Factory)` |
@@ -179,8 +179,8 @@
 | Data Classification | Confidential / PII & Financial |
 | Multi-Tenancy | Shared Database / Shared Schema (OrganizationId discriminator) |
 | Criticality | Tier-1 (High) |
-| Backup Strategy | UNKNOWN / NOT CONFIGURED (Recovery Model = SIMPLE trên SQL Server 2019 Express; không tìm thấy script/schedule backup tự động trong workspace) |
-| Evidence | Live SQL Server ADMIN catalog (VERIFIED_RUNTIME) + deploy.manifest.json |
+| Backup Strategy | UNKNOWN / NOT CONFIGURED (Recovery Model = SIMPLE trên SQL Server 2019+; không tìm thấy script/schedule backup tự động trong workspace) |
+| Evidence | Live SQL Server catalog (VERIFIED_RUNTIME) + deploy.manifest.json |
 | Verification Status | `VERIFIED_RUNTIME` |
 ### DB-PLATFORM — `Shop_PlatformDb`
 
@@ -189,7 +189,7 @@
 | Database Name | `Shop_PlatformDb` |
 | Owner Service | `PlatformService` (`SVC-PLATFORM`) |
 | DBMS | Microsoft SQL Server (Express Edition (64-bit)) |
-| DBMS Version | `15.0.2000.5` (Compat: `150`, Collation: `SQL_Latin1_General_CP1_CI_AS`) |
+| DBMS Version | `2019+` (Compat: `150`, Collation: `SQL_Latin1_General_CP1_CI_AS`) |
 | Database Provider | Microsoft.Data.SqlClient 6.1.4 + Dapper 2.1.66 (Zero Inline T-SQL / 100% Stored Procedures) |
 | Schema | `dbo, fil, msg, ntf, sub, wf` (6 schemas) |
 | DbContext | `PlatformDbContext (Dapper SqlConnection Factory)` |
@@ -202,8 +202,8 @@
 | Data Classification | Internal / SaaS Operations |
 | Multi-Tenancy | Shared Database / Shared Schema (OrganizationId discriminator) |
 | Criticality | Tier-2 (Medium) |
-| Backup Strategy | UNKNOWN / NOT CONFIGURED (Recovery Model = SIMPLE trên SQL Server 2019 Express; không tìm thấy script/schedule backup tự động trong workspace) |
-| Evidence | Live SQL Server ADMIN catalog (VERIFIED_RUNTIME) + deploy.manifest.json |
+| Backup Strategy | UNKNOWN / NOT CONFIGURED (Recovery Model = SIMPLE trên SQL Server 2019+; không tìm thấy script/schedule backup tự động trong workspace) |
+| Evidence | Live SQL Server catalog (VERIFIED_RUNTIME) + deploy.manifest.json |
 | Verification Status | `VERIFIED_RUNTIME` |
 ### DB-ACCOUNTING — `Shop_AccountingDb`
 
@@ -212,7 +212,7 @@
 | Database Name | `Shop_AccountingDb` |
 | Owner Service | `AccountingService` (`SVC-ACCOUNTING`) |
 | DBMS | Microsoft SQL Server (Express Edition (64-bit)) |
-| DBMS Version | `15.0.2000.5` (Compat: `150`, Collation: `SQL_Latin1_General_CP1_CI_AS`) |
+| DBMS Version | `2019+` (Compat: `150`, Collation: `SQL_Latin1_General_CP1_CI_AS`) |
 | Database Provider | Microsoft.Data.SqlClient 6.1.4 + Dapper 2.1.66 (Zero Inline T-SQL / 100% Stored Procedures) |
 | Schema | `acc, dbo, msg` (3 schemas) |
 | DbContext | `AccountingDbContext (Dapper SqlConnection Factory)` |
@@ -225,8 +225,8 @@
 | Data Classification | Restricted / Financial Regulatory |
 | Multi-Tenancy | Shared Database / Shared Schema (OrganizationId discriminator) |
 | Criticality | Tier-0 (Critical) |
-| Backup Strategy | UNKNOWN / NOT CONFIGURED (Recovery Model = SIMPLE trên SQL Server 2019 Express; không tìm thấy script/schedule backup tự động trong workspace) |
-| Evidence | Live SQL Server ADMIN catalog (VERIFIED_RUNTIME) + deploy.manifest.json |
+| Backup Strategy | UNKNOWN / NOT CONFIGURED (Recovery Model = SIMPLE trên SQL Server 2019+; không tìm thấy script/schedule backup tự động trong workspace) |
+| Evidence | Live SQL Server catalog (VERIFIED_RUNTIME) + deploy.manifest.json |
 | Verification Status | `VERIFIED_RUNTIME` |
 ### DB-QA — `Shop_QaDb`
 
@@ -248,6 +248,6 @@
 | Data Classification | Internal / QA Engineering |
 | Multi-Tenancy | Single-Tenant / Platform-Scoped (Isolated QA) |
 | Criticality | Tier-2 (Support/Governance) |
-| Backup Strategy | UNKNOWN / NOT CONFIGURED (Recovery Model = SIMPLE trên SQL Server 2019 Express; không tìm thấy script/schedule backup tự động trong workspace) |
+| Backup Strategy | UNKNOWN / NOT CONFIGURED (Recovery Model = SIMPLE trên SQL Server 2019+; không tìm thấy script/schedule backup tự động trong workspace) |
 | Evidence | QA/sql/migrations/01_Shop_QaDb_Schema_Tables.sql & 02_Shop_QaDb_StoredProcedures.sql (VERIFIED_MIGRATION) |
 | Verification Status | `VERIFIED_MIGRATION` |

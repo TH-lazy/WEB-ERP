@@ -57,7 +57,7 @@
     "ownerService": "PurchaseService",
     "serviceId": "SVC-PURCHASE",
     "dbms": "Microsoft SQL Server",
-    "dbmsVersion": "15.0.2000.5",
+    "dbmsVersion": "2019+",
     "dbmsEdition": "Express Edition (64-bit)",
     "provider": "Microsoft.Data.SqlClient 6.1.4 + Dapper 2.1.66 (Zero Inline T-SQL / 100% Stored Procedures)",
     "compatibilityLevel": 150,
@@ -114,7 +114,7 @@
     "multiTenancy": "Shared Database / Shared Schema (OrganizationId discriminator)",
     "criticality": "Tier-1 (High)",
     "backupStrategy": "UNKNOWN / NOT CONFIGURED (Recovery Model = SIMPLE trên SQL Server 2019 Express; không tìm thấy script/schedule backup tự động trong workspace)",
-    "evidence": "Live SQL Server ADMIN catalog (VERIFIED_RUNTIME) + deploy.manifest.json",
+    "evidence": "Live SQL Server catalog (VERIFIED_RUNTIME) + deploy.manifest.json",
     "verificationStatus": "VERIFIED_RUNTIME"
   },
   "tables": [

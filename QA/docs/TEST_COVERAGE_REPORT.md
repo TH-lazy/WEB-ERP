@@ -17,15 +17,15 @@
 | 9 | State Transition Coverage | 54 | 54 | 54 | 3 | 100% | 5.56% | Includes invalid jumps, repeated, concurrent, stale RowVersion, compensation |
 | 10 | Permission Coverage | 44 | 44 | 46 | 14 | 100% | 31.82% | QA RBAC verified live (`403` Customer/ManualTester) + ERP unauth probes |
 | 11 | Tenant Isolation Coverage | 9 | 9 | 9 | 1 | 100% | 11.11% | 9 SQL tenant DBs; live probe caught **`BUG-DB-01`** (`43,235` rows on NULL `SESSION_CONTEXT`) |
-| 12 | Database Table Coverage | 115 | 115 | 9 | 9 | 7.83% | 7.83% | 9 Read-Only Cross-DB SQL Reconciliation invariants active on `ADMIN` |
-| 13 | Stored Procedure Coverage | 182 | 182 | 5 | 0 | 2.75% | 0.00% | **182 BLOCKED** for direct write execution on protected `ADMIN` DB (requires isolated QA DB on `ADMIN\MSSQLSERVER25`) |
+| 12 | Database Table Coverage | 115 | 115 | 9 | 9 | 7.83% | 7.83% | 9 Read-Only Cross-DB SQL Reconciliation invariants active on protected shared SQL instance |
+| 13 | Stored Procedure Coverage | 182 | 182 | 5 | 0 | 2.75% | 0.00% | **182 BLOCKED** for direct write execution on protected shared DB (requires isolated QA DB on `<ISOLATED_SQL_INSTANCE>`) |
 | 14 | Financial Invariant Coverage | 8 | 8 | 8 | 8 | 100% | 100% | TT200 GL, Exact COGS, MWAC, Differential VAT (`BUG-FIN-03`), Property-Based 100 trials, Metamorphic |
 | 15 | Event & Messaging Coverage | 6 | 6 | 4 | 2 | 66.67% | 33.33% | Outbox audit live (`19` stuck Pending); RabbitMQ live replay **BLOCKED** while `:5672` offline |
 | 16 | UI Route Coverage | 57 | 57 | 2 | 1 | 3.51% | 1.75% | 57 React routes discovered; Storefront journey & QA Dashboard verified via Chromium |
 | 17 | UI Interaction Coverage | 16 | 16 | 2 | 1 | 12.50% | 6.25% | 16 multi-port portals verified in v2.1; Dashboard v3.0 zero console/page errors |
-| 18 | Concurrency & Race Condition | 4 | 4 | 1 | 0 | 25.00% | 0.00% | Live write-DB race tests **BLOCKED** by `EnvironmentGuard` on `ADMIN`; state & oracle models active |
+| 18 | Concurrency & Race Condition | 4 | 4 | 1 | 0 | 25.00% | 0.00% | Live write-DB race tests **BLOCKED** by `EnvironmentGuard` on protected shared SQL instance; state & oracle models active |
 | 19 | Regression Coverage | 12 | 12 | 12 | 11 | 100% | 91.67% | 12 confirmed ERP bugs mapped (`11` executable now, `1` write-concurrency honestly `BLOCKED`) |
 
 ## 2. Live Screenshot Evidence
-- [qa_advanced_coverage_dashboard.png](./QA/reports/qa_advanced_coverage_dashboard.png)
-- [qa_advanced_validation_live_verification.json](./QA/reports/qa_advanced_validation_live_verification.json)
+- `QA/reports/qa_advanced_coverage_dashboard.png` *(local artifact)*
+- `QA/reports/qa_advanced_validation_live_verification.json` *(local artifact)*

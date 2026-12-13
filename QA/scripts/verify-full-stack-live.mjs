@@ -222,7 +222,7 @@ async function main() {
       if (fs.existsSync(src)) fs.copyFileSync(src, path.join(WORKSPACE_ROOT, 'QA/reports/erp_storefront_homepage_live.png'));
     }
 
-    rec('FS-04', 'AutoStartSmokeTest executed by Worker (74 xUnit + Gateway :5100 + Storefront Journey + SQL ADMIN)',
+    rec('FS-04', 'AutoStartSmokeTest executed by Worker (74 xUnit + Gateway :5100 + Storefront Journey + Shared SQL)',
       Boolean(smokeDetail.run.state === 'COMPLETED' && smokeDetail.run.passedCount >= 78 && gwProbe?.status === 'PASS' && pwJourney?.status === 'PASS' && sqlGl?.status === 'PASS' && traceEv),
       {
         testRunId: smokeDetail.run.testRunId,

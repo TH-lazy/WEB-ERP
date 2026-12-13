@@ -1,6 +1,6 @@
 # Database Design Standards — ERP ELITE
 
-> Tổng hợp từ `Rules.md` (AS-IS enforced) kết hợp chuẩn quản trị Enterprise bổ sung (`PROPOSED`).
+> Tổng hợp từ quy chuẩn kỹ thuật dự án (AS-IS enforced) kết hợp chuẩn quản trị Enterprise bổ sung (`PROPOSED`).
 
 ## 1. Quy ước Đặt tên Đối tượng (Verified AS-IS)
 | Đối tượng | Quy ước chuẩn | Ví dụ thực tế (`VERIFIED_RUNTIME`) |
@@ -21,7 +21,7 @@
 - **Thời gian:** Chuẩn hóa UTC `DATETIME2(0)` với `DEFAULT SYSUTCDATETIME()`.
 - **Khóa lạc quan (Optimistic Concurrency):** Cột `RowVersion ROWVERSION NOT NULL` trên các bảng ghi cạnh tranh cao (`ord.SalesOrders`, `ord.Payments`, `inv.InventoryBalances`, `inv.InventoryLots`, `iam.Users`, `qat.TestCases`, `qae.TestRuns`, `qad.Defects`).
 
-## 3. Quy chuẩn Zero Inline T-SQL & Mã lỗi Chuẩn (`Rules.md` Mục 3.3)
+## 3. Quy chuẩn Zero Inline T-SQL & Mã lỗi Chuẩn (quy chuẩn kỹ thuật dự án)
 - **CI Enforcement:** `.github/workflows/ci.yml:L18-L28` quét toàn bộ file `API/**/*.cs`, fail build nếu phát hiện bất kỳ `SELECT/INSERT/UPDATE/DELETE/MERGE` inline nào.
 - **Chuẩn `THROW 50001..50099`:**
   - `50001`: Not Found → `NotFoundException` (HTTP 404).

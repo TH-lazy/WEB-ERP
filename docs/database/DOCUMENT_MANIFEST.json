@@ -2,8 +2,8 @@
   "projectName": "ERP ELITE",
   "documentVersion": "1.0.0",
   "generatedAtUtc": "2026-11-28T17:03:22Z",
-  "sourceCommitHash": "NOT_APPLICABLE (Workspace is not a Git repository; verified via deploy.manifest.json & .deploy-state.json lastSqlDeployUtc=2026-11-28T15:30:11Z)",
-  "scope": "Full workspace (API/ERP_ELITE.sln, QA/src/ERP.QA.sln, SQL/, QA/sql/, WEB/, scripts/scraper/) + Live Read-Only SQL Server ADMIN (9 Online ERP DBs)",
+  "sourceCommitHash": "NOT_APPLICABLE (verified via deploy.manifest.json & .deploy-state.json lastSqlDeployUtc=2026-11-28T15:30:11Z)",
+  "scope": "Full workspace (API/ERP_ELITE.sln, QA/src/ERP.QA.sln, SQL/, QA/sql/, WEB/, scripts/scraper/) + Live Read-Only SQL Server Catalog (9 Online ERP DBs)",
   "wordSpecificationPath": "docs/database/reports/DATABASE_ARCHITECTURE_AND_DESIGN_SPECIFICATION.docx",
   "fileCount": 219,
   "coverage": {

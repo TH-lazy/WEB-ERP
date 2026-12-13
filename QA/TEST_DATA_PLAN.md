@@ -1,15 +1,15 @@
 # TEST DATA PLAN — ERP ELITE V6.2
 
-> **Mục tiêu**: Đảm bảo dữ liệu kiểm thử tách biệt tuyệt đối khỏi dữ liệu thật trên SQL Server `ADMIN`, tái tạo được (`deterministic`), truy vết được theo `TestRunId`, không chứa thông tin nhạy cảm thật (PII/secrets) và dọn dẹp sạch sau mỗi lần chạy.
+> **Mục tiêu**: Đảm bảo dữ liệu kiểm thử tách biệt tuyệt đối khỏi cơ sở dữ liệu dùng chung, tái tạo được (`deterministic`), truy vết được theo `TestRunId`, không chứa thông tin nhạy cảm thật (PII/secrets) và dọn dẹp sạch sau mỗi lần chạy.
 
 ---
 
 ## 1. Quy Tắc Cô Lập Dữ Liệu Bắt Buộc
 
-1. **Cấm tuyệt đối** chạy write/destructive/concurrency/load test vào 9 database `Shop_*` hiện hữu trên SQL Server `ADMIN`.
+1. **Cấm tuyệt đối** chạy write/destructive/concurrency/load test vào các database `Shop_*` trên máy chủ SQL dùng chung được bảo vệ.
 2. **Môi trường Database QA mục tiêu** (khi được phê duyệt cấp phát):
    - Phương án 1 (Khuyến nghị): Docker Compose cô lập (`mcr.microsoft.com/mssql/server:2022-latest` + `redis:7-alpine` + `rabbitmq:3-management-alpine` + `meilisearch:v1.11`) với volume tạm `qa_ephemeral_sql`.
-   - Phương án 2: Instance cục bộ trống `ADMIN\MSSQLSERVER25` (đã xác minh hiện có `0` user DB) chỉ dùng cho QA.
+   - Phương án 2: Instance SQL Server cục bộ cô lập (`<ISOLATED_SQL_INSTANCE>`) chỉ dành riêng cho QA.
 3. **Gắn nhãn `TestRunId`**: Mọi đơn hàng (`Notes`), PO (`Remarks`), chứng từ kho (`Remarks`), và HTTP header (`X-Correlation-Id`) sinh ra bởi bộ QA đều gắn `TestRunId = QA-<SUITE>-<YYYYMMDDHHMMSS>`.
 4. **Che giấu dữ liệu nhạy cảm**: Không lưu mật khẩu thật, JWT thật, khóa RSA thật hay số CCCD/SĐT người thật trong `QA/reports/` hoặc mã nguồn test.
 
@@ -19,11 +19,11 @@
 
 | Nhóm Tenant | OrganizationId (QA) | Store Code | Auth Mode | Tài khoản QA cần tạo riêng | Vai trò / Quyền kiểm thử |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| **Tenant A (Tech Eco)** | `70000000-0000-0000-0000-000000000001` | `STORE-MOBILE` | `ECOSYSTEM_SSO` | `qa_admin_mob`, `qa_sales_mob`, `qa_wh_mob`, `qa_acc_mob`, `qa_viewer_mob`, `qa_cust_eco` | Đủ 4 nhóm quyền + 1 user chỉ có `.view` (test `BUG-SEC-07`) + 1 thủ kho gán 1 kho duy nhất (`WH-QA-A1`) + 1 thủ kho chưa gán kho (test Fail-Closed) |
-| **Tenant B (Tech Eco)** | `70000000-0000-0000-0000-000000000002` | `STORE-PC` | `ECOSYSTEM_SSO` | `qa_admin_pc`, `qa_sales_pc` | Test Ecosystem SSO, Inter-store Loyalty Settlement và Cross-Tenant BOLA giữa Tenant A ↔ Tenant B |
-| **Tenant C (Isolated)** | `70000000-0000-0000-0000-000000000004` | `STORE-FASHION` | `ISOLATED` | `qa_admin_fash`, `qa_cust_fash` | Test cô lập tuyệt đối `ISOLATED` (chặn đăng nhập chéo và chặn spoof `X-Organization-Id` sang `STORE-JEWELRY`) |
-| **Tenant D (Formula/Gold)** | `70000000-0000-0000-0000-000000000006` | `STORE-JEWELRY` | `ISOLATED` | `qa_admin_jew`, `qa_cust_jew` | Test Formula Pricing vàng phiên + CCCD + VAT 10% |
-| **Tenant E (F&B/FEFO/Starter)** | `70000000-0000-0000-0000-000000000008` | `STORE-FNB` | `ISOLATED` | `qa_admin_fnb` | Test FEFO hạn dùng gần/hết hạn + gói `STARTER` quota limits |
+| **Tenant A (Tech Eco)** | `70000000-0000-0000-0000-000000000001` | `STORE-MOBILE` | `ECOSYSTEM_SSO` | Synthetic QA fixtures (`qa_admin_*`, `qa_sales_*`, `qa_wh_*`, `qa_acc_*`, `qa_viewer_*`, `qa_cust_*`) | Đủ 4 nhóm quyền + 1 user chỉ có `.view` + 1 thủ kho gán 1 kho duy nhất (`WH-QA-A1`) + 1 thủ kho chưa gán kho (test Fail-Closed) |
+| **Tenant B (Tech Eco)** | `70000000-0000-0000-0000-000000000002` | `STORE-PC` | `ECOSYSTEM_SSO` | Synthetic QA fixtures (`qa_admin_*`, `qa_sales_*`) | Test Ecosystem SSO, Inter-store Loyalty Settlement và Cross-Tenant BOLA giữa Tenant A ↔ Tenant B |
+| **Tenant C (Isolated)** | `70000000-0000-0000-0000-000000000004` | `STORE-FASHION` | `ISOLATED` | Synthetic QA fixtures (`qa_admin_*`, `qa_cust_*`) | Test cô lập tuyệt đối `ISOLATED` (chặn đăng nhập chéo và chặn spoof `X-Organization-Id`) |
+| **Tenant D (Formula/Gold)** | `70000000-0000-0000-0000-000000000006` | `STORE-JEWELRY` | `ISOLATED` | Synthetic QA fixtures (`qa_admin_*`, `qa_cust_*`) | Test Formula Pricing vàng phiên + định danh khách hàng + VAT 10% |
+| **Tenant E (F&B/FEFO/Starter)** | `70000000-0000-0000-0000-000000000008` | `STORE-FNB` | `ISOLATED` | Synthetic QA fixtures (`qa_admin_*`) | Test FEFO hạn dùng gần/hết hạn + gói `STARTER` quota limits |
 
 ---
 

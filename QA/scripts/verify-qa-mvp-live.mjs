@@ -136,17 +136,17 @@ async function main() {
       { status: badAdapterRes.status, errorCode: badAdapterRes.body?.errorCode }
     );
 
-    // 6. Create Custom Test Case (SQL Read-Only on ADMIN) & Verify EnvironmentGuard Blocks Destructive on ADMIN
+    // 6. Create Custom Test Case (SQL Read-Only on protected shared SQL) & Verify EnvironmentGuard Blocks Destructive on protected shared SQL
     const envsRes = await apiCall('GET', '/api/qa/environments');
     const envs = envsRes.body?.data || [];
     const localEnv = envs.find((e) => e.envCode === 'LOCAL-QA-ISOLATED');
-    const adminReadOnlyEnv = envs.find((e) => e.envCode === 'ADMIN-SHARED-READONLY');
+    const adminReadOnlyEnv = envs.find((e) => e.envCode === 'PROTECTED-SHARED-READONLY');
 
-    // Create a destructive test case to verify fail-closed EnvironmentGuard against ADMIN-SHARED-READONLY
+    // Create a destructive test case to verify fail-closed EnvironmentGuard against PROTECTED-SHARED-READONLY
     const destructiveCaseRes = await apiCall('POST', '/api/qa/cases', {
       body: {
         caseCode: 'ERP-DESTRUCTIVE-GUARD-01',
-        title: 'Destructive mutation probe (must be blocked on ADMIN)',
+        title: 'Destructive mutation probe (must be blocked on protected shared SQL)',
         moduleName: 'DATABASE',
         requirementCode: 'SAFE-01',
         testType: 'DESTRUCTIVE',
@@ -171,7 +171,7 @@ async function main() {
     const blockedResult = blockedRunRes.body?.data?.results?.[0];
     record(
       'LIVE-06',
-      'EnvironmentGuard Fail-Closed — Destructive Run Blocked on ADMIN-SHARED-READONLY',
+      'EnvironmentGuard Fail-Closed — Destructive Run Blocked on PROTECTED-SHARED-READONLY',
       blockedRunRes.status === 200 && blockedRun?.blockedCount === 1 && blockedResult?.status === 'BLOCKED',
       { runState: blockedRun?.state, blockedCount: blockedRun?.blockedCount, reason: blockedResult?.summary }
     );
@@ -229,7 +229,7 @@ async function main() {
       }
     );
 
-    // 8. Execute REAL Read-Only SQL Assertion on ADMIN (Shop_AccountingDb GL Balance)
+    // 8. Execute REAL Read-Only SQL Assertion on protected shared SQL (Shop_AccountingDb GL Balance)
     const sqlCase = allCases.find((c) => c.caseCode === 'ERP-DB-GL-BAL-001');
     const sqlRunRes = await apiCall('POST', '/api/qa/runs', {
       body: {
@@ -242,7 +242,7 @@ async function main() {
     const sqlResult = sqlRunRes.body?.data?.results?.[0];
     record(
       'LIVE-08',
-      'Real Read-Only SQL Assertion against ADMIN (Shop_AccountingDb GL Balance)',
+      'Real Read-Only SQL Assertion against protected shared SQL (Shop_AccountingDb GL Balance)',
       sqlRunRes.status === 200 && sqlResult?.status === 'PASS',
       { testCaseCode: sqlResult?.testCaseCode, status: sqlResult?.status, actual: sqlResult?.actual, durationMs: sqlResult?.durationMs }
     );

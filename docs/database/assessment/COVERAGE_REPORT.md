@@ -1,6 +1,6 @@
 # Documentation Coverage Report — ERP ELITE
 
-> Tính dựa trên toàn bộ đối tượng phát hiện trong phạm vi workspace `<repo-root>` và máy chủ SQL Server `ADMIN`.
+> Tính dựa trên toàn bộ đối tượng phát hiện trong phạm vi workspace `<repo-root>` và máy chủ Shared SQL Server.
 
 | Hạng mục | Phát hiện được | Đã lập tài liệu | Tỷ lệ Coverage | Ghi chú phạm vi |
 |---|---:|---:|---:|---|

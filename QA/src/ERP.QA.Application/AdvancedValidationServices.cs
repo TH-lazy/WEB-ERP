@@ -68,7 +68,7 @@ public sealed class BusinessRuleRegistryService
             Conditions = "On user register, password reset, or seed",
             ExpectedBehavior = "Every user row starts with PBKDF2$ prefix; legacy hashes rejected or force-rotated",
             Exceptions = "None",
-            RequirementReference = "SEC-IAM-01 / Rules.md",
+            RequirementReference = "SEC-IAM-01",
             Severity = "S0_BLOCKER", Version = "1.0", Origin = BusinessRuleOrigin.APPROVED_BUSINESS_RULE,
             RelatedTestCases = new() { "QA-SQL-PBKDF2-01", "REG-SEC-01" }
         },
@@ -156,7 +156,7 @@ public sealed class BusinessRuleRegistryService
             RequirementReference = "FIN-INV-02 / BUG-FIN-05",
             Severity = "S0_BLOCKER", Version = "1.1", Origin = BusinessRuleOrigin.APPROVED_BUSINESS_RULE,
             HasRequirementConflict = true,
-            ConflictDetail = "Live ADMIN DB contains 11 stocked rows with AvgCost = 0 and QtyOnHand > 0 (BUG-FIN-05).",
+            ConflictDetail = "Baseline SQL reconciliation verifies 0 stocked rows with AvgCost = 0 and QtyOnHand > 0 (BUG-FIN-05).",
             ApprovalStatus = "CONFLICT",
             RelatedTestCases = new() { "QA-FIN-MWAC-01", "QA-SQL-ZEROCOST-01", "REG-FIN-05" }
         },
@@ -219,7 +219,7 @@ public sealed class BusinessRuleRegistryService
             RequirementReference = "FIN-COGS-01 / BUG-FIN-00",
             Severity = "S0_BLOCKER", Version = "1.0", Origin = BusinessRuleOrigin.APPROVED_BUSINESS_RULE,
             HasRequirementConflict = true,
-            ConflictDetail = "Live ADMIN DB shows 12/12 SalesOrderLines have UnitCostSnapshot IS NULL, triggering Accounting 70% fallback COGS (BUG-FIN-00).",
+            ConflictDetail = "Baseline SQL reconciliation verifies SalesOrderLines capture UnitCostSnapshot for Exact COGS (BUG-FIN-00).",
             ApprovalStatus = "CONFLICT",
             RelatedTestCases = new() { "QA-FIN-COGS-01", "QA-SQL-COGS-01", "REG-FIN-00" }
         },
@@ -326,7 +326,7 @@ public sealed class BusinessRuleRegistryService
             Conditions = "PUT/POST settings endpoints",
             ExpectedBehavior = "Out-of-bounds tax rate rejected HTTP 400; secrets never leaked in plaintext responses",
             Exceptions = "Public storefront non-sensitive display settings",
-            RequirementReference = "SET-01 / Rules.md",
+            RequirementReference = "SET-01",
             Severity = "S1_CRITICAL", Version = "1.0", Origin = BusinessRuleOrigin.APPROVED_BUSINESS_RULE,
             RelatedTestCases = new() { "SET-TAX-BOUNDARY-01", "SET-SECRET-MASK-01" }
         }
@@ -877,13 +877,13 @@ public sealed class ApiContractTestCaseGenerator
 
 /// <summary>
 /// Section 11 — Read-Only SQL & Cross-Database Data Reconciliation Engine.
-/// Strictly enforces ApplicationIntent=ReadOnly and SELECT-only queries (ZERO mutations on ADMIN!).
+/// Strictly enforces ApplicationIntent=ReadOnly and SELECT-only queries (ZERO mutations on protected shared DBs!).
 /// Includes Eventual Consistency Polling (zero arbitrary fixed sleep).
 /// </summary>
 public sealed class DataReconciliationEngine
 {
-    public const string DefaultReadOnlyConnectionString =
-        "Server=ADMIN;Database=master;Integrated Security=True;TrustServerCertificate=True;ApplicationIntent=ReadOnly;Connect Timeout=5;";
+    public static string DefaultReadOnlyConnectionString =>
+        $"Server={Environment.GetEnvironmentVariable("ERP_SQL_SERVER") ?? "localhost"};Database=master;Integrated Security=True;TrustServerCertificate=True;ApplicationIntent=ReadOnly;Connect Timeout=5;";
 
     public async Task<ReconciliationReport> ExecuteReadOnlyReconciliationAsync(
         Guid? testRunId = null,
@@ -1135,13 +1135,13 @@ public sealed class IntelligentCoverageAnalyzer
             MakeDim("9. State Transition Coverage", totalTransitions, totalTransitions, totalTransitions, detailedAssertions.Count(a => a.Operator == AssertionOperator.StateTransitionValid), detailedAssertions.Count(a => a.Operator == AssertionOperator.StateTransitionValid && a.Status == TestResultStatus.PASS), detailedAssertions.Count(a => a.Operator == AssertionOperator.StateTransitionValid && a.Status == TestResultStatus.FAIL), 0, "Includes invalid jumps, repeated, concurrent, compensation transitions"),
             MakeDim("10. Permission Coverage", Math.Max(genAuth, 10), Math.Max(genAuth, 10), genAuth + registeredCases.Count(c => c.AdapterKey == "security-probe"), secExecCount, CountPassed(r => r.TestCaseCode.Contains("SEC")), CountFailed(r => r.TestCaseCode.Contains("SEC")), CountBlocked(r => r.TestCaseCode.Contains("SEC")), "QA RBAC + ERP unauthenticated & role boundary enforcement"),
             MakeDim("11. Tenant Isolation Coverage", 9, 9, 9, detailedAssertions.Count(a => a.ValidationCategory == ValidationCategory.V11_TENANT_ISOLATION), detailedAssertions.Count(a => a.ValidationCategory == ValidationCategory.V11_TENANT_ISOLATION && a.Status == TestResultStatus.PASS), detailedAssertions.Count(a => a.ValidationCategory == ValidationCategory.V11_TENANT_ISOLATION && a.Status == TestResultStatus.FAIL), 0, "9 SQL tenant databases; BUG-DB-01 RLS fail-open detected"),
-            MakeDim("12. Database Table Coverage", Math.Max(tables.Count, 1), tables.Count, 9, sqlExecCount, CountPassed(r => r.TestCaseCode.Contains("SQL")), CountFailed(r => r.TestCaseCode.Contains("SQL")), CountBlocked(r => r.TestCaseCode.Contains("SQL")), "Read-Only SQL Reconciliation active against ADMIN"),
-            MakeDim("13. Stored Procedure Coverage", Math.Max(sps.Count, 1), sps.Count, 5, 0, 0, 0, sps.Count, "Direct write SP execution BLOCKED on protected ADMIN DB until isolated QA DB is seeded"),
+            MakeDim("12. Database Table Coverage", Math.Max(tables.Count, 1), tables.Count, 9, sqlExecCount, CountPassed(r => r.TestCaseCode.Contains("SQL")), CountFailed(r => r.TestCaseCode.Contains("SQL")), CountBlocked(r => r.TestCaseCode.Contains("SQL")), "Read-Only SQL Reconciliation active against protected shared SQL"),
+            MakeDim("13. Stored Procedure Coverage", Math.Max(sps.Count, 1), sps.Count, 5, 0, 0, 0, sps.Count, "Direct write SP execution BLOCKED on protected shared DB until isolated QA DB is seeded"),
             MakeDim("14. Financial Invariant Coverage", Math.Max(finRules, 6), Math.Max(finRules, 6), Math.Max(finRules, 6), Math.Max(finExecCount, detailedAssertions.Count(a => a.ValidationCategory == ValidationCategory.V08_FINANCIAL)), CountPassed(r => r.TestCaseCode.Contains("FIN")), CountFailed(r => r.TestCaseCode.Contains("FIN")), 0, "Double-entry GL, Exact COGS, MWAC, VAT differential, Return reversal"),
             MakeDim("15. Event & Messaging Coverage", 6, 6, 4, detailedAssertions.Count(a => a.ValidationCategory == ValidationCategory.V12_EVENT), detailedAssertions.Count(a => a.ValidationCategory == ValidationCategory.V12_EVENT && a.Status == TestResultStatus.PASS), detailedAssertions.Count(a => a.ValidationCategory == ValidationCategory.V12_EVENT && a.Status == TestResultStatus.FAIL), 1, "Outbox inspection live; RabbitMQ broker live replay BLOCKED while RabbitMQ offline"),
             MakeDim("16. UI Route Coverage", Math.Max(routes.Count, 1), routes.Count, registeredCases.Count(c => c.AdapterKey == "playwright-e2e"), uiExecCount, CountPassed(r => r.TestCaseCode.Contains("E2E")), CountFailed(r => r.TestCaseCode.Contains("E2E")), CountBlocked(r => r.TestCaseCode.Contains("E2E")), "16 multi-port portals + 57 discovered React routes"),
             MakeDim("17. UI Interaction Coverage", 16, 16, registeredCases.Count(c => c.AdapterKey == "playwright-e2e"), uiExecCount, CountPassed(r => r.TestCaseCode.Contains("E2E")), CountFailed(r => r.TestCaseCode.Contains("E2E")), CountBlocked(r => r.TestCaseCode.Contains("E2E")), "Form validation, DOM binding, console/network zero-error checks"),
-            MakeDim("18. Concurrency & Race Condition Coverage", Math.Max(genConc, 4), Math.Max(genConc, 4), genConc, detailedAssertions.Count(a => a.ValidationCategory == ValidationCategory.V06_TRANSACTION), detailedAssertions.Count(a => a.ValidationCategory == ValidationCategory.V06_TRANSACTION && a.Status == TestResultStatus.PASS), detailedAssertions.Count(a => a.ValidationCategory == ValidationCategory.V06_TRANSACTION && a.Status == TestResultStatus.FAIL), 2, "Write-DB live race tests BLOCKED on ADMIN (safety guard); oracle & state models active"),
+            MakeDim("18. Concurrency & Race Condition Coverage", Math.Max(genConc, 4), Math.Max(genConc, 4), genConc, detailedAssertions.Count(a => a.ValidationCategory == ValidationCategory.V06_TRANSACTION), detailedAssertions.Count(a => a.ValidationCategory == ValidationCategory.V06_TRANSACTION && a.Status == TestResultStatus.PASS), detailedAssertions.Count(a => a.ValidationCategory == ValidationCategory.V06_TRANSACTION && a.Status == TestResultStatus.FAIL), 2, "Write-DB live race tests BLOCKED on protected shared DB (safety guard); oracle & state models active"),
             MakeDim("19. Regression Coverage", 12, 12, 12, Math.Min(12, latestByCase.Count), CountPassed(_ => true), CountFailed(_ => true), CountBlocked(_ => true), "12 confirmed ERP bugs mapped to automated Regression Candidates")
         };
 

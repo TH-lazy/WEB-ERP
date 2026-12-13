@@ -19,6 +19,6 @@
 | **T18** | `T18_RefreshTokenPreservesCustomerAccountType_ShouldNeverEscalateToStaff` | Refresh giữ nguyên `CUSTOMER` & `org_id`, không leo thang thành `STAFF`. |
 
 ## 2. Quy trình Rollout & Rollback An toàn
-1. Chạy `.\scripts\deploy-sql-and-seed.ps1 -Server "ADMIN" -OnlyChanged` nạp `08_V6_Iam_Security_Hardening.sql` (100% additive & idempotent).
+1. Chạy `.\scripts\deploy-sql-and-seed.ps1 -Server "<SQL_SERVER_HOST>" -OnlyChanged` nạp `08_V6_Iam_Security_Hardening.sql` (100% additive & idempotent).
 2. Bật đồng thời xác thực Dual-Key (HS256 + RS256) trước khi chuyển `Jwt:UseRsaSigning = true` trên Production.
 3. Rollback chỉ tắt cờ `UseRsaSigning` hoặc hoàn nguyên binary — tuyệt đối không tắt trigger bất biến audit hay khôi phục phiên đã thu hồi.

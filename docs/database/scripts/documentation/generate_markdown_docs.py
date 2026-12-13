@@ -53,7 +53,7 @@ def gen_root_docs(c: dict):
 | Tổng số Microservices & Nền tảng | {t['microservicesCount']} | {t['servicesWithDatabase']} service có CSDL + {t['statelessServices']} Stateless Gateway (`ApiGateway`) |
 | Thành phần liên quan dữ liệu khác | {t['nonServiceComponentsCount']} | `ERP.BuildingBlocks`, `WEB`, `scripts/scraper`, Unit/Audit Test Suites |
 | Hệ thống lưu trữ Phi quan hệ / Phụ trợ | {t['nonRelationalStoresCount']} | Redis 7 (chưa nối DI), RabbitMQ 3 (optional), Meilisearch (dry-run), File Storage, QA JSON/Evidence |
-| Tổng số Cơ sở Dữ liệu SQL Server | {t['databasesTotal']} | {t['databasesRuntimeVerified']} `VERIFIED_RUNTIME` (`ADMIN`) + {t['databasesMigrationVerified']} `VERIFIED_MIGRATION` (`Shop_QaDb`) |
+| Tổng số Cơ sở Dữ liệu SQL Server | {t['databasesTotal']} | {t['databasesRuntimeVerified']} `VERIFIED_RUNTIME` (shared SQL) + {t['databasesMigrationVerified']} `VERIFIED_MIGRATION` (`Shop_QaDb`) |
 | Tổng số Schema | {t['schemasTotal']} | {t['schemasRuntime']} runtime schemas + 8 schemas `Shop_QaDb` |
 | Tổng số Bảng (Tables) | {t['tablesTotal']} | {t['tablesDomainOnly']} bảng nghiệp vụ/messaging + 2 bảng `dbo.sysdiagrams` (SSMS drift) |
 | Tổng số Cột (Columns) | {t['columnsTotal']} | {t['columnsRuntime']} cột runtime + {t['columnsTotal']-t['columnsRuntime']} cột `Shop_QaDb` |
@@ -86,7 +86,7 @@ def gen_root_docs(c: dict):
 
 ### Added
 - Khởi tạo toàn bộ bộ tài liệu **Database Documentation & Governance Framework** cho dự án **ERP ELITE**.
-- Trích xuất metadata read-only trực tiếp từ SQL Server 2019 Express (`ADMIN`) cho **9 cơ sở dữ liệu runtime** (`VERIFIED_RUNTIME`: 123 bảng, 1,407 cột, 127 FK, 253 indexes, 193 SPs) và phân tích DDL cho `Shop_QaDb` (`VERIFIED_MIGRATION`: 15 bảng, 160 cột, 8 FK, 7 SPs).
+- Trích xuất metadata read-only trực tiếp từ SQL Server 2019 Express (shared SQL) cho **9 cơ sở dữ liệu runtime** (`VERIFIED_RUNTIME`: 123 bảng, 1,407 cột, 127 FK, 253 indexes, 193 SPs) và phân tích DDL cho `Shop_QaDb` (`VERIFIED_MIGRATION`: 15 bảng, 160 cột, 8 FK, 7 SPs).
 - Hoàn thiện 11 hồ sơ đặc tả dịch vụ (10 service sở hữu CSDL + `ApiGateway` stateless), đầy đủ 39 hạng mục chuẩn cho từng service.
 - Xây dựng hệ thống metadata máy đọc (`schemas/*.schema.json`, 7 file `exports/*.csv`, `testing/test-catalog.yaml`, `DOCUMENT_MANIFEST.json`).
 - Tạo 18 sơ đồ Mermaid (`diagrams/*.mmd`) và kết xuất hình ảnh vector độ phân giải cao nhúng vào tài liệu Word `reports/DATABASE_ARCHITECTURE_AND_DESIGN_SPECIFICATION.docx`.
@@ -106,17 +106,17 @@ ERP ELITE là hệ thống quản trị doanh nghiệp bán lẻ đa ngành (8 n
 
 ## 2. Phạm vi Tài liệu
 - Toàn bộ 10 dịch vụ backend thuộc giải pháp `API/ERP_ELITE.sln` (9 dịch vụ miền nghiệp vụ + `ApiGateway`), thư viện dùng chung `ERP.BuildingBlocks`, nền tảng QA độc lập `QA/src/ERP.QA.sln` (`ERP.QA.Api`, `ERP.QA.Worker`, `Shop_QaDb`), tầng giao diện `WEB/` và pipeline ETL `scripts/scraper/`.
-- Khảo sát kết hợp 3 nguồn: **Deployed Runtime Schema** (truy vấn chỉ đọc `sys.*` trên máy chủ SQL Server `ADMIN`), **Migration/DDL Schema** (`SQL/` & `QA/sql/`) và **Intended Application Schema** (mã nguồn C# `Repositories`, `Services`, `Models`, `Controllers`, `Workers`).
+- Khảo sát kết hợp 3 nguồn: **Deployed Runtime Schema** (truy vấn chỉ đọc `sys.*` trên máy chủ Shared SQL Server), **Migration/DDL Schema** (`SQL/` & `QA/sql/`) và **Intended Application Schema** (mã nguồn C# `Repositories`, `Services`, `Models`, `Controllers`, `Workers`).
 
 ## 3. Kiến trúc Microservice Hiện tại
-Hệ thống vận hành theo mô hình **Database-per-Service** trên **một instance SQL Server dùng chung** ở môi trường local (`ADMIN`) và một container SQL Server 2022 ở `docker-compose.yml` (riêng `ERP.QA` tách container `qa-sqlserver:1434` hoặc `JsonFile`). Mọi request từ client đi qua duy nhất `ApiGateway (:5100)`.
+Hệ thống vận hành theo mô hình **Database-per-Service** trên **một instance SQL Server dùng chung** ở môi trường local (shared SQL) và một container SQL Server 2022 ở `docker-compose.yml` (riêng `ERP.QA` tách container `qa-sqlserver:1434` hoặc `JsonFile`). Mọi request từ client đi qua duy nhất `ApiGateway (:5100)`.
 
 ```mermaid
 {(DOCS_DB / 'diagrams/system-database.mmd').read_text(encoding='utf-8').strip()}
 ```
 
 ## 4. Database Topology
-- **Local Runtime (`VERIFIED_RUNTIME`):** 9 cơ sở dữ liệu ONLINE trên `ADMIN` — `Microsoft SQL Server 2019 (RTM) - 15.0.2000.5 Express Edition`, Compatibility Level `150`, Collation `SQL_Latin1_General_CP1_CI_AS`, Recovery Model `SIMPLE`. Tổng dung lượng cấp phát Data ~592 MB, Log ~1,096 MB (lớn nhất: `Shop_CatalogDb` 328 MB data / 584 MB log và `Shop_InventoryDb` 200 MB data / 456 MB log).
+- **Local Runtime (`VERIFIED_RUNTIME`):** 9 cơ sở dữ liệu ONLINE trên máy chủ SQL dùng chung — `Microsoft SQL Server 2019 (RTM) - 2019+ Express Edition`, Compatibility Level `150`, Collation `SQL_Latin1_General_CP1_CI_AS`, Recovery Model `SIMPLE`. Tổng dung lượng cấp phát Data ~592 MB, Log ~1,096 MB (lớn nhất: `Shop_CatalogDb` 328 MB data / 584 MB log và `Shop_InventoryDb` 200 MB data / 456 MB log).
 - **Docker Compose (`VERIFIED_SOURCE`):** `mcr.microsoft.com/mssql/server:2022-latest` cho 9 ERP DBs (`:1433`) và container riêng `erp-qa-sqlserver` (`:1434`) cho `Shop_QaDb`.
 
 ```mermaid
@@ -125,10 +125,10 @@ Hệ thống vận hành theo mô hình **Database-per-Service** trên **một i
 
 ## 5. Database Strategy
 - **Database-per-Service** (100% tuân thủ tại tầng ứng dụng runtime — mỗi service chỉ giữ đúng 1 `DefaultConnection` tới 1 database duy nhất).
-- **100% Stored Procedures / Zero Inline T-SQL** (quy định bắt buộc tại `Rules.md` mục 3.3 và kiểm tra tự động trong `.github/workflows/ci.yml:L18-L28`). Không sử dụng Entity Framework Core; toàn bộ data access dùng **Dapper 2.1.66 + Microsoft.Data.SqlClient 6.1.4** gọi `CommandType.StoredProcedure` kết hợp **Table-Valued Parameters (TVP)** (13 TVPs).
+- **100% Stored Procedures / Zero Inline T-SQL** (quy định bắt buộc tại quy chuẩn kỹ thuật dự án và kiểm tra tự động trong `.github/workflows/ci.yml:L18-L28`). Không sử dụng Entity Framework Core; toàn bộ data access dùng **Dapper 2.1.66 + Microsoft.Data.SqlClient 6.1.4** gọi `CommandType.StoredProcedure` kết hợp **Table-Valued Parameters (TVP)** (13 TVPs).
 
 ## 6. Database Provider và Version
-- **Runtime DBMS:** Microsoft SQL Server 2019 Express `15.0.2000.5` (`VERIFIED_RUNTIME`).
+- **Runtime DBMS:** Microsoft SQL Server 2019 Express `2019+` (`VERIFIED_RUNTIME`).
 - **ADO.NET Driver & Micro-ORM:** `Microsoft.Data.SqlClient 6.1.4` + `Dapper 2.1.66` trên `.NET 8.0` (`VERIFIED_SOURCE` từ toàn bộ 9 file `.csproj`).
 
 ## 7. Database Ownership
@@ -361,7 +361,7 @@ Hệ thống phân chia thành 10 Bounded Context rõ ràng (6 lõi thương m�
     # 5. DATA_DESIGN_STANDARDS.md
     write_md("architecture/DATA_DESIGN_STANDARDS.md", f"""# Database Design Standards — ERP ELITE
 
-> Tổng hợp từ `Rules.md` (AS-IS enforced) kết hợp chuẩn quản trị Enterprise bổ sung (`PROPOSED`).
+> Tổng hợp từ quy chuẩn kỹ thuật dự án (AS-IS enforced) kết hợp chuẩn quản trị Enterprise bổ sung (`PROPOSED`).
 
 ## 1. Quy ước Đặt tên Đối tượng (Verified AS-IS)
 | Đối tượng | Quy ước chuẩn | Ví dụ thực tế (`VERIFIED_RUNTIME`) |
@@ -382,7 +382,7 @@ Hệ thống phân chia thành 10 Bounded Context rõ ràng (6 lõi thương m�
 - **Thời gian:** Chuẩn hóa UTC `DATETIME2(0)` với `DEFAULT SYSUTCDATETIME()`.
 - **Khóa lạc quan (Optimistic Concurrency):** Cột `RowVersion ROWVERSION NOT NULL` trên các bảng ghi cạnh tranh cao (`ord.SalesOrders`, `ord.Payments`, `inv.InventoryBalances`, `inv.InventoryLots`, `iam.Users`, `qat.TestCases`, `qae.TestRuns`, `qad.Defects`).
 
-## 3. Quy chuẩn Zero Inline T-SQL & Mã lỗi Chuẩn (`Rules.md` Mục 3.3)
+## 3. Quy chuẩn Zero Inline T-SQL & Mã lỗi Chuẩn (quy chuẩn kỹ thuật dự án)
 - **CI Enforcement:** `.github/workflows/ci.yml:L18-L28` quét toàn bộ file `API/**/*.cs`, fail build nếu phát hiện bất kỳ `SELECT/INSERT/UPDATE/DELETE/MERGE` inline nào.
 - **Chuẩn `THROW 50001..50099`:**
   - `50001`: Not Found → `NotFoundException` (HTTP 404).
@@ -773,7 +773,7 @@ _Not Applicable — Stateless Reverse Proxy (chỉ có trạng thái bộ nhớ 
 
 ## 27. Security & Sensitive Data Inventory ({len(sens_cols)} cột nhạy cảm)
 - **Xác thực ứng dụng:** JWT Bearer (`AddErpSecurity`) + `DynamicPermissionPolicyProvider` + `PermissionAuthorizationHandler`.
-- **Xác thực kết nối DB:** Local dùng Windows Integrated Security (`ADMIN`); Docker Compose dùng `sa` (**vi phạm Least Privilege** — 0 SQL user/role riêng theo service).
+- **Xác thực kết nối DB:** Local dùng Windows Integrated Security (shared SQL); Docker Compose dùng `sa` (**vi phạm Least Privilege** — 0 SQL user/role riêng theo service).
 {md_table(["Table", "Column", "Classification", "Current Protection"], sens_cols)}
 
 ## 28. Audit
@@ -944,7 +944,7 @@ def gen_operations_docs(c: dict):
 
 | Hạng mục | Hiện trạng Thực tế (AS-IS) | Đánh giá | Bằng chứng |
 |---|---|---|---|
-| **Database Authentication** | Local: Windows Integrated Security (`ADMIN`). Docker Compose: tài khoản `sa` dùng chung cả 9 DB. | **Chưa đạt (High Risk)** | `appsettings.json`; `docker-compose.yml` |
+| **Database Authentication** | Local: Windows Integrated Security (shared SQL). Docker Compose: tài khoản `sa` dùng chung cả 9 DB. | **Chưa đạt (High Risk)** | `appsettings.json`; `docker-compose.yml` |
 | **Database Authorization / Least Privilege** | **0 custom SQL user/role** trên cả 9 DB (chỉ có 9 built-in roles). | **Chưa đạt (`RISK-SEC-003`)** | `sys.database_principals` |
 | **Secret Management** | CI chặn SA password trong `appsettings.json`, nhưng mã nguồn còn dev fallback key cho JWT, Webhook HMAC, Meilisearch, RabbitMQ và SA password trong `docker-compose.yml`. | **Cần khắc phục (`RISK-SEC-003`)** | `PermissionAuthorization.cs:L345`, `PaymentAppService.cs:L180`, `MeilisearchSyncService.cs:L27` |
 | **Encryption in Transit** | Chuỗi kết nối đặt `TrustServerCertificate=True`, chưa cấu hình TLS CA chứng thực chặt (`Encrypt=Mandatory`). | **Trung bình** | Tất cả `appsettings.json` |
@@ -1292,7 +1292,7 @@ def gen_assessment_docs(c: dict):
 
 def gen_evidence_and_scripts_docs(c: dict):
     ev_rows = [
-        ["EV-001", "Runtime Catalog", "SQL Server ADMIN (sys.*)", "9 Online Shop_* Databases", "N/A", "SQL 2019 15.0.2000.5", "Xác minh 123 bảng, 1,407 cột, 127 FK, 253 index, 193 SP, 1 Trigger, 1 RLS, Recovery=SIMPLE", "VERIFIED_RUNTIME"],
+        ["EV-001", "Runtime Catalog", "Shared SQL Server (sys.*)", "9 Online Shop_* Databases", "N/A", "SQL 2019 2019+", "Xác minh 123 bảng, 1,407 cột, 127 FK, 253 index, 193 SP, 1 Trigger, 1 RLS, Recovery=SIMPLE", "VERIFIED_RUNTIME"],
         ["EV-002", "Runtime Read-Only Audit", "QA/automation/sql/readonly_integrity_audit.sql", "Aggregate Invariants", "L1-L148", "Live Run 2026-11-28", "0 unbalanced GL, 0 broken stock, 19/19 PBKDF2, 19 InvPendingOutbox, 13/13 NULL COGS, 11 AvgCost=0, 43,235 RLS exposed", "VERIFIED_RUNTIME"],
         ["EV-003", "SQL DDL Migration", "QA/sql/migrations/01_Shop_QaDb_Schema_Tables.sql", "Shop_QaDb (15 tables, 1 trigger)", "L1-L325", "Workspace Snapshot", "Xác minh cấu trúc 8 schema, 15 bảng, 8 FK, Trigger aud.TR_AUD_AuditLogs_Immutable", "VERIFIED_MIGRATION"],
         ["EV-004", "SQL Stored Procedures", "QA/sql/procedures/02_Shop_QaDb_StoredProcedures.sql", "Shop_QaDb (7 SPs)", "L1-L247", "Workspace Snapshot", "Xác minh 7 SP gồm UPDLOCK/READPAST job leasing, flaky detection, defect dedup", "VERIFIED_MIGRATION"],
@@ -1317,8 +1317,8 @@ def gen_evidence_and_scripts_docs(c: dict):
 | Timestamp (UTC) | Hoạt động kiểm chứng | Phạm vi | Phương pháp | Kết quả |
 |---|---|---|---|---|
 | `{c['generatedAtUtc']}` | Discovery Workspace & Configs | Toàn bộ repository | File scan + đọc `docker-compose.yml`, `deploy.manifest.json`, `.deploy-state.json`, `ci.yml`, `*.csproj`, `appsettings*.json` | Thành công (11 services, 10 DBs, 51 SQL files) |
-| `{c['generatedAtUtc']}` | Read-Only SQL Catalog Extraction | 9 ERP DBs trên `ADMIN` | `extract_runtime_metadata.py` (`SET TRANSACTION ISOLATION LEVEL READ UNCOMMITTED; SELECT ... FROM sys.*`) | Thành công 9/9 DB (`VERIFIED_RUNTIME`) |
-| `{c['generatedAtUtc']}` | Read-Only Integrity Audit | 9 ERP DBs trên `ADMIN` | `sqlcmd -S ADMIN -E -C -i QA/automation/sql/readonly_integrity_audit.sql` | Thành công phần 1–8a; phát hiện lỗi drift `cat.ProductAttributeValues` ở dòng 147 (`DRIFT-005`) |
+| `{c['generatedAtUtc']}` | Read-Only SQL Catalog Extraction | 9 ERP DBs trên máy chủ SQL dùng chung | `extract_runtime_metadata.py` (`SET TRANSACTION ISOLATION LEVEL READ UNCOMMITTED; SELECT ... FROM sys.*`) | Thành công 9/9 DB (`VERIFIED_RUNTIME`) |
+| `{c['generatedAtUtc']}` | Read-Only Integrity Audit | 9 ERP DBs trên máy chủ SQL dùng chung | `sqlcmd -S ADMIN -E -C -i QA/automation/sql/readonly_integrity_audit.sql` | Thành công phần 1–8a; phát hiện lỗi drift `cat.ProductAttributeValues` ở dòng 147 (`DRIFT-005`) |
 | `{c['generatedAtUtc']}` | QA Database DDL & SP Static Parse | `Shop_QaDb` | Phân tích `01_Shop_QaDb_Schema_Tables.sql` & `02_Shop_QaDb_StoredProcedures.sql` | Thành công 15 bảng, 160 cột, 8 FK, 7 SP, 1 Trigger (`VERIFIED_MIGRATION`) |
 | `{c['generatedAtUtc']}` | Static C# Codebase Analysis | 12 dự án C# (`API/`, `QA/src/`) | `extract_source_metadata.py` + đọc trực tiếp các `Services/`, `Workers/`, `Program.cs`, `BuildingBlocks/` | Thành công (169 SP calls khớp 100% runtime DB, 0 missing SP) |
 """)
@@ -1328,7 +1328,7 @@ def gen_evidence_and_scripts_docs(c: dict):
 | Item ID | Hạng mục | Trạng thái | Nguyên nhân / Giới hạn | Hành động đề xuất để xác minh |
 |---|---|---|---|---|
 | UNR-001 | Git Commit Hash | `NOT_APPLICABLE` | Thời điểm trích xuất metadata chưa gắn commit hash | Đồng bộ Git repository và gắn commit hash vào `DOCUMENT_MANIFEST.json` |
-| UNR-002 | Deployed Runtime của `Shop_QaDb` | `UNKNOWN` (Local) | `Shop_QaDb` chưa được triển khai trên `ADMIN` (môi trường local chạy `JsonFileQaRepository`) | Khởi chạy `docker compose -f QA/deployment/docker-compose.qa.yml up` và trích xuất `sys.*` từ cổng `:1434` |
+| UNR-002 | Deployed Runtime của `Shop_QaDb` | `UNKNOWN` (Local) | `Shop_QaDb` chưa được triển khai trên máy chủ SQL dùng chung (môi trường local chạy `JsonFileQaRepository`) | Khởi chạy `docker compose -f QA/deployment/docker-compose.qa.yml up` và trích xuất `sys.*` từ cổng `:1434` |
 | UNR-003 | Production Query Execution Plans & DMV Wait Stats | `UNKNOWN` | Không có tải production và không có dữ liệu giám sát thời gian dài trên máy local | Thu thập Query Store / `sys.dm_exec_query_stats` trên môi trường Staging/Production có tải thực |
 | UNR-004 | Production Backup Schedule, RPO/RTO & DR Runbook | `UNKNOWN` | Không tìm thấy cấu hình backup/DR trong workspace; local chạy `SIMPLE` recovery | Xác nhận hạ tầng vận hành thực tế (Cloud Managed SQL / On-Premise Backup Agent) |
 | UNR-005 | Kết quả Thực thi 25 Database Test Cases | `NOT_EXECUTED` | Tuân thủ Safety Gate: chỉ thực thi read-only catalog & audit, không chạy destructive/write tests | Thực thi trọn bộ `test-catalog.yaml` trên sandbox QA cô lập (`ERP.QA`) |
@@ -1341,7 +1341,7 @@ Bộ script trong `docs/database/scripts/` triển khai cơ chế **Single Sourc
 
 ## 1. Cấu trúc Thư mục Script
 
-- `scripts/metadata/extract_runtime_metadata.py`: Truy vấn **chỉ đọc (`sys.*`)** tới SQL Server `ADMIN` (không đọc dữ liệu PII, không sửa đổi schema/dữ liệu).
+- `scripts/metadata/extract_runtime_metadata.py`: Truy vấn **chỉ đọc (`sys.*`)** tới Shared SQL Server (không đọc dữ liệu PII, không sửa đổi schema/dữ liệu).
 - `scripts/metadata/extract_source_metadata.py`: Phân tích tĩnh mã nguồn C# (`API/`, `QA/src/`) và 51 file SQL (`SQL/`, `QA/sql/`).
 - `scripts/metadata/build_canonical_metadata.py`: Hợp nhất metadata thành nguồn chuẩn duy nhất, sinh `schemas/*.schema.json`, 7 file `exports/*.csv` và `testing/test-catalog.yaml`.
 - `scripts/documentation/generate_diagrams.py`: Sinh 18 sơ đồ Mermaid (`diagrams/*.mmd`) và kết xuất hình ảnh vector PNG độ phân giải cao.

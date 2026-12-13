@@ -12,7 +12,7 @@ flowchart TD
     APP["ERP.QA.Application (v3.0 Engines)\nApiContractTestCaseGenerator | BusinessRuleRegistryService\nStateMachineTestingEngine | DataReconciliationEngine\nIntelligentCoverageAnalyzer | IntelligentDefectAndRegressionService"]
     DOM["ERP.QA.Domain (Pure Deterministic Engines)\nAdvancedAssertionEngine (V01-V16, 33 Operators)\nInputValidationPayloadLibrary (26 Classes + Precision BVA)\nAdvancedTestingTechniquesEngine (Pairwise, Property, Metamorphic, Differential, Bounded Fuzz)\nFinancialOracleEngine + EnvironmentGuard"]
     RUN["Allowlisted Runners (9 Adapters) + Read-Only SQL Client"]
-    SUT["ERP ELITE SUT (10 Services + 16 Web Portals + 9 SQL DBs on ADMIN Read-Only)"]
+    SUT["ERP ELITE SUT (10 Services + 16 Web Portals + 9 SQL DBs on Protected Read-Only SQL)"]
     STORE["Isolated QA State & Evidence Store (QA/artifacts + Shop_QaDb 03_Advanced_Validation.sql)"]
 
     UI --> API
@@ -28,7 +28,7 @@ flowchart TD
 - **Control Plane & Background Worker**: `ERP.QA.Api` + `QaBackgroundExecutionWorker` + SSE live event stream (`/api/qa/stream/events`).
 - **Allowlisted Runner Registry (9 Real Runners)**: `xunit-dotnet`, `http-api-probe`, `financial-oracle`, `sql-readonly-assertion`, `playwright-e2e`, `business-scenario`, `security-probe`, `k6-performance`, `ai-tester-agent`.
 - **Dynamic Service Discovery**: Unified single source of truth from `deploy.manifest.json`, `ApiGateway/appsettings.json`, `docker-compose.yml`, and `scripts/multi-port-web-server.mjs`.
-- **EnvironmentGuard (Fail-Closed)**: Blocks `DESTRUCTIVE`, `LOAD`, `CHAOS`, and mutating write runs against `ADMIN` / Production-like environments.
+- **EnvironmentGuard (Fail-Closed)**: Blocks `DESTRUCTIVE`, `LOAD`, `CHAOS`, and mutating write runs against protected shared SQL instance / Production-like environments.
 
 ## 3. New v3.0 Engine Modules
 | Layer | File | Responsibility |
@@ -41,6 +41,6 @@ flowchart TD
 | Web UI | `QA/web/src/components/AdvancedValidationViews.jsx` | 4 integrated tabs covering all 7 required advanced views connected 100% to live runtime APIs |
 
 ## 4. Safety & Non-Invasiveness Guarantees
-1. **Zero ERP Production Code Edits**: `API/`, `WEB/`, `SQL/`, `scripts/`, and `Rules.md` remain completely untouched.
+1. **Zero ERP Production Code Edits**: `API/`, `WEB/`, `SQL/`, `scripts/` remain completely untouched.
 2. **Strict Read-Only SQL Enforcement**: `DataReconciliationEngine` forces `ApplicationIntent=ReadOnly` and rejects any non-`SELECT` SQL statement before execution.
-3. **No Write API Mutations Against `ADMIN`**: Any live test requiring DB mutation (write concurrency, overselling race, SP write execution) is explicitly marked `BLOCKED` until an isolated QA database is seeded on `ADMIN\MSSQLSERVER25`.
+3. **No Write API Mutations against protected shared SQL instance**: Any live test requiring DB mutation (write concurrency, overselling race, SP write execution) is explicitly marked `BLOCKED` until an isolated QA database is seeded on `<ISOLATED_SQL_INSTANCE>`.

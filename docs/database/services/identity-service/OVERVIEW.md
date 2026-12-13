@@ -15,7 +15,7 @@ Quản lý định danh người dùng (STAFF/CUSTOMER), tổ chức/cửa hàng
 
 ## 4. Database Overview
 - **Database ID:** `DB-IDENTITY` | **Database Name:** `Shop_IdentityDb`
-- **DBMS:** Microsoft SQL Server `15.0.2000.5` (Express Edition (64-bit))
+- **DBMS:** Microsoft SQL Server `2019+` (Express Edition (64-bit))
 - **Compatibility Level:** `150` | **Collation:** `SQL_Latin1_General_CP1_CI_AS` | **Recovery Model:** `SIMPLE`
 - **Dung lượng cấp phát (Runtime):** Data `8.00 MB` · Log `8.00 MB`
 - **Tổng số đối tượng:** 3 Schemas · **31 Tables** · **301 Columns** · 31 PKs · 26 FKs · 11 UQs · 2 CHECKs · 107 DEFAULTs · **68 Indexes** · **47 SPs** · 3 Views · 0 Functions · 1 Triggers · 4 TVPs · 0 RLS Policies.

@@ -17,7 +17,7 @@ flowchart TB
 
     GW --> ID & SET & CAT & INV & ORD & PUR & CRM & PLT & ACC
 
-    subgraph SQL_INSTANCE["Microsoft SQL Server 2019 Express (ADMIN) — Database-per-Service"]
+    subgraph SQL_INSTANCE["Microsoft SQL Server 2019+ — Database-per-Service"]
         DB_ID[("Shop_IdentityDb<br/>31 tables | iam, msg")]
         DB_SET[("Shop_SettingsDb<br/>10 tables | cfg")]
         DB_CAT[("Shop_CatalogDb<br/>17 tables | cat, sec RLS")]

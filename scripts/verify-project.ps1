@@ -106,7 +106,7 @@ if ($null -ne $manifest) {
     }
 }
 
-# Gate 4: Zero Inline T-SQL Rule (Rules.md)
+# Gate 4: Zero Inline T-SQL Rule (100% Stored Procedures)
 Write-Host "[4/7] Checking Zero Inline T-SQL rule across API/**/*.cs..." -ForegroundColor Cyan
 $csFiles = Get-ChildItem -Path (Join-Path $root "API") -Recurse -Filter "*.cs" | Where-Object { $_.FullName -notmatch '[\\/](bin|obj)[\\/]' }
 $sqlHits = $csFiles | Select-String -Pattern '(?i)\b(SELECT\s+.+\s+FROM|INSERT\s+INTO|UPDATE\s+[a-z0-9_.\[\]]+\s+SET|DELETE\s+FROM|MERGE\s+INTO)\b'

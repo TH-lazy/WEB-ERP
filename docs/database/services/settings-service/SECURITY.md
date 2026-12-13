@@ -7,7 +7,7 @@
 
 ## 27. Security & Sensitive Data Inventory (1 cột nhạy cảm)
 - **Xác thực ứng dụng:** JWT Bearer (`AddErpSecurity`) + `DynamicPermissionPolicyProvider` + `PermissionAuthorizationHandler`.
-- **Xác thực kết nối DB:** Local dùng Windows Integrated Security (`ADMIN`); Docker Compose dùng `sa` (**vi phạm Least Privilege** — 0 SQL user/role riêng theo service).
+- **Xác thực kết nối DB:** Local dùng Windows Integrated Security (protected shared SQL); Docker Compose dùng `sa` (**vi phạm Least Privilege** — 0 SQL user/role riêng theo service).
 | Table | Column | Classification | Current Protection |
 | --- | --- | --- | --- |
 | cfg.SettingDefinitions | DisplayName | Internal-Confidential / PII | Application RBAC + Tenant Filter |

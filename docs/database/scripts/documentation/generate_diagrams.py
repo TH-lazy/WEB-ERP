@@ -64,7 +64,7 @@ def write_architecture_mmds(canonical: dict):
 
     GW --> ID & SET & CAT & INV & ORD & PUR & CRM & PLT & ACC
 
-    subgraph SQL_INSTANCE["Microsoft SQL Server 2019 Express (ADMIN) — Database-per-Service"]
+    subgraph SQL_INSTANCE["Microsoft SQL Server 2019+ — Database-per-Service"]
         DB_ID[("Shop_IdentityDb<br/>31 tables | iam, msg")]
         DB_SET[("Shop_SettingsDb<br/>10 tables | cfg")]
         DB_CAT[("Shop_CatalogDb<br/>17 tables | cat, sec RLS")]
@@ -203,8 +203,8 @@ def write_architecture_mmds(canonical: dict):
 
     # 6. storage-topology.mmd
     (DIAGRAMS_DIR / "storage-topology.mmd").write_text("""flowchart TB
-    subgraph LOCAL["Local Runtime Environment (ADMIN — VERIFIED_RUNTIME)"]
-        SQL19["SQL Server 2019 Express (15.0.2000.5)<br/>Recovery: SIMPLE | Collation: SQL_Latin1_General_CP1_CI_AS<br/>9 Online DBs | Total Data: ~592 MB | Total Log: ~1,096 MB"]
+    subgraph LOCAL["Local Runtime Environment (Local — VERIFIED_RUNTIME)"]
+        SQL19["SQL Server 2019+ (2019+)<br/>Recovery: SIMPLE | Collation: SQL_Latin1_General_CP1_CI_AS<br/>9 Online DBs | Total Data: ~592 MB | Total Log: ~1,096 MB"]
         LOCAL_FS["Local Disk Storage<br/>PlatformService/Storage/Uploads<br/>QA/artifacts/evidence & qa-state.json"]
         MEM["In-Process IMemoryCache<br/>(Identity, Product, Settings, Platform, Accounting)"]
     end
@@ -369,7 +369,7 @@ def build_system_arch_svg(canonical: dict) -> str:
     w, h = 1360, 820
     out = [SVG_HEADER.format(w=w, h=h)]
     out.append('<text x="30" y="38" class="title">ERP ELITE — Kiến trúc Cơ sở Dữ liệu Tổng thể (AS-IS Verified Runtime &amp; Source)</text>')
-    out.append('<text x="30" y="58" class="subtitle">Database-per-Service trên SQL Server 2019 Express (ADMIN) | 9 ERP DBs Online + 1 Isolated QA DB | Dapper + 100% Stored Procedures</text>')
+    out.append('<text x="30" y="58" class="subtitle">Database-per-Service trên SQL Server 2019+ | 9 ERP DBs Online + 1 Isolated QA DB | Dapper + 100% Stored Procedures</text>')
 
     # Edge layer
     out.append('<rect x="30" y="78" width="1300" height="62" rx="8" fill="#EDF2F7" stroke="#CBD5E0" stroke-width="1.5"/>')
@@ -388,7 +388,7 @@ def build_system_arch_svg(canonical: dict) -> str:
     gap = 7
     start_x = 30
     out.append('<rect x="20" y="158" width="1320" height="340" rx="10" fill="#F7FAFC" stroke="#CBD5E0" stroke-width="1.5"/>')
-    out.append('<text x="35" y="180" class="sec-hdr">9 Core Microservices (.NET 8 + Dapper) &amp; 9 Dedicated SQL Server Databases (VERIFIED_RUNTIME on ADMIN)</text>')
+    out.append('<text x="35" y="180" class="sec-hdr">9 Core Microservices (.NET 8 + Dapper) &amp; 9 Dedicated SQL Server Databases (VERIFIED_RUNTIME on protected shared SQL)</text>')
 
     for idx, s in enumerate(core):
         x = start_x + idx * (col_w + gap)

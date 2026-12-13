@@ -15,13 +15,13 @@
 | Rule Code | Module | Ver | Origin | Severity | Status / Conflict | Formula / Core Invariant |
 |---|---|---|---|---|---|---|
 | `BR-IAM-01` | IAM | 1.0 | `APPROVED_BUSINESS_RULE` | S0 | `APPROVED` | `PasswordHash LIKE 'PBKDF2$%'` |
-| `BR-IAM-02` | IAM | 1.0 | `APPROVED_BUSINESS_RULE` | S0 | `APPROVED` | `AccountType=='CUSTOMER' => HTTP 403` on Admin/QA |
+| `BR-IAM-02` | IAM | 1.0 | `APPROVED_BUSINESS_RULE` | S0 | `APPROVED` | `AccountType=='CUSTOMER' => HTTP 403` on protected shared SQL instance/QA |
 | `BR-IAM-03` | IAM | 1.1 | `CODE_DERIVED_RULE` | S0 | **CONFLICT (`BUG-DB-01`)** | SQL RLS must fail closed when `SESSION_CONTEXT('OrganizationId') IS NULL` (currently returns 43,235 rows!) |
 | `BR-CAT-01` | CATALOG | 1.0 | `DATABASE_CONSTRAINT` | S1 | `APPROVED` | `UNIQUE(OrganizationId, SkuCode)` & Barcode |
 | `BR-CAT-02` | CATALOG | 1.0 | `APPROVED_BUSINESS_RULE` | S0 | `APPROVED` | `UnitPrice >= 0` & server-authoritative checkout price (`BUG-FIN-01`) |
 | `BR-INV-01` | INVENTORY | 1.0 | `DATABASE_CONSTRAINT` | S0 | `APPROVED` | `QtyOnHand >= 0, QtyReserved >= 0, QtyReserved <= QtyOnHand` |
 | `BR-INV-02` | INVENTORY | 1.1 | `APPROVED_BUSINESS_RULE` | S0 | **CONFLICT (`BUG-FIN-05`)** | Zero-cost inbound must not dilute MWAC (`11` live stocked rows have `AvgCost=0`) |
-| `BR-INV-03` | INVENTORY | 1.0 | `CODE_DERIVED_RULE` | S1 | `APPROVED` | Outbox messages drained idempotently (`18` stuck `Pending` on `ADMIN`) |
+| `BR-INV-03` | INVENTORY | 1.0 | `CODE_DERIVED_RULE` | S1 | `APPROVED` | Outbox messages drained idempotently (`18` stuck `Pending` on protected shared SQL instance) |
 | `BR-ORD-01` | ORDER | 1.2 | `APPROVED_BUSINESS_RULE` | S0 | **CONFLICT (`BUG-FIN-03`)** | VAT rate unit mismatch (`0.10` fraction vs `10` percent -> `-99%` tax drift!) |
 | `BR-ORD-02` | ORDER | 1.1 | `CODE_DERIVED_RULE` | S1 | **CONFLICT (`BUG-ORD-01`)** | Partial return MUST transition to `PARTIALLY_RETURNED`, not `RETURNED` |
 | `BR-ORD-03` | ORDER | 1.0 | `APPROVED_BUSINESS_RULE` | S0 | **CONFLICT (`BUG-FIN-00`)** | `SalesOrderLines.UnitCostSnapshot IS NOT NULL` (`12/12` live rows are `NULL`, triggering 70% fallback COGS!) |

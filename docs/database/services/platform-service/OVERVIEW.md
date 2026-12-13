@@ -15,7 +15,7 @@ Quản lý gói thuê bao SaaS (sub.Plans, sub.TenantSubscriptions), trung tâm 
 
 ## 4. Database Overview
 - **Database ID:** `DB-PLATFORM` | **Database Name:** `Shop_PlatformDb`
-- **DBMS:** Microsoft SQL Server `15.0.2000.5` (Express Edition (64-bit))
+- **DBMS:** Microsoft SQL Server `2019+` (Express Edition (64-bit))
 - **Compatibility Level:** `150` | **Collation:** `SQL_Latin1_General_CP1_CI_AS` | **Recovery Model:** `SIMPLE`
 - **Dung lượng cấp phát (Runtime):** Data `8.00 MB` · Log `8.00 MB`
 - **Tổng số đối tượng:** 6 Schemas · **8 Tables** · **88 Columns** · 8 PKs · 3 FKs · 3 UQs · 0 CHECKs · 48 DEFAULTs · **14 Indexes** · **14 SPs** · 0 Views · 0 Functions · 0 Triggers · 0 TVPs · 0 RLS Policies.

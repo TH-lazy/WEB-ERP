@@ -12,7 +12,7 @@ namespace OrderService.Services
 {
     /// <summary>
     /// Tầng Application Service cho V15.0 F&B Full-Service (FloorPlan, OpenTab, Split/Merge, KDS, QR Menu & BOM Backflush).
-    /// Tuân thủ kiến trúc 4 lớp (Rules.md): Validate Input -> Server Price/Modifier Resolution -> Repository SP -> Inter-service Saga/Outbox.
+    /// Tuân thủ kiến trúc 4 lớp: Validate Input -> Server Price/Modifier Resolution -> Repository SP -> Inter-service Saga/Outbox.
     /// </summary>
     public class FnbDiningAppService
     {

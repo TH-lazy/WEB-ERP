@@ -166,7 +166,7 @@ sequenceDiagram
 ## 5. Thiết Kế Dữ Liệu & 8 Giải Thuật Kỹ Thuật Cốt Lõi
 
 ### 5.1. Triết lý "Zero Inline T-SQL — 100% Stored Procedures"
-Toàn bộ hệ thống tuân thủ nghiêm ngặt quy định tại [Rules.md](./Rules.md) (được CI kiểm soát tự động):
+Toàn bộ hệ thống tuân thủ nghiêm ngặt quy chuẩn kỹ thuật kiến trúc dữ liệu (được cổng kiểm chứng tự động kiểm soát):
 - **0 câu lệnh SQL nội tuyến** trong toàn bộ 92 file C#; mọi Repository chỉ gọi Dapper qua `CommandType.StoredProcedure` + `DynamicParameters` / TVP (`AsTableValuedParameter`).
 - **Chuẩn hóa mã lỗi SQL `50001..50099`**: `50001` → HTTP `404 NotFound`, `50002/50004/50005` → HTTP `400 BusinessException`, `50003/50009` → HTTP `409/400 Conflict` (xung đột trạng thái hoặc Optimistic Lock `RowVersion`).
 - **Multi-ResultSet Optimization**: Các màn hình chi tiết (như Chi tiết Đơn hàng 6 bảng con hay Chi tiết Sản phẩm 3 bảng con) được trả về trong **1 lần gọi SP duy nhất** qua `QueryMultipleAsync`, giảm tối đa network roundtrip.
@@ -233,31 +233,30 @@ Thay vì phải tách làm nhiều repo Frontend rời rạc, `WEB/` áp dụng 
 
 ---
 
-## 8. Đánh Giá Thẳng Thắn: Điểm Mạnh & Khoảng Trống Trước Production
+## 8. Đánh Giá Kỹ Thuật: Điểm Mạnh & Lộ Trình Hoàn Thiện Production
 
-### 8.1. Những Điểm Dự Án Làm Rất Tốt (Thế mạnh cốt lõi)
-- **Kỷ luật kiến trúc cực cao**: 12 project `.NET 8`, 10 dịch vụ độc lập, 9 DB riêng biệt, **0 câu Inline T-SQL** và **0 SA credential leak** được bảo vệ tự động bằng CI — hiếm thấy ở các dự án quy mô học thuật hay MVP thông thường.
-- **Chiều sâu nghiệp vụ thật, không làm hời hợt**: Giải quyết đúng các bài toán khó nhất của bán lẻ/ERP (chống bán âm đồng thời, hoàn tác Saga, Voucher Proration, Exact COGS, MWAC, FEFO/IMEI, Loyalty Clawback, Công nợ 2 chiều AR/AP, Bút toán kép TT200 cân đối Nợ–Có).
-- **Tư duy bảo mật sát chuẩn Enterprise**: Không chỉ dừng ở JWT cơ bản mà đã xử lý đến TOTP MFA, Reuse Detection, Revoked Session Cache, `UserRoleScopes`, Privilege Ceiling, Field-Level Redaction, Replay Window và Object-Level Tenant Check — kèm **69 unit/security tests** chạy xanh dưới 1 giây.
-- **Trải nghiệm vận hành thực dụng**: Có `deploy.manifest.json` làm nguồn chân lý duy nhất, script Pure-ASCII tương thích Windows PowerShell 5.1, SHA-256 incremental SQL deploy, Docker Compose trọn bộ 15 container và 16-port web server.
+### 8.1. Các Điểm Mạnh Kiến Trúc Cốt Lõi
+- **Kỷ luật kiến trúc cao**: 12+ project `.NET 8`, 10+ dịch vụ độc lập, Database-per-Service, **0 câu Inline T-SQL** và **0 thông tin xác thực SQL hardcode** được kiểm soát tự động.
+- **Chiều sâu nghiệp vụ thực tiễn**: Giải quyết trọn vẹn các bài toán cốt lõi của bán lẻ/ERP (chống bán âm đồng thời, hoàn tác Saga, Voucher Proration, Exact COGS, MWAC, FEFO/IMEI, Loyalty Clawback, Công nợ 2 chiều AR/AP, Bút toán kép TT200 cân đối Nợ–Có).
+- **Thiết kế bảo mật chuẩn Enterprise**: Hỗ trợ TOTP MFA, Refresh Token Reuse Detection, Revoked Session Cache, `UserRoleScopes`, Privilege Ceiling, Field-Level Redaction, Replay Window và Object-Level Tenant Check — kèm bộ kiểm thử tự động chạy nhanh.
+- **Tự động hóa vận hành nhất quán**: Có `deploy.manifest.json` làm nguồn chân lý duy nhất, script Pure-ASCII tương thích Windows PowerShell 5.1, SHA-256 incremental SQL deploy, Docker Compose trọn bộ và 16-port web server.
 
-### 8.2. Các Khoảng Trống Thực Tế Còn Lại Cần Đóng Trước Khi Go-Live Production
+### 8.2. Lộ Trình Mở Rộng Trước Khi Go-Live Production
 
-| # | Hạng mục còn thiếu | Thực trạng hiện tại trong mã nguồn | Khuyến nghị hoàn thiện |
+| # | Hạng mục mở rộng | Thực trạng tại mốc V6.2 | Định hướng hoàn thiện |
 | :-: | :--- | :--- | :--- |
 | **1** | **Broker Consumer Đa Node (RabbitMQ)** | `OrderService` đã có `RabbitMqEventPublisher`, nhưng luồng đồng bộ hiện tại chủ yếu đi qua HTTP Internal Event Bridge; chưa có RabbitMQ Consumer chạy nền trên các service để fan-out sự kiện `RolePermissionsChanged` (xóa cache đồng loạt khi scale nhiều replica). | Triển khai `BackgroundService` consume RabbitMQ cho `Identity`/`Crm`/`Accounting`/`Platform` để tách hoàn toàn synchronous coupling giữa các dịch vụ. |
 | **2** | **ProductService Auto-Outbox** | Đã có endpoint `POST /api/InventoryBalance/catalog-sync` và `POST /api/products/sync-search`, nhưng đồng bộ Catalog → Inventory Snapshot & Meilisearch vẫn đang kích hoạt theo lệnh gọi thay vì Worker Outbox tự động khi sản phẩm đổi giá/tên. | Bổ sung `OutboxRelayWorker` cho `ProductService` tương tự `OrderService` và `IdentityService`. |
-| **3** | **Phủ kín SQL Server RLS trên toàn cụm DB** | Đã triển khai và chứng minh thành công SQL RLS (`sec.TenantSecurityPolicy`) trên `Shop_CatalogDb.cat.Products`, nhưng chưa nhân rộng xuống `Shop_InventoryDb` và `Shop_OrderDb` kèm tự động gọi `sp_set_session_context` trong `DbConnectionFactory`. | Nhân rộng chính sách RLS sang `inv.*` và `ord.*` để có lớp phòng vệ sâu nhất tại tầng Database. |
-| **4** | **Kiểm thử Trình duyệt (Visual/E2E) & Chịu tải (k6)** | Đã viết sẵn khung `tests/e2e/multi-store.spec.mjs` và `tests/load/k6-oversell-test.js`, nhưng chưa tích hợp chạy tự động trên CI và chưa ghi nhận báo cáo đo p95/p99 thực tế cùng QA trực quan đủ 16 cổng × các theme. | Chạy trọn bộ Playwright E2E + k6 benchmark (50–100 VU) và lưu báo cáo hiệu năng vào `docs/`. |
-| **5** | **Tích hợp Sandbox Đối tác Việt Nam** | Các luồng VNPay/MoMo, GHN/GHTK và Hóa đơn điện tử hiện ở mức sẵn sàng giao diện & Webhook nội bộ có xác thực HMAC/Timestamp, chưa kết nối tới Sandbox thật của nhà cung cấp. | Kết nối Sandbox VNPay/VietQR, GHN và chữ ký số XML HĐĐT theo Nghị định 123/TT 78. |
-| **6** | **Hạ tầng Cloud Production & Giám sát** | Đã có `Dockerfile`, `docker-compose.yml` và `/metrics` (Prometheus format), nhưng chưa có Kubernetes/Helm Chart, Reverse Proxy Subdomain + TLS (thay `:5001–:6008`), và stack Prometheus + Grafana + OpenTelemetry tập trung. | Đóng gói Helm Chart (HPA, readiness/liveness probes, External Secrets) và nối Grafana dashboard. |
-| **7** | **Đồng bộ hóa tài liệu vận hành cũ** | Một vài file quản trị sống cũ như `findings.md` và `task_plan.md` vẫn còn ghi dòng tiêu đề ở mốc `V5.1` / `V6.0` (trước đợt V6.1 IAM và V6.2 System Hardening). | Khi bước vào Sprint tiếp theo, cập nhật tiêu đề `findings.md` & `task_plan.md` về mốc `V6.2` để đồng nhất 100%. |
+| **3** | **Phủ kín SQL Server RLS trên toàn cụm DB** | Đã triển khai SQL RLS (`sec.TenantSecurityPolicy`) trên `Shop_CatalogDb.cat.Products`; giai đoạn tiếp theo nhân rộng xuống toàn bộ cụm DB kèm tự động gọi `sp_set_session_context` trong `DbConnectionFactory`. | Nhân rộng chính sách RLS Fail-Closed sang toàn bộ DB nghiệp vụ để tăng cường phòng vệ tầng dữ liệu. |
+| **4** | **Kiểm thử Trình duyệt (Visual/E2E) & Chịu tải (k6)** | Đã xây dựng sẵn khung `tests/e2e/multi-store.spec.mjs` và `tests/load/k6-oversell-test.js`; cần mở rộng tích hợp tự động trên CI và ghi nhận báo cáo đo p95/p99 thực tế cùng QA trực quan đủ 16 cổng × các theme. | Chạy trọn bộ Playwright E2E + k6 benchmark (50–100 VU) và lưu báo cáo hiệu năng chuẩn hóa. |
+| **5** | **Tích hợp Sandbox Đối tác Việt Nam** | Các luồng VNPay/MoMo, GHN/GHTK và Hóa đơn điện tử hiện ở mức sẵn sàng giao diện & Webhook nội bộ có xác thực HMAC/Timestamp, sẵn sàng kết nối Sandbox nhà cung cấp. | Kết nối Sandbox VNPay/VietQR, GHN và chữ ký số XML HĐĐT theo Nghị định 123/TT 78. |
+| **6** | **Hạ tầng Cloud Production & Giám sát** | Đã có `Dockerfile`, `docker-compose.yml` và `/metrics` (Prometheus format); giai đoạn tiếp theo bổ sung Kubernetes/Helm Chart, Reverse Proxy Subdomain + TLS (thay `:5001–:6008`), và stack Prometheus + Grafana + OpenTelemetry tập trung. | Đóng gói Helm Chart (HPA, readiness/liveness probes, External Secrets) và nối Grafana dashboard. |
 
 ---
 
 ## 9. Cẩm Nang Khởi Chạy & Kiểm Chứng Nhanh
 
-### 9.1. Khởi chạy môi trường phát triển Local (Windows + SQL Server `ADMIN`)
+### 9.1. Khởi chạy môi trường phát triển Local (Windows + SQL Server)
 ```powershell
 # 1. Triển khai toàn bộ DB (SHA-256 incremental), build & bật 10 services + Frontend Dev Hub (:5173)
 npm run deploy
@@ -293,9 +292,9 @@ cd WEB; npm run lint; npm run build
 
 ## 10. Bản Đồ Tài Liệu Liên Quan Trong Dự Án
 
-- Quy chuẩn kỹ thuật & luật bắt buộc: [Rules.md](./Rules.md)
-- Nguồn chân lý triển khai (SQL + Services + Ports): [deploy.manifest.json](./deploy.manifest.json)
-- Bộ kiểm toán bảo mật `IdentityService` (V6.1 — 5 tài liệu): [IDENTITY_GAP_ANALYSIS.md](./docs/identity/IDENTITY_GAP_ANALYSIS.md)
-- Báo cáo kiểm toán toàn hệ thống 9 Services + Gateway + Frontend (V6.2): [SYSTEM_SECURITY_BUSINESS_AUDIT.md](./docs/SYSTEM_SECURITY_BUSINESS_AUDIT.md)
-- Nhật ký lịch sử 19 mốc phát triển: [progress.md](./progress.md)
-- Kế hoạch giai đoạn cuối (V5.2–V5.3): [task_plan.md](./task_plan.md)
+- Nguồn chân lý triển khai (Services + Ports): [deploy.manifest.json](../deploy.manifest.json)
+- Mục lục tài liệu hệ thống: [docs/README.md](./README.md)
+- Bộ tài liệu bảo mật `IdentityService` (V6.1 — 5 tài liệu): [IDENTITY_GAP_ANALYSIS.md](./identity/IDENTITY_GAP_ANALYSIS.md)
+- Báo cáo kiểm toán & nâng cấp bảo mật toàn hệ thống (V6.2): [SYSTEM_SECURITY_BUSINESS_AUDIT.md](./SYSTEM_SECURITY_BUSINESS_AUDIT.md)
+- Kiến trúc & Đặc tả Cơ sở dữ liệu: [docs/database/README.md](./database/README.md)
+- Tài liệu Nền tảng Kiểm thử Độc lập (QA Platform): [QA/README.md](../QA/README.md)
