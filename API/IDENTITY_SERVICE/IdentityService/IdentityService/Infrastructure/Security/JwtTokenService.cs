@@ -116,10 +116,7 @@ namespace IdentityService.Infrastructure.Security
             }
             else
             {
-                const string devFallbackKey = "ERP_ELITE_DEV_SECRET_KEY_CHANGE_IN_PRODUCTION_32CHARS_MIN!";
-                var secret = _config["Jwt:SecretKey"]
-                    ?? Environment.GetEnvironmentVariable("ERP_JWT_SECRET")
-                    ?? devFallbackKey;
+                var secret = ERP.BuildingBlocks.Security.Authorization.ErpSecurityExtensions.ResolveJwtSigningSecret(_config);
                 var key = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(secret)) { KeyId = "erp-hs256-v1" };
                 creds = new SigningCredentials(key, SecurityAlgorithms.HmacSha256);
             }

@@ -8,7 +8,7 @@ using OrderService.Services;
 namespace OrderService.Controllers
 {
     /// <summary>
-    /// HTTP Adapter mỏng (chuẩn 4 tầng Rules.md) cho V15.0 F&B FloorPlan, OpenTab, Split/Merge, KDS & Public QR Menu.
+    /// HTTP Adapter mỏng (kiến trúc 4 tầng) cho V15.0 F&B FloorPlan, OpenTab, Split/Merge, KDS & Public QR Menu.
     /// </summary>
     [ApiController]
     public class FnbDiningController : ControllerBase

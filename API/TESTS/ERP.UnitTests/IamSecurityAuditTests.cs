@@ -248,5 +248,27 @@ namespace ERP.UnitTests
             Assert.Equal("CUSTOMER", jwt.Claims.First(c => c.Type == "account_type").Value);
             Assert.Equal(orgId.ToString(), jwt.Claims.First(c => c.Type == "org_id").Value);
         }
+
+        [Fact]
+        public void T19_JwtSecretResolution_FailsClosedInProductionAndWorksInDevelopment()
+        {
+            var prevEnv = Environment.GetEnvironmentVariable("ERP_JWT_SECRET");
+            try
+            {
+                Environment.SetEnvironmentVariable("ERP_JWT_SECRET", null);
+                var emptyCfg = new ConfigurationBuilder().Build();
+
+                Assert.Throws<InvalidOperationException>(() =>
+                    ErpSecurityExtensions.ResolveJwtSigningSecret(emptyCfg, environmentName: "Production"));
+
+                var devSecret = ErpSecurityExtensions.ResolveJwtSigningSecret(emptyCfg, environmentName: "Development");
+                Assert.False(string.IsNullOrWhiteSpace(devSecret));
+                Assert.True(System.Text.Encoding.UTF8.GetByteCount(devSecret) >= 32);
+            }
+            finally
+            {
+                Environment.SetEnvironmentVariable("ERP_JWT_SECRET", prevEnv);
+            }
+        }
     }
 }

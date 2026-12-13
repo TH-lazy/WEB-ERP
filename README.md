@@ -9,7 +9,7 @@
 [![Vite 8](https://img.shields.io/badge/Vite-8-646CFF?style=flat-square&logo=vite&logoColor=white)](https://vite.dev/)
 [![SQL Server](https://img.shields.io/badge/SQL%20Server-100%25%20Stored%20Procedures-CC2927?style=flat-square&logo=microsoftsqlserver&logoColor=white)](#data--concurrency-architecture)
 [![Microservices](https://img.shields.io/badge/Architecture-11%20Runtime%20Services-0F766E?style=flat-square)](#system-architecture)
-[![Tests](https://img.shields.io/badge/xUnit%20Tests-170%2B%20Cases-16A34A?style=flat-square)](#verification--testing)
+[![Tests](https://img.shields.io/badge/xUnit%20Tests-334%20Passing-16A34A?style=flat-square)](#verification--testing)
 [![Docker](https://img.shields.io/badge/Docker-Compose%20Ready-2496ED?style=flat-square&logo=docker&logoColor=white)](#run-with-docker-compose)
 
 *A production-oriented microservices platform powering multi-industry retail, POS, warehouse operations, F&B dining/KDS, formula-based pricing, and TT200 double-entry accounting from a single cohesive architecture.*
@@ -31,7 +31,7 @@
 | **Data Isolation** | **Database-per-Service** architecture with zero cross-database foreign keys and multi-tenant `OrganizationId` isolation |
 | **Frontend Surfaces** | **React 19 + Vite 8** SPA (**14 domain modules**, custom CSS design tokens) serving **8 Storefronts**, **8 Admin Portals**, **Handheld Offline-First PWA**, **Customer Display**, and **Live Price Board** |
 | **Industry Coverage** | **8 specialized retail & service verticals** (Mobile, PC & Gear, Appliances, Fashion, Footwear, Fine Jewelry, Beauty & Spa, Gourmet F&B) |
-| **Quality Assurance** | **170+ xUnit tests** in `ERP.UnitTests` + decoupled **Autonomous QA Platform (`QA/`)** with Playwright E2E, financial oracles, and k6 load testing |
+| **Quality Assurance** | **334 passing xUnit tests** in `ERP.UnitTests` + decoupled **Autonomous QA Platform (`QA/`)** with Playwright E2E, financial oracles, and k6 load testing |
 
 ---
 
@@ -177,7 +177,7 @@ One compiled frontend bundle serves **8 specialized brands** across **16 isolate
 
 ```text
 .
-├── API/                  # 11 .NET 8 services, ERP.BuildingBlocks & ERP.UnitTests (170+ tests)
+├── API/                  # 11 .NET 8 services, ERP.BuildingBlocks & ERP.UnitTests (334 tests)
 ├── WEB/                  # React 19 + Vite 8 frontend (14 modules, custom design tokens, PWA)
 ├── QA/                   # Decoupled Autonomous QA Platform (API, Worker, Web UI, Playwright, k6)
 ├── docs/                 # System architecture, user manual (with screenshots), security & DB specs
@@ -219,7 +219,7 @@ One compiled frontend bundle serves **8 specialized brands** across **16 isolate
 # Build full .NET 8 solution (Release)
 dotnet build API/ERP_ELITE.sln -c Release
 
-# Run backend unit & domain test suite (170+ xUnit tests)
+# Run backend unit & domain test suite (334 xUnit tests)
 dotnet test API/TESTS/ERP.UnitTests/ERP.UnitTests.csproj -c Release --no-build
 
 # Lint & build React 19 frontend

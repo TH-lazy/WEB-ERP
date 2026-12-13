@@ -369,8 +369,18 @@ namespace OrderService.Services
 
             var enforceHmac = _config.GetValue("Webhook:EnforceHmac", true);
             var hmacSecret = _config["Webhook:SecretKey"]
-                ?? Environment.GetEnvironmentVariable("ERP_WEBHOOK_HMAC_SECRET")
-                ?? "ERP_ELITE_WEBHOOK_HMAC_SECRET_DEV";
+                ?? Environment.GetEnvironmentVariable("ERP_WEBHOOK_HMAC_SECRET");
+
+            if (string.IsNullOrWhiteSpace(hmacSecret))
+            {
+                var envName = Environment.GetEnvironmentVariable("ASPNETCORE_ENVIRONMENT") ?? "Production";
+                if (!string.Equals(envName, "Development", StringComparison.OrdinalIgnoreCase))
+                    throw new UnauthorizedException("Webhook HMAC secret chưa được cấu hình (Webhook:SecretKey / ERP_WEBHOOK_HMAC_SECRET).");
+
+                hmacSecret = Convert.ToHexString(
+                    System.Security.Cryptography.SHA256.HashData(
+                        System.Text.Encoding.UTF8.GetBytes($"{Environment.MachineName}|webhook-hmac|erp-elite-local-dev-only")));
+            }
 
             if (!string.IsNullOrWhiteSpace(headerSignature))
             {

@@ -369,34 +369,58 @@ namespace ERP.BuildingBlocks.Security.Authorization
 
     public static class ErpSecurityExtensions
     {
-        private const string DevFallbackKey = "ERP_ELITE_DEV_SECRET_KEY_CHANGE_IN_PRODUCTION_32CHARS_MIN!";
+        private static string ComputeLocalDevKey(string scope)
+        {
+            var seed = $"{Environment.MachineName}|{scope}|erp-elite-local-dev-only";
+            return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(seed)));
+        }
+
+        public static string ResolveJwtSigningSecret(
+            IConfiguration configuration,
+            string? environmentName = null,
+            bool allowEmptyWhenRsaConfigured = false)
+        {
+            var envName = environmentName
+                ?? Environment.GetEnvironmentVariable("ASPNETCORE_ENVIRONMENT")
+                ?? Environment.GetEnvironmentVariable("DOTNET_ENVIRONMENT")
+                ?? "Production";
+
+            var cfgSecret = configuration["Jwt:SecretKey"];
+            if (!string.IsNullOrWhiteSpace(cfgSecret))
+                return cfgSecret.Trim();
+
+            var envSecret = Environment.GetEnvironmentVariable("ERP_JWT_SECRET");
+            if (!string.IsNullOrWhiteSpace(envSecret))
+                return envSecret.Trim();
+
+            var isDev = string.Equals(envName.Trim(), "Development", StringComparison.OrdinalIgnoreCase);
+            if (!isDev)
+            {
+                if (allowEmptyWhenRsaConfigured && !string.IsNullOrWhiteSpace(configuration["Jwt:RsaPublicKeyPem"]))
+                    return string.Empty;
+
+                throw new InvalidOperationException(
+                    "JWT signing secret is required outside Development. Configure Jwt:SecretKey, ERP_JWT_SECRET, or Jwt:RsaPublicKeyPem.");
+            }
+
+            return ComputeLocalDevKey("jwt-hs256");
+        }
 
         public static IServiceCollection AddErpSecurity(this IServiceCollection services, IConfiguration configuration)
         {
-            var envName = Environment.GetEnvironmentVariable("ASPNETCORE_ENVIRONMENT") ?? "Production";
-            var cfgSecret = configuration["Jwt:SecretKey"];
-            var envSecret = Environment.GetEnvironmentVariable("ERP_JWT_SECRET");
-            var jwtSecret = !string.IsNullOrWhiteSpace(cfgSecret)
-                ? cfgSecret.Trim()
-                : (!string.IsNullOrWhiteSpace(envSecret) ? envSecret.Trim() : DevFallbackKey);
-            if (Encoding.UTF8.GetByteCount(jwtSecret) < 16)
+            var jwtSecret = ResolveJwtSigningSecret(configuration, allowEmptyWhenRsaConfigured: true);
+            if (!string.IsNullOrEmpty(jwtSecret) && Encoding.UTF8.GetByteCount(jwtSecret) < 16)
                 throw new InvalidOperationException("JWT SecretKey phải dài tối thiểu 16 bytes (128-bit) để ký HS256 an toàn.");
-            if (!string.Equals(envName, "Development", StringComparison.OrdinalIgnoreCase)
-                && string.Equals(jwtSecret, DevFallbackKey, StringComparison.Ordinal)
-                && string.IsNullOrWhiteSpace(configuration["Jwt:RsaPublicKeyPem"]))
-            {
-                // Cho phép chạy unit test / container local nếu chưa set env, nhưng cảnh báo mạnh trong log startup
-                Console.Error.WriteLine("[SECURITY WARNING] Đang dùng DevFallbackKey cho JWT. Hãy cấu hình biến môi trường ERP_JWT_SECRET hoặc Jwt:RsaPublicKeyPem cho Production!");
-            }
 
             var issuer = configuration["Jwt:Issuer"] ?? "ERP.ELITE.Identity";
             var audience = configuration["Jwt:Audience"] ?? "ERP.ELITE.Clients";
             var validAudiences = new[] { audience, "erp.internal" };
 
-            var signingKeys = new List<SecurityKey>
+            var signingKeys = new List<SecurityKey>();
+            if (!string.IsNullOrEmpty(jwtSecret))
             {
-                new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtSecret)) { KeyId = "erp-hs256-v1" }
-            };
+                signingKeys.Add(new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtSecret)) { KeyId = "erp-hs256-v1" });
+            }
 
             var rsaPem = configuration["Jwt:RsaPublicKeyPem"];
             if (!string.IsNullOrWhiteSpace(rsaPem))
