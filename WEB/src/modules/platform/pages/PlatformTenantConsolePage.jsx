@@ -23,7 +23,8 @@ const INDUSTRY_OPTIONS = [
   { code: 'IND-FOOTWEAR', name: 'Giày dép & Túi xách' },
   { code: 'IND-JEWELRY', name: 'Vàng bạc & Đá quý' },
   { code: 'IND-BEAUTY', name: 'Mỹ phẩm & Chăm sóc da' },
-  { code: 'IND-FNB', name: 'Thực phẩm & Đồ uống (F&B)' },
+  { code: 'IND-FNB', name: 'Nhà hàng, Cafe & Đồ uống (F&B)' },
+  { code: 'IND-GROCERY', name: 'Siêu thị & Tạp hóa (FMCG)' },
 ];
 
 const STOREFRONT_MODES = [
@@ -33,7 +34,15 @@ const STOREFRONT_MODES = [
   { value: 'DISABLED', label: 'Tắt Storefront (Chỉ dùng ERP/POS)' },
 ];
 
-const PLAN_OPTIONS = ['STARTER', 'GROWTH', 'ENTERPRISE'];
+const PLAN_OPTIONS = [
+  'PKG_SINGLE_STD',
+  'PKG_SINGLE_PRO',
+  'PKG_CHAIN_SINGLE_IND',
+  'PKG_CHAIN_MULTI_IND',
+  'STARTER',
+  'GROWTH',
+  'ENTERPRISE',
+];
 
 const INITIAL_WIZARD = {
   organizationCode: '',

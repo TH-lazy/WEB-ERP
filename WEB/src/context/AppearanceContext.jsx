@@ -25,6 +25,7 @@ const ORG_ACCENT_MAP = {
   'STORE-JEWELRY': 'gold',
   'STORE-BEAUTY': 'plum',
   'STORE-FNB': 'emerald',
+  'STORE-GROCERY': 'emerald',
   'ORG-MEGAMALL': 'cobalt',
   'ORG-TECHZONE': 'cyan',
   'ORG-FRESHMART': 'emerald',
@@ -39,6 +40,7 @@ const INDUSTRY_DEFAULT_THEME = {
   'IND-FOOTWEAR': 'light',
   'IND-BEAUTY': 'light',
   'IND-FNB': 'light',
+  'IND-GROCERY': 'light',
 };
 
 const DEFAULT_FEATURE_MAP = {

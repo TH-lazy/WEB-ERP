@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { AlertCircle, Calendar, CheckCircle, Plus, RefreshCw, Send, Trash2, Truck } from 'lucide-react';
 import { purchaseService } from '../../../services/purchaseService';
 import { inventoryService } from '../../../services/inventoryService';
+import { catalogService } from '../../../services/catalogService';
 import { useTenantAuth } from '../../../context/TenantAuthContext';
 import Pagination from '../../../components/Pagination';
 import { formatVnd } from '../../../data/multiIndustrySeed';
@@ -22,28 +23,23 @@ function PurchaseOrder() {
   const [notes, setNotes] = useState('Giao hàng trong giờ hành chính, kèm hóa đơn GTGT để đối soát 3 chiều PO ↔ GRN.');
   const [feedback, setFeedback] = useState(null);
   const [submitting, setSubmitting] = useState(false);
-  const [items, setItems] = useState([
-    {
-      id: 1,
-      productRef: '40000000-0000-0000-0000-000000000103',
-      variantRef: '50000000-0000-0000-0000-000000000105',
-      skuCode: 'IPH15PM-256-TI',
-      unitCodeSnapshot: 'PCS',
-      orderedQty: 10,
-      unitCost: 24500000,
-    },
-  ]);
+  const [catalogProducts, setCatalogProducts] = useState([]);
+  const [prodSearch, setProdSearch] = useState('');
+  const [items, setItems] = useState([]);
 
   const loadData = useCallback(async () => {
     try {
-      const [supList, whList, pos] = await Promise.all([
+      const [supList, whList, pos, prodPaged] = await Promise.all([
         purchaseService.getSuppliers(),
         inventoryService.getWarehouses(),
         purchaseService.getPurchaseOrders({ page, pageSize }),
+        catalogService.getProductsPaged({ page: 1, pageSize: 80 }).catch(() => ({ items: [] })),
       ]);
       setSuppliers(Array.isArray(supList) ? supList : []);
       setWarehouses(Array.isArray(whList) ? whList : []);
       setPoList({ items: pos?.items || [], totalCount: Number(pos?.totalCount || 0) });
+      const prods = Array.isArray(prodPaged?.items) ? prodPaged.items : [];
+      setCatalogProducts(prods);
       if (supList?.[0] && !supplierId) setSupplierId(supList[0].supplierId || supList[0].SupplierId);
       if (whList?.[0] && !warehouseRef) setWarehouseRef(whList[0].warehouseCode || whList[0].WarehouseCode);
       setLive(true);
@@ -61,19 +57,40 @@ function PurchaseOrder() {
     setItems((prev) => prev.map((x) => (x.id === id ? { ...x, [field]: field === 'orderedQty' || field === 'unitCost' ? Number(val) || 0 : val } : x)));
   };
 
-  const addLine = () => {
+  const addLineFromProduct = (p) => {
+    const pid = p.productId || p.ProductId;
+    const vid = p.defaultVariantId || p.DefaultVariantId || pid;
+    const sku = p.sku || p.SKU || p.productCode || p.ProductCode;
+    const baseUnit = p.baseUnitCode || p.BaseUnitCode || 'PCS';
+    const estCost = Math.round(Number(p.minPrice ?? p.MinPrice ?? 10000) * 0.7);
+    const rowId = Date.now() + Math.random();
     setItems((prev) => [
       ...prev,
       {
-        id: Date.now(),
-        productRef: '40000000-0000-0000-0000-000000000101',
-        variantRef: '50000000-0000-0000-0000-000000000101',
-        skuCode: 'MBP14-M3-16-512',
-        unitCodeSnapshot: 'PCS',
-        orderedQty: 5,
-        unitCost: 34500000,
+        id: rowId,
+        productRef: pid,
+        variantRef: vid,
+        skuCode: sku,
+        productName: p.productName || p.ProductName || sku,
+        unitCodeSnapshot: baseUnit,
+        allowedUnits: [{ unitCode: baseUnit, factorToBase: 1 }],
+        orderedQty: 10,
+        unitCost: estCost,
       },
     ]);
+    if (pid) {
+      catalogService.getAllowedUnits(pid, { organizationId: activeOrg.organizationId }).then((uInfo) => {
+        const list = Array.isArray(uInfo?.allowedUnits) ? uInfo.allowedUnits : [];
+        if (list.length === 0) return;
+        setItems((prev) => prev.map((x) => (x.id === rowId ? { ...x, allowedUnits: list } : x)));
+      }).catch(() => {});
+    }
+  };
+
+  const addLine = () => {
+    if (catalogProducts.length > 0) {
+      addLineFromProduct(catalogProducts[0]);
+    }
   };
 
   const handleSubmitPo = async () => {
@@ -190,6 +207,28 @@ function PurchaseOrder() {
           <h3>Chi tiết mặt hàng đặt mua ({items.length}) — Tổng ước tính: <strong>{formatVnd(subtotal)}</strong></h3>
           <button type="button" className="btn-secondary btn-sm" onClick={addLine}><Plus size={14} /> Thêm dòng</button>
         </div>
+        <div style={{ padding: '0 1rem 0.75rem', display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
+          <input
+            type="text"
+            className="table-input"
+            style={{ maxWidth: 260 }}
+            value={prodSearch}
+            onChange={(e) => setProdSearch(e.target.value)}
+            placeholder="Tìm sản phẩm trong danh mục để đặt..."
+          />
+          {catalogProducts
+            .filter((p) => {
+              const kw = prodSearch.trim().toLowerCase();
+              if (!kw) return true;
+              return `${p.productName || ''} ${p.sku || ''} ${p.productCode || ''}`.toLowerCase().includes(kw);
+            })
+            .slice(0, 6)
+            .map((p) => (
+              <button key={p.productId || p.ProductId} type="button" className="btn-outline btn-sm" onClick={() => addLineFromProduct(p)}>
+                <Plus size={12} /> {(p.productName || p.ProductName || '').slice(0, 28)}
+              </button>
+            ))}
+        </div>
         <table className="data-table">
           <thead>
             <tr>
@@ -202,10 +241,21 @@ function PurchaseOrder() {
             </tr>
           </thead>
           <tbody>
-            {items.map((it) => (
+            {items.length === 0 ? (
+              <tr><td colSpan={6} style={{ textAlign: 'center', padding: '1.25rem' }} className="text-muted">Chọn sản phẩm phía trên để thêm vào Đơn mua hàng.</td></tr>
+            ) : items.map((it) => (
               <tr key={it.id}>
-                <td><input className="table-input" value={it.skuCode} onChange={(e) => updateItem(it.id, 'skuCode', e.target.value)} /></td>
-                <td><input className="table-input" style={{ width: 80 }} value={it.unitCodeSnapshot} onChange={(e) => updateItem(it.id, 'unitCodeSnapshot', e.target.value)} /></td>
+                <td>
+                  <strong>{it.productName || it.skuCode}</strong>
+                  <div className="text-muted" style={{ fontSize: '0.75rem' }}><code>{it.skuCode}</code></div>
+                </td>
+                <td>
+                  <select className="table-input" style={{ width: 92 }} value={it.unitCodeSnapshot} onChange={(e) => updateItem(it.id, 'unitCodeSnapshot', e.target.value)}>
+                    {(it.allowedUnits || [{ unitCode: it.unitCodeSnapshot }]).map((u) => (
+                      <option key={u.unitCode} value={u.unitCode}>{u.unitCode}</option>
+                    ))}
+                  </select>
+                </td>
                 <td className="num-cell"><input className="table-input" type="number" min="1" style={{ width: 90 }} value={it.orderedQty} onChange={(e) => updateItem(it.id, 'orderedQty', e.target.value)} /></td>
                 <td className="num-cell"><input className="table-input" type="number" min="0" style={{ width: 140 }} value={it.unitCost} onChange={(e) => updateItem(it.id, 'unitCost', e.target.value)} /></td>
                 <td className="num-cell tabular"><strong>{formatVnd(it.orderedQty * it.unitCost)}</strong></td>

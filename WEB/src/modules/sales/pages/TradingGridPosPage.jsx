@@ -297,7 +297,7 @@ export default function TradingGridPosPage() {
     if (!scanKeyword.trim()) return;
     setSearching(true);
     try {
-      const res = await catalogService.lookupProducts(scanKeyword.trim());
+      const res = await catalogService.getProductsPaged({ search: scanKeyword.trim(), page: 1, pageSize: 10 });
       const hits = Array.isArray(res) ? res : res?.items || res?.data || [];
       setScanHits(hits.slice(0, 8));
       if (hits.length === 1) {

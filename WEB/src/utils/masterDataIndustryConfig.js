@@ -684,6 +684,59 @@ export const INDUSTRY_MASTER_CONFIG = {
       preferencePlaceholder: 'VD: Giao trước 7h sáng, thịt cắt lát mỏng 3mm, cá làm sạch bỏ ruột...',
     },
   },
+
+  'IND-GROCERY': {
+    industryName: 'Siêu thị & Tạp hóa (FMCG)',
+    supplier: {
+      codePlaceholder: 'VD: NCC-GROC-UNILEVER',
+      namePlaceholder: 'VD: Công ty TNHH Quốc Tế Unilever Việt Nam',
+      catCodePlaceholder: 'VD: SUP-GROC-FMCG',
+      catNamePlaceholder: 'VD: Nhà phân phối Hàng tiêu dùng nhanh (FMCG) & Tươi sống',
+      inspectionPlaceholder: 'VD: Kiểm tra nguyên đai nguyên kiện, HSD còn >= 70%, quét kiểm barcode thùng/lốc.',
+      warrantyPlaceholder: 'VD: Đổi trả hàng lỗi bao bì / cận date trong 48h theo biên bản giao nhận.',
+      defaultLeadTimeDays: 2,
+    },
+    product: {
+      codePlaceholder: 'VD: GROC-SNACK-01',
+      namePlaceholder: 'VD: Kẹo socola sữa M&M 40g / Nước giải khát thùng 24 lon',
+      mpnLabel: 'Mã vạch nhà sản xuất / Số công bố',
+      mpnPlaceholder: 'VD: 8934588012345',
+      defaultTrackingType: 'LOT_EXPIRY',
+      trackingOptions: ['LOT_EXPIRY', 'WEIGHT_FORMULA', 'STANDARD', 'COMBO_BUNDLE'],
+      defaultWarrantyMonths: 0,
+      defaultWarrantyType: 'NO_WARRANTY',
+      warrantyOptions: ['NO_WARRANTY', 'EXCHANGE_1_1'],
+      defaultVatRate: 8,
+      defaultAttributes: [
+        { key: 'pack_spec', label: 'Quy cách đóng gói', placeholder: 'VD: 1 Thùng = 4 Lốc = 24 Lon' },
+        { key: 'net_weight', label: 'Khối lượng / Thể tích', placeholder: 'VD: 40g / 330ml / 1kg' },
+        { key: 'storage_cond', label: 'Bảo quản', placeholder: 'VD: Nhiệt độ phòng / Ngăn mát 0–4°C' },
+        { key: 'shelf_life', label: 'Hạn sử dụng', placeholder: 'VD: 12 tháng kể từ NSX' },
+      ],
+    },
+    category: {
+      codePlaceholder: 'VD: STD-GROC-SNACK',
+      namePlaceholder: 'VD: Bánh kẹo & Đồ ăn vặt',
+      defaultVatRate: 8,
+      presets: [],
+    },
+    warehouse: {
+      codePlaceholder: 'VD: WH-GROC-01',
+      namePlaceholder: 'VD: Kho Tổng Siêu thị & Hàng tiêu dùng',
+      types: BASE_WAREHOUSE_TYPES,
+      negativeStockNote: 'Tắt để kiểm soát chặt tồn kho theo lô & hạn dùng FEFO.',
+    },
+    customer: {
+      namePlaceholder: 'VD: Chị Trần Thu Hà',
+      companyPlaceholder: 'VD: Cửa hàng Tạp hóa Minh Tâm',
+      types: [
+        { value: 'INDIVIDUAL', label: 'Khách mua lẻ siêu thị' },
+        { value: 'BUSINESS', label: 'Khách doanh nghiệp / Tạp hóa sỉ' },
+      ],
+      preferenceLabel: 'Ghi chú giao hàng & tích điểm',
+      preferencePlaceholder: 'VD: Giao giờ hành chính, xuất hóa đơn VAT tổng hợp cuối tháng...',
+    },
+  },
 };
 
 export function getIndustryMasterConfig(industryCode) {

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Check, Crown, HardDrive, Package, RefreshCw, Users, Warehouse } from 'lucide-react';
 import { useTenantAuth } from '../../../context/TenantAuthContext';
 import { platformService } from '../../../services/platformService';
+import { saasService } from '../../../services/saasService';
 
 const fmtVnd = (v) => `${Number(v || 0).toLocaleString('vi-VN')} ₫`;
 
@@ -57,14 +58,14 @@ function SubscriptionPage() {
     setError('');
     setNotice('');
     try {
-      await platformService.changePlan({
-        organizationId: activeOrg?.organizationId,
+      await saasService.requestPlanChange({
         organizationCode: activeOrg?.organizationCode || 'STORE',
-        planCode,
-        billingCycle: 'MONTHLY',
+        requestedPlanCode: planCode,
+        requestedCycle: 'YEARLY',
+        requestType: planCode === activePlanCode ? 'RENEW' : 'UPGRADE',
+        requestNote: `Yêu cầu từ Admin ${activeOrg?.organizationName || ''}`,
       });
-      setNotice(`Đã chuyển đổi thành công sang gói ${planCode}. Hạn mức mới có hiệu lực ngay.`);
-      loadData();
+      setNotice(`Đã gửi yêu cầu ${planCode === activePlanCode ? 'gia hạn' : 'nâng cấp sang'} gói ${planCode} tới Quản trị Nền tảng (SuperAdmin) để phê duyệt.`);
     } catch (err) {
       setError(err.message);
     }

@@ -29,9 +29,19 @@ export class ApiError extends Error {
 
 let inFlightRefresh = null;
 
-async function tryRefreshAccessToken(isAdminPath) {
-  const refreshKey = isAdminPath ? 'erp_elite_admin_refresh' : 'erp_elite_customer_refresh';
-  const tokenKey = isAdminPath ? 'erp_elite_admin_token' : 'erp_elite_customer_token';
+async function tryRefreshAccessToken(scope) {
+  const refreshKey =
+    scope === 'platform'
+      ? 'erp_superadmin_refresh'
+      : scope === 'admin'
+        ? 'erp_elite_admin_refresh'
+        : 'erp_elite_customer_refresh';
+  const tokenKey =
+    scope === 'platform'
+      ? 'erp_superadmin_token'
+      : scope === 'admin'
+        ? 'erp_elite_admin_token'
+        : 'erp_elite_customer_token';
   const refreshToken = safeStorageGet(refreshKey);
   if (!refreshToken) return null;
 
@@ -71,14 +81,22 @@ export async function apiRequest(path, options = {}) {
   const timer = setTimeout(() => controller.abort(), timeoutMs);
 
   const currentPort = typeof window !== 'undefined' ? Number(window.location.port || 0) : 0;
-  const isAdminPath =
-    typeof window !== 'undefined' &&
-    (window.location.pathname.startsWith('/admin') || (currentPort >= 6001 && currentPort <= 6008));
-  const token =
-    safeStorageGet(isAdminPath ? 'erp_elite_admin_token' : 'erp_elite_customer_token') ||
-    safeStorageGet('erp_elite_access_token');
-  const orgId = safeStorageGet('erp_elite_active_org_id');
-  const branchCode = safeStorageGet('erp_elite_active_branch_code');
+  const pathname = typeof window !== 'undefined' ? window.location.pathname : '';
+  const isPlatformScope =
+    options.authScope === 'platform' ||
+    currentPort === 7000 ||
+    pathname.startsWith('/superadmin');
+  const isAdminScope =
+    !isPlatformScope &&
+    (options.authScope === 'admin' || pathname.startsWith('/admin') || (currentPort >= 6001 && currentPort <= 6099));
+  const scope = isPlatformScope ? 'platform' : isAdminScope ? 'admin' : 'customer';
+
+  const token = isPlatformScope
+    ? safeStorageGet('erp_superadmin_token')
+    : (safeStorageGet(isAdminScope ? 'erp_elite_admin_token' : 'erp_elite_customer_token') ||
+       safeStorageGet('erp_elite_access_token'));
+  const orgId = isPlatformScope ? null : safeStorageGet('erp_elite_active_org_id');
+  const branchCode = isPlatformScope ? null : safeStorageGet('erp_elite_active_branch_code');
 
   try {
     let response;
@@ -109,13 +127,25 @@ export async function apiRequest(path, options = {}) {
       !path.startsWith('/api/auth/login') &&
       !path.startsWith('/api/auth/refresh')
     ) {
-      const freshToken = await tryRefreshAccessToken(isAdminPath);
+      const freshToken = await tryRefreshAccessToken(scope);
       if (freshToken) {
         return apiRequest(path, {
           ...options,
           _retried: true,
           headers: { ...headers, Authorization: `Bearer ${freshToken}` },
         });
+      }
+    }
+
+    if (typeof window !== 'undefined') {
+      const licStatus = response.headers.get('X-License-Status') || response.headers.get('X-License-Warning');
+      const licDays = response.headers.get('X-License-Days-Remaining');
+      if (licStatus || response.status === 402) {
+        window.dispatchEvent(
+          new CustomEvent('erp:license-status', {
+            detail: { status: response.status === 402 ? 'BLOCKED' : licStatus, daysRemaining: licDays ? Number(licDays) : null },
+          })
+        );
       }
     }
 

@@ -127,7 +127,11 @@ export default function FnbFloorPosPage() {
       setModifierGroups(modRes?.groups || []);
       setModifierOptions(modRes?.options || []);
 
-      const items = prodRes?.items || prodRes?.data?.items || (Array.isArray(prodRes) ? prodRes : []);
+      const rawItems = prodRes?.items || prodRes?.data?.items || (Array.isArray(prodRes) ? prodRes : []);
+      const items = rawItems.filter((it) => {
+        const role = String(it.itemRole || it.ItemRole || 'FINISHED_GOOD').toUpperCase();
+        return role !== 'RAW_MATERIAL' && role !== 'PACKAGING' && (it.allowRetailPos ?? it.AllowRetailPos ?? true);
+      });
       setMenuItems(items);
     } catch (err) {
       setError(err?.message || 'Không thể tải sơ đồ bàn F&B.');
