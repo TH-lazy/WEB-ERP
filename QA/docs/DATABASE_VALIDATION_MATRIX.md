@@ -1,7 +1,7 @@
 # ERP ELITE — Database & Cross-DB Reconciliation Matrix (v3.0)
 
-> **Safety Constraint**: SQL Server `ADMIN` hosts all 9 ERP databases (`Shop_IdentityDb`, `Shop_CatalogDb`, `Shop_InventoryDb`, `Shop_OrderDb`, `Shop_PurchaseDb`, `Shop_CrmDb`, `Shop_SettingsDb`, `Shop_PlatformDb`, `Shop_AccountingDb`).
-> **Strict Rule**: `DataReconciliationEngine` enforces `ApplicationIntent=ReadOnly` and `SELECT`-only queries. Zero writes, zero resets, zero DDL against `ADMIN`.
+> **Safety Constraint**: Shared SQL Server hosts all 9 ERP databases (`Shop_IdentityDb`, `Shop_CatalogDb`, `Shop_InventoryDb`, `Shop_OrderDb`, `Shop_PurchaseDb`, `Shop_CrmDb`, `Shop_SettingsDb`, `Shop_PlatformDb`, `Shop_AccountingDb`).
+> **Strict Rule**: `DataReconciliationEngine` enforces `ApplicationIntent=ReadOnly` and `SELECT`-only queries. Zero writes, zero resets, zero DDL against protected shared SQL instance.
 
 ## 1. Live Cross-DB Read-Only Reconciliation Checks (`POST /api/qa/advanced/reconcile`)
 | Check Code | Domain | Target Table | SQL Invariant Verified | Linked ERP Bug |
@@ -20,4 +20,4 @@
 `QA/sql/migrations/03_Shop_QaDb_Advanced_Validation.sql` defines 6 isolated QA tables (`qat.BusinessRules`, `qat.GeneratedTestCases`, `qae.AssertionResults`, `qat.StateTransitionMatrices`, `qae.ReconciliationReports`, `qar.CoverageSnapshots`) and 100% Stored Procedures (`qat.usp_BusinessRule_Upsert`, `qae.usp_AssertionResult_Record`, `qae.usp_Reconciliation_Save`, `qar.usp_CoverageSnapshot_Save`).
 
 ## 3. Blocked Write-DB Validations (Honest Disclosure)
-Direct Stored Procedure write-mutation tests (e.g., `ord.usp_Order_Return_Create`, concurrent reservation lock tests, rollback atomicity tests) are **BLOCKED** against `ADMIN` by `EnvironmentGuard` until an isolated QA copy of the 9 ERP databases is restored on `ADMIN\MSSQLSERVER25` (currently verified ONLINE with `0` user DBs).
+Direct Stored Procedure write-mutation tests (e.g., `ord.usp_Order_Return_Create`, concurrent reservation lock tests, rollback atomicity tests) are **BLOCKED** against protected shared SQL instance by `EnvironmentGuard` until an isolated QA copy of the 9 ERP databases is restored on `<ISOLATED_SQL_INSTANCE>` (currently verified ONLINE with `0` user DBs).

@@ -15,7 +15,7 @@ Quản lý định nghĩa cấu hình phân tầng (User > Branch > Tenant > Sys
 
 ## 4. Database Overview
 - **Database ID:** `DB-SETTINGS` | **Database Name:** `Shop_SettingsDb`
-- **DBMS:** Microsoft SQL Server `15.0.2000.5` (Express Edition (64-bit))
+- **DBMS:** Microsoft SQL Server `2019+` (Express Edition (64-bit))
 - **Compatibility Level:** `150` | **Collation:** `SQL_Latin1_General_CP1_CI_AS` | **Recovery Model:** `SIMPLE`
 - **Dung lượng cấp phát (Runtime):** Data `8.00 MB` · Log `8.00 MB`
 - **Tổng số đối tượng:** 2 Schemas · **10 Tables** · **69 Columns** · 10 PKs · 6 FKs · 0 UQs · 0 CHECKs · 21 DEFAULTs · **11 Indexes** · **6 SPs** · 0 Views · 0 Functions · 0 Triggers · 1 TVPs · 0 RLS Policies.

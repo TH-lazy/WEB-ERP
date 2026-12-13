@@ -1,14 +1,14 @@
 # DATABASE TEST MATRIX — ERP ELITE V6.2 (9 DATABASES · 193 DEPLOYED SPs)
 
 > **Ngày kiểm kê**: `2026-11-27`  
-> **Quy tắc an toàn**: Tuyệt đối **KHÔNG** ghi/xóa/reset trên SQL Server `ADMIN` (chỉ chạy truy vấn Read-Only). Toàn bộ script kiểm thử ghi/concurrency được tách riêng tại [isolated_sp_and_concurrency_suite.sql](./QA/automation/sql/isolated_sp_and_concurrency_suite.sql) với khóa an toàn `@AllowQaWriteExecution = 0`.  
-> **Bằng chứng thực thi**: [sql_readonly_integrity_audit.txt](./QA/reports/sql_readonly_integrity_audit.txt), [sql_deployed_sps.txt](./QA/reports/sql_deployed_sps.txt), `CONTRACT06` (`PASS`: 100% SP được gọi từ C# Repositories đều tồn tại trong DB triển khai).
+> **Quy tắc an toàn**: Tuyệt đối **KHÔNG** ghi/xóa/reset trên Shared SQL Server (chỉ chạy truy vấn Read-Only). Toàn bộ script kiểm thử ghi/concurrency được tách riêng tại `QA/automation/sql/isolated_sp_and_concurrency_suite.sql` với khóa an toàn `@AllowQaWriteExecution = 0`.  
+> **Bằng chứng thực thi**: `QA/reports/sql_readonly_integrity_audit.txt` *(local artifact)*, `QA/reports/sql_deployed_sps.txt` *(local artifact)*, `CONTRACT06` (`PASS`: 100% SP được gọi từ C# Repositories đều tồn tại trong DB triển khai).
 
 ---
 
-## 1. Kết Quả Kiểm Chứng Read-Only Toàn Vẹn Dữ Liệu Trên 9 Databases (`ADMIN`)
+## 1. Kết Quả Kiểm Chứng Read-Only Toàn Vẹn Dữ Liệu Trên 9 Databases (protected shared SQL)
 
-| ID | Database | Nội dung kiểm chứng Read-Only | Expected Invariant | Actual Result (Live `ADMIN`) | Status |
+| ID | Database | Nội dung kiểm chứng Read-Only | Expected Invariant | Actual Result (Live Read-Only SQL) | Status |
 | :--- | :--- | :--- | :--- | :--- | :-: |
 | `SQL-RO-01` | All 9 DBs | Đối chiếu 100% SP gọi trong C# `*Repository*.cs` với `sys.procedures` | 0 SP bị thiếu | 0 missing SP (`CONTRACT06` PASS) | **PASS** |
 | `SQL-RO-02` | `Shop_IdentityDb` | Toàn bộ mật khẩu user phải ở định dạng `PBKDF2$` (0 plaintext, 0 SHA256) | `19/19` PBKDF2 | `19` PBKDF2, `0` Legacy, `0` Plaintext | **PASS** |
@@ -56,7 +56,7 @@
 
 ## 3. Kế Hoạch Chạy Destructive / Concurrency SQL Suite Khi Có Isolated QA DB
 
-Khi được phê duyệt tạo DB QA độc lập trên `ADMIN\MSSQLSERVER25` hoặc Docker `mcr.microsoft.com/mssql/server:2022-latest`:
+Khi được phê duyệt tạo DB QA độc lập trên `<ISOLATED_SQL_INSTANCE>` hoặc Docker `mcr.microsoft.com/mssql/server:2022-latest`:
 1. Chạy `deploy-sql-and-seed.ps1` trỏ tới instance QA độc lập.
-2. Đặt `@AllowQaWriteExecution = 1` và chạy [isolated_sp_and_concurrency_suite.sql](./QA/automation/sql/isolated_sp_and_concurrency_suite.sql).
+2. Đặt `@AllowQaWriteExecution = 1` và chạy `QA/automation/sql/isolated_sp_and_concurrency_suite.sql`.
 3. Chạy multi-connection concurrency driver kiểm chứng deadlock (`1205`), `RowVersion` (`50009`), 50-thread `inv.usp_Reserve`, concurrent `pur.usp_PurchaseOrder_RecordReceipt`, và concurrent `inv.usp_ReceiptPO_Create` MWAC.

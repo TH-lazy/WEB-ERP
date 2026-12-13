@@ -15,7 +15,7 @@ Quản lý danh mục sản phẩm đa ngành (8 ngành hàng), biến thể (SK
 
 ## 4. Database Overview
 - **Database ID:** `DB-CATALOG` | **Database Name:** `Shop_CatalogDb`
-- **DBMS:** Microsoft SQL Server `15.0.2000.5` (Express Edition (64-bit))
+- **DBMS:** Microsoft SQL Server `2019+` (Express Edition (64-bit))
 - **Compatibility Level:** `150` | **Collation:** `SQL_Latin1_General_CP1_CI_AS` | **Recovery Model:** `SIMPLE`
 - **Dung lượng cấp phát (Runtime):** Data `328.00 MB` · Log `584.00 MB`
 - **Tổng số đối tượng:** 3 Schemas · **17 Tables** · **171 Columns** · 17 PKs · 21 FKs · 1 UQs · 2 CHECKs · 55 DEFAULTs · **33 Indexes** · **31 SPs** · 0 Views · 3 Functions · 0 Triggers · 0 TVPs · 1 RLS Policies.

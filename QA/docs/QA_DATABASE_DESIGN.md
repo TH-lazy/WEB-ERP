@@ -1,6 +1,6 @@
 # QA DATABASE DESIGN — `Shop_QaDb` (SQL Server 2022 · 100% Stored Procedures)
 
-> **Conventions**: Adheres strictly to `Rules.md` Section 3 — **Zero Inline T-SQL** in QA C# repositories (`CommandType.StoredProcedure` + `DynamicParameters`), `SET NOCOUNT ON; SET XACT_ABORT ON;`, `THROW 50001..50099`, rerunnable migrations, `RowVersion` optimistic concurrency, and `UPDLOCK, READPAST` job leasing.
+> **Conventions**: Adheres strictly to project engineering standards — **Zero Inline T-SQL** in QA C# repositories (`CommandType.StoredProcedure` + `DynamicParameters`), `SET NOCOUNT ON; SET XACT_ABORT ON;`, `THROW 50001..50099`, rerunnable migrations, `RowVersion` optimistic concurrency, and `UPDLOCK, READPAST` job leasing.
 
 ---
 
@@ -27,5 +27,5 @@
 5. **Immutable Audit (`aud.AuditLogs`)**: Protected by an `INSTEAD OF UPDATE, DELETE` trigger throwing `50009`.
 
 SQL Scripts:
-- Schema & Tables: [01_Shop_QaDb_Schema_Tables.sql](./QA/sql/migrations/01_Shop_QaDb_Schema_Tables.sql)
-- Stored Procedures: [02_Shop_QaDb_StoredProcedures.sql](./QA/sql/procedures/02_Shop_QaDb_StoredProcedures.sql)
+- Schema & Tables: `QA/sql/migrations/01_Shop_QaDb_Schema_Tables.sql`
+- Stored Procedures: `QA/sql/procedures/02_Shop_QaDb_StoredProcedures.sql`

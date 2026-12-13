@@ -7,10 +7,10 @@ ERP ELITE là hệ thống quản trị doanh nghiệp bán lẻ đa ngành (8 n
 
 ## 2. Phạm vi Tài liệu
 - Toàn bộ 10 dịch vụ backend thuộc giải pháp `API/ERP_ELITE.sln` (9 dịch vụ miền nghiệp vụ + `ApiGateway`), thư viện dùng chung `ERP.BuildingBlocks`, nền tảng QA độc lập `QA/src/ERP.QA.sln` (`ERP.QA.Api`, `ERP.QA.Worker`, `Shop_QaDb`), tầng giao diện `WEB/` và pipeline ETL `scripts/scraper/`.
-- Khảo sát kết hợp 3 nguồn: **Deployed Runtime Schema** (truy vấn chỉ đọc `sys.*` trên máy chủ SQL Server `ADMIN`), **Migration/DDL Schema** (`SQL/` & `QA/sql/`) và **Intended Application Schema** (mã nguồn C# `Repositories`, `Services`, `Models`, `Controllers`, `Workers`).
+- Khảo sát kết hợp 3 nguồn: **Deployed Runtime Schema** (truy vấn chỉ đọc `sys.*` trên máy chủ Shared SQL Server), **Migration/DDL Schema** (`SQL/` & `QA/sql/`) và **Intended Application Schema** (mã nguồn C# `Repositories`, `Services`, `Models`, `Controllers`, `Workers`).
 
 ## 3. Kiến trúc Microservice Hiện tại
-Hệ thống vận hành theo mô hình **Database-per-Service** trên **một instance SQL Server dùng chung** ở môi trường local (`ADMIN`) và một container SQL Server 2022 ở `docker-compose.yml` (riêng `ERP.QA` tách container `qa-sqlserver:1434` hoặc `JsonFile`). Mọi request từ client đi qua duy nhất `ApiGateway (:5100)`.
+Hệ thống vận hành theo mô hình **Database-per-Service** trên **một instance SQL Server dùng chung** ở môi trường local (protected shared SQL) và một container SQL Server 2022 ở `docker-compose.yml` (riêng `ERP.QA` tách container `qa-sqlserver:1434` hoặc `JsonFile`). Mọi request từ client đi qua duy nhất `ApiGateway (:5100)`.
 
 ```mermaid
 flowchart TB
@@ -32,7 +32,7 @@ flowchart TB
 
     GW --> ID & SET & CAT & INV & ORD & PUR & CRM & PLT & ACC
 
-    subgraph SQL_INSTANCE["Microsoft SQL Server 2019 Express (ADMIN) — Database-per-Service"]
+    subgraph SQL_INSTANCE["Microsoft SQL Server 2019+ (shared SQL) — Database-per-Service"]
         DB_ID[("Shop_IdentityDb<br/>31 tables | iam, msg")]
         DB_SET[("Shop_SettingsDb<br/>10 tables | cfg")]
         DB_CAT[("Shop_CatalogDb<br/>17 tables | cat, sec RLS")]
@@ -76,13 +76,13 @@ flowchart TB
 ```
 
 ## 4. Database Topology
-- **Local Runtime (`VERIFIED_RUNTIME`):** 9 cơ sở dữ liệu ONLINE trên `ADMIN` — `Microsoft SQL Server 2019 (RTM) - 15.0.2000.5 Express Edition`, Compatibility Level `150`, Collation `SQL_Latin1_General_CP1_CI_AS`, Recovery Model `SIMPLE`. Tổng dung lượng cấp phát Data ~592 MB, Log ~1,096 MB (lớn nhất: `Shop_CatalogDb` 328 MB data / 584 MB log và `Shop_InventoryDb` 200 MB data / 456 MB log).
+- **Local Runtime (`VERIFIED_RUNTIME`):** 9 cơ sở dữ liệu ONLINE trên máy chủ SQL dùng chung — `Microsoft SQL Server 2019 (RTM) - 2019+ Express Edition`, Compatibility Level `150`, Collation `SQL_Latin1_General_CP1_CI_AS`, Recovery Model `SIMPLE`. Tổng dung lượng cấp phát Data ~592 MB, Log ~1,096 MB (lớn nhất: `Shop_CatalogDb` 328 MB data / 584 MB log và `Shop_InventoryDb` 200 MB data / 456 MB log).
 - **Docker Compose (`VERIFIED_SOURCE`):** `mcr.microsoft.com/mssql/server:2022-latest` cho 9 ERP DBs (`:1433`) và container riêng `erp-qa-sqlserver` (`:1434`) cho `Shop_QaDb`.
 
 ```mermaid
 flowchart TB
     subgraph LOCAL["Local Runtime Environment (ADMIN — VERIFIED_RUNTIME)"]
-        SQL19["SQL Server 2019 Express (15.0.2000.5)<br/>Recovery: SIMPLE | Collation: SQL_Latin1_General_CP1_CI_AS<br/>9 Online DBs | Total Data: ~592 MB | Total Log: ~1,096 MB"]
+        SQL19["SQL Server 2019+ (2019+)<br/>Recovery: SIMPLE | Collation: SQL_Latin1_General_CP1_CI_AS<br/>9 Online DBs | Total Data: ~592 MB | Total Log: ~1,096 MB"]
         LOCAL_FS["Local Disk Storage<br/>PlatformService/Storage/Uploads<br/>QA/artifacts/evidence & qa-state.json"]
         MEM["In-Process IMemoryCache<br/>(Identity, Product, Settings, Platform, Accounting)"]
     end
@@ -98,10 +98,10 @@ flowchart TB
 
 ## 5. Database Strategy
 - **Database-per-Service** (100% tuân thủ tại tầng ứng dụng runtime — mỗi service chỉ giữ đúng 1 `DefaultConnection` tới 1 database duy nhất).
-- **100% Stored Procedures / Zero Inline T-SQL** (quy định bắt buộc tại `Rules.md` mục 3.3 và kiểm tra tự động trong `.github/workflows/ci.yml:L18-L28`). Không sử dụng Entity Framework Core; toàn bộ data access dùng **Dapper 2.1.66 + Microsoft.Data.SqlClient 6.1.4** gọi `CommandType.StoredProcedure` kết hợp **Table-Valued Parameters (TVP)** (13 TVPs).
+- **100% Stored Procedures / Zero Inline T-SQL** (quy định bắt buộc tại quy chuẩn kỹ thuật dự án và kiểm tra tự động trong `.github/workflows/ci.yml:L18-L28`). Không sử dụng Entity Framework Core; toàn bộ data access dùng **Dapper 2.1.66 + Microsoft.Data.SqlClient 6.1.4** gọi `CommandType.StoredProcedure` kết hợp **Table-Valued Parameters (TVP)** (13 TVPs).
 
 ## 6. Database Provider và Version
-- **Runtime DBMS:** Microsoft SQL Server 2019 Express `15.0.2000.5` (`VERIFIED_RUNTIME`).
+- **Runtime DBMS:** Microsoft SQL Server 2019+ `2019+` (`VERIFIED_RUNTIME`).
 - **ADO.NET Driver & Micro-ORM:** `Microsoft.Data.SqlClient 6.1.4` + `Dapper 2.1.66` trên `.NET 8.0` (`VERIFIED_SOURCE` từ toàn bộ 9 file `.csproj`).
 
 ## 7. Database Ownership
@@ -213,7 +213,7 @@ flowchart LR
 - Mô hình **Shared Database / Shared Schema** với cột phân tách `OrganizationId` (`UNIQUEIDENTIFIER`) và nhóm liên chuỗi `EcosystemId`. Chi tiết lỗ hổng Fail-Open RLS tại [MULTI_TENANCY.md](./MULTI_TENANCY.md).
 
 ## 21. Phân tách Môi trường
-- Local Development (`ADMIN` SQL Server 2019 Express, `Integrated Security=True`) vs Container Stack (`docker-compose.yml` SQL Server 2022, `sa`) vs Isolated QA Stack (`docker-compose.qa.yml` SQL Server 2022 `:1434` hoặc `JsonFile`). Chưa phát hiện cấu hình Staging/Production riêng (CI/CD chỉ có job build/test, không có CD pipeline).
+- Local Development (protected shared SQL Server 2019+, `Integrated Security=True`) vs Container Stack (`docker-compose.yml` SQL Server 2022, `sa`) vs Isolated QA Stack (`docker-compose.qa.yml` SQL Server 2022 `:1434` hoặc `JsonFile`). Chưa phát hiện cấu hình Staging/Production riêng (CI/CD chỉ có job build/test, không có CD pipeline).
 
 ## 22. Khả năng Mở rộng (Scalability)
 - Thiết kế stateless ở API layer (trừ `IMemoryCache` và local disk uploads) cho phép scale ngang sau `ApiGateway` Round-Robin LB, nhưng bị **nghẽn cổ chai nghiêm trọng** nếu scale > 1 instance do thiếu Redis chung, tệp upload nằm trên local disk và giới hạn 10 GB / 1 GB RAM của SQL Server Express.

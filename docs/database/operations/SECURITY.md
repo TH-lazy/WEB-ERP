@@ -4,7 +4,7 @@
 
 | Hạng mục | Hiện trạng Thực tế (AS-IS) | Đánh giá | Bằng chứng |
 |---|---|---|---|
-| **Database Authentication** | Local: Windows Integrated Security (`ADMIN`). Docker Compose: tài khoản `sa` dùng chung cả 9 DB. | **Chưa đạt (High Risk)** | `appsettings.json`; `docker-compose.yml` |
+| **Database Authentication** | Local: Windows Integrated Security (protected shared SQL). Docker Compose: tài khoản `sa` dùng chung cả 9 DB. | **Chưa đạt (High Risk)** | `appsettings.json`; `docker-compose.yml` |
 | **Database Authorization / Least Privilege** | **0 custom SQL user/role** trên cả 9 DB (chỉ có 9 built-in roles). | **Chưa đạt (`RISK-SEC-003`)** | `sys.database_principals` |
 | **Secret Management** | CI chặn SA password trong `appsettings.json`, nhưng mã nguồn còn dev fallback key cho JWT, Webhook HMAC, Meilisearch, RabbitMQ và SA password trong `docker-compose.yml`. | **Cần khắc phục (`RISK-SEC-003`)** | `PermissionAuthorization.cs:L345`, `PaymentAppService.cs:L180`, `MeilisearchSyncService.cs:L27` |
 | **Encryption in Transit** | Chuỗi kết nối đặt `TrustServerCertificate=True`, chưa cấu hình TLS CA chứng thực chặt (`Encrypt=Mandatory`). | **Trung bình** | Tất cả `appsettings.json` |

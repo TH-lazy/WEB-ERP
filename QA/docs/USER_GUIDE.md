@@ -28,7 +28,7 @@ Supported QA roles:
 2. Choose a **Suite** and a **Target Environment**.
 3. Click **Run Now** (`POST /api/qa/runs`).
 4. `EnvironmentGuard` validates every test case before execution:
-   - Mutating / Destructive / Load / Chaos runs targeting Production or Protected Shared DBs (`ADMIN-SHARED-READONLY`) are **fail-closed `BLOCKED`**.
+   - Mutating / Destructive / Load / Chaos runs targeting Production or Protected Shared DBs (`PROTECTED-SHARED-READONLY`) are **fail-closed `BLOCKED`**.
    - Real runner outputs (e.g., `.trx` XML, JSON findings) are saved to `QA/artifacts/` with SHA-256 digests.
 5. Click **Inspect** on any run to view normalized results (`PASS` / `FAIL` / `BLOCKED` / `SKIPPED`), failure classification, and download verified evidence.
 

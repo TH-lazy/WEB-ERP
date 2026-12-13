@@ -7,7 +7,7 @@
 1. **POSITIVE (`V01`, `V02`, `V04`)**: Valid contract payload, HTTP 2xx, JSON schema & business invariants.
 2. **NEGATIVE (`V01`, `V03`, `V05`)**: Negative numbers (`-50`), invalid GUID (`NOT-A-GUID`, catches `BUG-FE-01`), malformed JSON, mass-assignment probes (`isAdmin: true`) -> MUST return `400/401/403/422` and NEVER `500` or unintended DB writes.
 3. **BOUNDARY (`V01`, `V03`, `V04`)**: Precision-aware `Min-1`, `Min`, `Min+1`, `Max-1`, `Max`, `Max+1` (`decimal(18,2)`, `int`, `nvarchar(200)` -> catches SQL Error `2628`).
-4. **AUTHORIZATION & TENANT ISOLATION (`V01`, `V10`, `V11`)**: Unauthenticated -> `401`; Customer on Admin/Staff/QA -> `403`; Cross-Tenant `OrganizationId` -> `403/404` & `0` leaked rows.
+4. **AUTHORIZATION & TENANT ISOLATION (`V01`, `V10`, `V11`)**: Unauthenticated -> `401`; Customer on protected shared SQL instance/Staff/QA -> `403`; Cross-Tenant `OrganizationId` -> `403/404` & `0` leaked rows.
 
 ## 2. Critical API Validation Rules by Service
 | Service | Port | High-Risk Endpoints | Mandatory Negative & Boundary Probes |

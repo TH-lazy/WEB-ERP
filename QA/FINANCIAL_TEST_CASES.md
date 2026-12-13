@@ -1,7 +1,7 @@
 # FINANCIAL ACCURACY TEST CASES — ERP ELITE V6.2
 
 > **Phương pháp**: Mọi Expected Result dưới đây được tính toán **độc lập** bằng bộ Financial Oracle (`QA/automation/dotnet/ERP.QaAuditTests/FinancialOracleAuditTests.cs`) tuân theo chuẩn kế toán Việt Nam (Thông tư 200/TT133, VAS 02 Hàng tồn kho, VAS 14 Doanh thu).  
-> **Bằng chứng thực thi**: [qa_audit_dotnet_results.trx](./QA/reports/qa_audit_dotnet_results.trx) (`FIN01–FIN07` đã thực thi trực tiếp trên assemblies production).
+> **Bằng chứng thực thi**: `QA/reports/qa_audit_dotnet_results.trx` *(local artifact)* (`FIN01–FIN07` đã thực thi trực tiếp trên assemblies production).
 
 ---
 

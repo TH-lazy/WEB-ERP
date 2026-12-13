@@ -2,7 +2,7 @@
 
 | Evidence ID | Source Type | File Path | Symbol / Object | Line Range | Commit / Version | Finding | Verification Status |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| EV-001 | Runtime Catalog | SQL Server ADMIN (sys.*) | 9 Online Shop_* Databases | N/A | SQL 2019 15.0.2000.5 | Xác minh 123 bảng, 1,407 cột, 127 FK, 253 index, 193 SP, 1 Trigger, 1 RLS, Recovery=SIMPLE | VERIFIED_RUNTIME |
+| EV-001 | Runtime Catalog | Shared SQL Server (sys.*) | 9 Online Shop_* Databases | N/A | SQL 2019 2019+ | Xác minh 123 bảng, 1,407 cột, 127 FK, 253 index, 193 SP, 1 Trigger, 1 RLS, Recovery=SIMPLE | VERIFIED_RUNTIME |
 | EV-002 | Runtime Read-Only Audit | QA/automation/sql/readonly_integrity_audit.sql | Aggregate Invariants | L1-L148 | Live Run 2026-11-28 | 0 unbalanced GL, 0 broken stock, 19/19 PBKDF2, 19 InvPendingOutbox, 13/13 NULL COGS, 11 AvgCost=0, 43,235 RLS exposed | VERIFIED_RUNTIME |
 | EV-003 | SQL DDL Migration | QA/sql/migrations/01_Shop_QaDb_Schema_Tables.sql | Shop_QaDb (15 tables, 1 trigger) | L1-L325 | Workspace Snapshot | Xác minh cấu trúc 8 schema, 15 bảng, 8 FK, Trigger aud.TR_AUD_AuditLogs_Immutable | VERIFIED_MIGRATION |
 | EV-004 | SQL Stored Procedures | QA/sql/procedures/02_Shop_QaDb_StoredProcedures.sql | Shop_QaDb (7 SPs) | L1-L247 | Workspace Snapshot | Xác minh 7 SP gồm UPDLOCK/READPAST job leasing, flaky detection, defect dedup | VERIFIED_MIGRATION |

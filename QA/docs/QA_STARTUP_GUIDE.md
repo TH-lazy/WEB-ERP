@@ -4,7 +4,7 @@
 Run from `<repo-root>` (PowerShell 5.1+ / PowerShell 7, pure ASCII):
 
 ```powershell
-# FULL_STACK: Checks SQL ADMIN (Read-Only), starts all 10 ERP Microservices + 16 Storefront/Admin Portals
+# FULL_STACK: Checks Shared SQL Server (Read-Only), starts all 10 ERP Microservices + 16 Storefront/Admin Portals
 #             + QA Control Plane (:5200) + QA Dashboard (:5273), runs QA Doctor & Discovery, dispatches QUICK_SMOKE!
 powershell -ExecutionPolicy Bypass -File QA/scripts/start-full-qa-stack.ps1 -Mode FULL_STACK
 
@@ -29,7 +29,7 @@ powershell -ExecutionPolicy Bypass -File QA/scripts/start-full-qa-stack.ps1 -Sto
 
 ### Safety Guarantees
 - Never duplicates already-listening services/ports (`[SKIP]` if already up).
-- Never resets, drops, or mutates `ADMIN` SQL Server databases (strict Read-Only policy enforced).
+- Never resets, drops, or mutates protected shared SQL Server databases (strict Read-Only policy enforced).
 - Never auto-triggers destructive tests, active security scans, load tests, or chaos tests without explicit isolation & authorization.
 
 ---

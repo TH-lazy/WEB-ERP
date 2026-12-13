@@ -15,7 +15,7 @@ Quản lý hệ thống tài khoản kế toán chuẩn Thông tư 200 (acc.Char
 
 ## 4. Database Overview
 - **Database ID:** `DB-ACCOUNTING` | **Database Name:** `Shop_AccountingDb`
-- **DBMS:** Microsoft SQL Server `15.0.2000.5` (Express Edition (64-bit))
+- **DBMS:** Microsoft SQL Server `2019+` (Express Edition (64-bit))
 - **Compatibility Level:** `150` | **Collation:** `SQL_Latin1_General_CP1_CI_AS` | **Recovery Model:** `SIMPLE`
 - **Dung lượng cấp phát (Runtime):** Data `8.00 MB` · Log `8.00 MB`
 - **Tổng số đối tượng:** 3 Schemas · **4 Tables** · **28 Columns** · 4 PKs · 2 FKs · 2 UQs · 2 CHECKs · 11 DEFAULTs · **9 Indexes** · **7 SPs** · 0 Views · 0 Functions · 0 Triggers · 1 TVPs · 0 RLS Policies.

@@ -15,7 +15,7 @@ Quản lý toàn bộ vòng đời đơn bán hàng (POS/Web/B2B), phân bổ ch
 
 ## 4. Database Overview
 - **Database ID:** `DB-ORDER` | **Database Name:** `Shop_OrderDb`
-- **DBMS:** Microsoft SQL Server `15.0.2000.5` (Express Edition (64-bit))
+- **DBMS:** Microsoft SQL Server `2019+` (Express Edition (64-bit))
 - **Compatibility Level:** `150` | **Collation:** `SQL_Latin1_General_CP1_CI_AS` | **Recovery Model:** `SIMPLE`
 - **Dung lượng cấp phát (Runtime):** Data `8.00 MB` · Log `8.00 MB`
 - **Tổng số đối tượng:** 3 Schemas · **14 Tables** · **182 Columns** · 14 PKs · 16 FKs · 10 UQs · 8 CHECKs · 56 DEFAULTs · **30 Indexes** · **23 SPs** · 0 Views · 0 Functions · 0 Triggers · 3 TVPs · 0 RLS Policies.

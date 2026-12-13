@@ -4,7 +4,7 @@ Bộ script trong `docs/database/scripts/` triển khai cơ chế **Single Sourc
 
 ## 1. Cấu trúc Thư mục Script
 
-- `scripts/metadata/extract_runtime_metadata.py`: Truy vấn **chỉ đọc (`sys.*`)** tới SQL Server `ADMIN` (không đọc dữ liệu PII, không sửa đổi schema/dữ liệu).
+- `scripts/metadata/extract_runtime_metadata.py`: Truy vấn **chỉ đọc (`sys.*`)** tới Shared SQL Server (không đọc dữ liệu PII, không sửa đổi schema/dữ liệu).
 - `scripts/metadata/extract_source_metadata.py`: Phân tích tĩnh mã nguồn C# (`API/`, `QA/src/`) và 51 file SQL (`SQL/`, `QA/sql/`).
 - `scripts/metadata/build_canonical_metadata.py`: Hợp nhất metadata thành nguồn chuẩn duy nhất, sinh `schemas/*.schema.json`, 7 file `exports/*.csv` và `testing/test-catalog.yaml`.
 - `scripts/documentation/generate_diagrams.py`: Sinh 18 sơ đồ Mermaid (`diagrams/*.mmd`) và kết xuất hình ảnh vector PNG độ phân giải cao.

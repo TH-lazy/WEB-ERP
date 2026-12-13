@@ -32,7 +32,7 @@
 ### 1.2 Ngoài phạm vi giai đoạn hiện tại (Out-of-Scope / Environment-Blocked)
 - Kết nối Sandbox thật của bên thứ ba (VNPay, MoMo, GHN, Hóa đơn điện tử chữ ký số Nghị định 123).
 - Kiểm thử hạ tầng Cloud Kubernetes/Helm/TLS Production (chưa triển khai trong mã nguồn).
-- **Destructive / Concurrency / Fault Injection trên SQL Server `ADMIN`** (cấm tuyệt đối theo Nguyên tắc 10–11; yêu cầu môi trường QA DB độc lập như Docker SQL Server hoặc instance `ADMIN\MSSQLSERVER25` sau khi phê duyệt).
+- **Destructive / Concurrency / Fault Injection trên Shared SQL Server** (cấm tuyệt đối theo Nguyên tắc 10–11; yêu cầu môi trường QA DB độc lập như Docker SQL Server hoặc instance `<ISOLATED_SQL_INSTANCE>` sau khi phê duyệt).
 
 ---
 
@@ -72,8 +72,8 @@
 
 | Môi trường | Cấu hình yêu cầu | Hiện trạng (2026-11-27) | Hành động cần phê duyệt |
 | :--- | :--- | :--- | :--- |
-| **Env-A (Safe Audit Local)** | .NET 8 SDK, Node 26, Read-Only SQL `ADMIN`, Stateless `ApiGateway :5199`, Static `WEB/dist :5001–6008` | **Sẵn sàng — Đã thực thi** | Không cần (Zero DB writes) |
-| **Env-B (Isolated QA Full-Stack)** | SQL Server độc lập (`ADMIN\MSSQLSERVER25` hoặc Docker `mssql:2022`), Redis 7, RabbitMQ 3, Meilisearch 1.11, 10 Backend Services, 16 Web Ports | **Chưa cấp phát** (Docker Daemon stopped, Redis/RMQ/Meili offline) | Cần phê duyệt bật Docker Desktop hoặc triển khai 9 DB test `QA_*` lên `ADMIN\MSSQLSERVER25` |
+| **Env-A (Safe Audit Local)** | .NET 8 SDK, Node 26, Read-Only Shared SQL Server, Stateless `ApiGateway :5199`, Static `WEB/dist :5001–6008` | **Sẵn sàng — Đã thực thi** | Không cần (Zero DB writes) |
+| **Env-B (Isolated QA Full-Stack)** | SQL Server độc lập (`<ISOLATED_SQL_INSTANCE>` hoặc Docker `mssql:2022`), Redis 7, RabbitMQ 3, Meilisearch 1.11, 10 Backend Services, 16 Web Ports | **Chưa cấp phát** (Docker Daemon stopped, Redis/RMQ/Meili offline) | Cần phê duyệt bật Docker Desktop hoặc triển khai 9 DB test `QA_*` lên `<ISOLATED_SQL_INSTANCE>` |
 | **Env-C (Load & Chaos Lab)** | Env-B + `k6` CLI + Prometheus/Grafana + Playwright Chromium package | **Chưa cài đặt** (`k6` & local `playwright` thiếu) | Cài `k6`, cài `playwright` + Chromium trong thư mục QA |
 
 ---

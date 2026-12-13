@@ -4,7 +4,7 @@
 - **REST Endpoint**: `GET /api/qa/service-catalog`
 - **Parsed Configuration Sources**:
   1. `deploy.manifest.json` (Host ports, service directories, `sqlServer`, `gatewayPort`)
-  2. `API/API_GATEWAY/ApiGateway/appsettings.json` (YARP clusters, prefixes, downstream destinations)
+  2. `API/API_GATEWAY/ApiGateway/appsettings.json` (Reverse-proxy clusters, route prefixes, downstream destinations)
   3. `API/**/Properties/launchSettings.json` (Local Visual Studio / Kestrel dev launch ports)
   4. `docker-compose.yml` (Host-to-Container port mappings & infrastructure services)
   5. `scripts/multi-port-web-server.mjs` (All 8 Storefronts + 8 Admin Portals)
@@ -49,9 +49,9 @@
 
 | Component | Host Port | Container Port | Notes |
 | :--- | :---: | :---: | :--- |
-| SQL Server (`ADMIN`) | `1433` | `1433` | **READ-ONLY PROTECTED** — 9 `Shop_*` databases |
+| SQL Server (`<SQL_SERVER_HOST>`) | `1433` | `1433` | **READ-ONLY PROTECTED** — 9 `Shop_*` databases |
 | Redis Cache | `6379` | `6379` | Optional in local dev (Docker `erp-redis`) |
 | RabbitMQ Broker | `5672` | `5672` | Optional in local dev (Docker `erp-rabbitmq`) |
 | Meilisearch | `7700` | `7700` | Optional in local dev (Docker `erp-meilisearch`) |
-| Playwright Browser | Local | N/A | `C:\Program Files\Google\Chrome\Application\chrome.exe` / `msedge.exe` |
-| k6 CLI | Local | N/A | Not installed in PATH on current host |
+| Playwright Browser | Local | N/A | System Chromium / Chrome / Microsoft Edge executable |
+| k6 CLI | Local | N/A | Optional local CLI installation for load testing |

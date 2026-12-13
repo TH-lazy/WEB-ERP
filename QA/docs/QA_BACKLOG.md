@@ -1,7 +1,7 @@
 # QA PLATFORM BACKLOG (Prioritized)
 
 ## P0 — Immediate (Next Sprint after Phase 2 MVP)
-1. Provision `Shop_QaDb` on isolated SQL Server (`ADMIN\MSSQLSERVER25` or Docker `:1434`) and run live `SqlQaRepository` integration tests against all Stored Procedures.
+1. Provision `Shop_QaDb` on isolated SQL Server (`<ISOLATED_SQL_INSTANCE>` or Docker `:1434`) and run live `SqlQaRepository` integration tests against all Stored Procedures.
 2. Install Playwright Chromium and implement `PlaywrightE2eRunnerAdapter` capturing screenshots, videos, traces, and console/network logs across all 16 ERP ports (`:5001–:6008`).
 3. Implement `BusinessScenarioRunnerAdapter` executing validated YAML/JSON Scenario DSL against an isolated full 10-service ERP stack.
 

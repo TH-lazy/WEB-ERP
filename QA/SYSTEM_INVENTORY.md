@@ -2,8 +2,8 @@
 
 > **Ngày kiểm kê**: `2026-11-27`  
 > **Workspace**: `<repo-root>`  
-> **Phương pháp**: Quét trực tiếp toàn bộ cây mã nguồn `API/`, `SQL/`, `WEB/`, `scripts/`, `tests/`, `.github/workflows/ci.yml`, `deploy.manifest.json`, `docker-compose.yml` và truy vấn **READ-ONLY** trên SQL Server `ADMIN` — tuyệt đối không tin mặc định số liệu tài liệu cũ.  
-> **Bằng chứng đính kèm**: [sql_readonly_integrity_audit.txt](./QA/reports/sql_readonly_integrity_audit.txt), [sql_deployed_sps.txt](./QA/reports/sql_deployed_sps.txt)
+> **Phương pháp**: Quét trực tiếp toàn bộ cây mã nguồn `API/`, `SQL/`, `WEB/`, `scripts/`, `tests/`, `.github/workflows/ci.yml`, `deploy.manifest.json`, `docker-compose.yml` và truy vấn **READ-ONLY** trên Shared SQL Server — tuyệt đối không tin mặc định số liệu tài liệu cũ.  
+> **Bằng chứng đính kèm**: `QA/reports/sql_readonly_integrity_audit.txt` *(local artifact)*, `QA/reports/sql_deployed_sps.txt` *(local artifact)*
 
 ---
 
@@ -15,8 +15,8 @@
 | **Controller files** | `16` | **`17`** | Thêm `PricingController.cs` (6 endpoints) |
 | **REST Endpoints nghiệp vụ (`[Http*]`)** | `161` | **`168`** | `+7` endpoints (`PricingController`: 6, `CategoriesController`: +1 `POST /merge`) |
 | **File `.sql` trong `SQL/`** | `41` | **`45`** | Thêm 4 script V6 (`09_..`, `10_..`, `11_..`, `12_..`) |
-| **Số `CREATE TABLE` trong `SQL/`** | `140` | **`142`** (triển khai thực trên `ADMIN`: **`123`** bảng) | Chênh lệch do một số file cũ trong `SQL/ERM/OLD_version/` không nằm trong `deploy.manifest.json` |
-| **Số Stored Procedures** | `184` | **`195`** trong file `.sql` (**`193`** đang tồn tại trên `ADMIN`, gồm vài `dbo.sp_*diagram*`) | Tăng so với baseline do nhóm SP `cat.usp_PriceSchedule_*`, `cat.usp_PricingFormula_*`, `cat.usp_Category_Merge` |
+| **Số `CREATE TABLE` trong `SQL/`** | `140` | **`142`** (triển khai thực trên máy chủ SQL dùng chung: **`123`** bảng) | Chênh lệch do một số file cũ trong `SQL/ERM/OLD_version/` không nằm trong `deploy.manifest.json` |
+| **Số Stored Procedures** | `184` | **`195`** trong file `.sql` (**`193`** đang tồn tại trên máy chủ SQL dùng chung, gồm vài `dbo.sp_*diagram*`) | Tăng so với baseline do nhóm SP `cat.usp_PriceSchedule_*`, `cat.usp_PricingFormula_*`, `cat.usp_Category_Merge` |
 | **File Frontend `.jsx` / `.js`** | `51` `.jsx` | **`54`** `.jsx` + **`16`** `.js` | Thêm `FormulaPosPage.jsx`, `CategoryManagement.jsx`, v.v. |
 | **Số quyền IAM (`iam.Permissions`)** | `48` | **`56`** (truy vấn thực tế trên `Shop_IdentityDb`) | `+8` quyền chưa được cập nhật lại vào Dossier |
 | **Số tổ chức (`iam.Organizations`)** | `8` cửa hàng | **`11`** bản ghi trên DB (8 cửa hàng đơn ngành + 3 org legacy) | Cần kiểm soát chặt dữ liệu legacy org (`60000000-...`) |
@@ -53,7 +53,7 @@ Tổng cộng **12 `.csproj`** (.NET 8.0, build Release `0 Warning(s), 0 Error(s
 
 ---
 
-## 3. Kiểm Kê Cơ Sở Dữ Liệu (Triển Khai Thực Tế Trên SQL Server `ADMIN` — Read-Only)
+## 3. Kiểm Kê Cơ Sở Dữ Liệu (Triển Khai Thực Tế Trên Shared SQL Server — Read-Only)
 
 | Database | Bảng | Stored Procs | Triggers | Active RLS | TVPs | Ghi chú kiểm kê |
 | :--- | :-: | :-: | :-: | :-: | :-: | :--- |
@@ -87,8 +87,8 @@ Tổng cộng **12 `.csproj`** (.NET 8.0, build Release `0 Warning(s), 0 Error(s
 | :--- | :--- | :--- | :--- |
 | **.NET SDK** | Có sẵn | `8.0.420`, `9.0.102`, `10.0.201`, `10.0.300` | Chạy `dotnet build` & `dotnet test` trực tiếp |
 | **Node.js / npm** | Có sẵn | `v26.13.1` / `11.20.0` | Chạy ESLint, Vite build, HTTP/E2E Node scripts |
-| **SQL Server `ADMIN`** | Đang chạy (`:1433`) | Chứa 9 `Shop_*` DB dữ liệu hiện có | **CHỈ READ-ONLY** (cấm destructive/write test) |
-| **SQL Server `ADMIN\MSSQLSERVER25`** | Đang chạy | **0 user DB** (trống hoàn toàn) | Ứng viên lập môi trường QA DB độc lập sau khi được phê duyệt |
+| **Shared SQL Server** | Đang chạy (`:1433`) | Chứa 9 `Shop_*` DB dữ liệu hiện có | **CHỈ READ-ONLY** (cấm destructive/write test) |
+| **SQL Server `<ISOLATED_SQL_INSTANCE>`** | Đang chạy | **0 user DB** (trống hoàn toàn) | Ứng viên lập môi trường QA DB độc lập sau khi được phê duyệt |
 | **Docker Desktop Daemon** | **STOPPED** | CLI `29.2.1` cài sẵn, daemon chưa chạy | **BLOCKED** cho Docker Compose / Testcontainers |
 | **Redis (`:6379`)** | **NOT RUNNING** | Không lắng nghe cổng `6379` | **BLOCKED** cho test multi-replica cache & distributed revoked SID |
 | **RabbitMQ (`:5672/:15672`)** | **NOT RUNNING** | Không lắng nghe cổng `5672`/`15672` | **BLOCKED** cho test broker fan-out / broker outage |

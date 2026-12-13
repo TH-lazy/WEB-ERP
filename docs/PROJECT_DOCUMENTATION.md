@@ -41,19 +41,19 @@ flowchart LR
 
 ## 2. Ma trận 8 Cửa hàng Đơn ngành (16 Cổng) & Định danh Khách hàng Kép
 
-- **`ECOSYSTEM_SSO` (`ECO-ELITE-GROUP` — `:5001/:5002/:5003`)**: 1 tài khoản VIP (`vip_0909123456`) dùng chung giữa 3 chuỗi công nghệ & điện máy, chia sẻ **Ví Điểm Liên Chuỗi (`crm.EcosystemLoyaltyWallets`)** và **Sổ cái Đối soát Bù trừ Công nợ VND (`crm.EcosystemLoyaltyLedger`)**, trong khi Giỏ hàng, Đơn hàng, Kho và Admin vẫn cô lập 100% theo `OrganizationId`.
+- **`ECOSYSTEM_SSO` (`ECO-ELITE-GROUP` — `:5001/:5002/:5003`)**: Tài khoản thành viên liên kết dùng chung giữa 3 chuỗi công nghệ & điện máy, chia sẻ **Ví Điểm Liên Chuỗi (`crm.EcosystemLoyaltyWallets`)** và **Sổ cái Đối soát Bù trừ Công nợ VND (`crm.EcosystemLoyaltyLedger`)**, trong khi Giỏ hàng, Đơn hàng, Kho và Admin vẫn cô lập 100% theo `OrganizationId`.
 - **`ISOLATED` (`:5004..:5008`)**: Tài khoản khách hàng và điểm thưởng cô lập hoàn toàn theo từng cửa hàng, từ chối đăng nhập chéo cửa hàng (tuân thủ NĐ 13/2023/NĐ-CP).
 
-| Cửa hàng (`OrganizationCode`) | Ngành độc quyền | Storefront (KH) | Admin (STAFF) | Chế độ KH | Tài khoản Admin / Khách hàng (Pass: `Elite@2026`) |
+| Cửa hàng (`OrganizationCode`) | Ngành độc quyền | Storefront (KH) | Admin (STAFF) | Chế độ KH | Khởi tạo tài khoản thử nghiệm |
 | :--- | :--- | :---: | :---: | :---: | :--- |
-| **ELITE Mobile** (`STORE-MOBILE`) | `IND-MOBILE` | `:5001` | `:6001` | `ECOSYSTEM_SSO` | `admin_mobile` / `vip_0909123456` |
-| **ELITE PC & Gear** (`STORE-PC`) | `IND-PC` | `:5002` | `:6002` | `ECOSYSTEM_SSO` | `admin_pc` / `vip_0909123456` |
-| **ELITE Điện Máy** (`STORE-APPLIANCE`) | `IND-APPLIANCE` | `:5003` | `:6003` | `ECOSYSTEM_SSO` | `admin_appliance` / `vip_0909123456` |
-| **ELITE Fashion Studio** (`STORE-FASHION`) | `IND-FASHION` | `:5004` | `:6004` | `ISOLATED` | `admin_fashion` / `cus_fashion01` |
-| **ELITE Shoes & Bags** (`STORE-FOOTWEAR`) | `IND-FOOTWEAR` | `:5005` | `:6005` | `ISOLATED` | `admin_footwear` / `cus_footwear01` |
-| **ELITE Fine Jewelry** (`STORE-JEWELRY`) | `IND-JEWELRY` | `:5006` | `:6006` | `ISOLATED` | `admin_jewelry` / `cus_jewelry01` |
-| **ELITE Beauty & Spa** (`STORE-BEAUTY`) | `IND-BEAUTY` | `:5007` | `:6007` | `ISOLATED` | `admin_beauty` / `cus_beauty01` |
-| **ELITE Gourmet F&B** (`STORE-FNB`) | `IND-FNB` | `:5008` | `:6008` | `ISOLATED` | `admin_fnb` / `cus_fnb01` |
+| **ELITE Mobile** (`STORE-MOBILE`) | `IND-MOBILE` | `:5001` | `:6001` | `ECOSYSTEM_SSO` | Cấu hình qua local seed / biến môi trường |
+| **ELITE PC & Gear** (`STORE-PC`) | `IND-PC` | `:5002` | `:6002` | `ECOSYSTEM_SSO` | Cấu hình qua local seed / biến môi trường |
+| **ELITE Điện Máy** (`STORE-APPLIANCE`) | `IND-APPLIANCE` | `:5003` | `:6003` | `ECOSYSTEM_SSO` | Cấu hình qua local seed / biến môi trường |
+| **ELITE Fashion Studio** (`STORE-FASHION`) | `IND-FASHION` | `:5004` | `:6004` | `ISOLATED` | Cấu hình qua local seed / biến môi trường |
+| **ELITE Shoes & Bags** (`STORE-FOOTWEAR`) | `IND-FOOTWEAR` | `:5005` | `:6005` | `ISOLATED` | Cấu hình qua local seed / biến môi trường |
+| **ELITE Fine Jewelry** (`STORE-JEWELRY`) | `IND-JEWELRY` | `:5006` | `:6006` | `ISOLATED` | Cấu hình qua local seed / biến môi trường |
+| **ELITE Beauty & Spa** (`STORE-BEAUTY`) | `IND-BEAUTY` | `:5007` | `:6007` | `ISOLATED` | Cấu hình qua local seed / biến môi trường |
+| **ELITE Gourmet F&B** (`STORE-FNB`) | `IND-FNB` | `:5008` | `:6008` | `ISOLATED` | Cấu hình qua local seed / biến môi trường |
 
 ---
 

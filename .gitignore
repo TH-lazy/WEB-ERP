@@ -28,6 +28,14 @@ docs/ERP_ELITE_Cam_Nang_Phong_Van_Microservices.docx
 docs/doc.docx
 docs/superpowers/
 
+# Internal AI/QA handoff packages & point-in-time raw defect/audit logs
+docs/QA02_PROJECT_ANALYSIS_REPORT.md
+docs/*_HANDOFF.md
+QA/BUG_REGISTER.md
+QA/PRODUCTION_READINESS.md
+QA/SECURITY_TEST_MATRIX.md
+QA/TEST_EXECUTION_LOG.md
+
 # Local auto-deploy hash state cache
 .deploy-state.json
 

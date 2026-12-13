@@ -8,4 +8,4 @@
   1. `RISK-SEC-001`: SQL RLS Fail-Open trên `cat.Products` (lộ 43,235 dòng khi `SESSION_CONTEXT IS NULL`), 0/10 service thiết lập `SESSION_CONTEXT`, 8 DB khác chưa có RLS.
   2. `RISK-SEC-002`: Redis chưa được nối vào C# DI (`IMemoryCache` only) → thu hồi phiên/quyền ở `IdentityService` không lan tỏa tới 8 service còn lại.
   3. `RISK-TXN-001`: Outbox ghi tách rời ngoài giao dịch SQL + `OutboxRelayWorker` nuốt lỗi HTTP tới Accounting/CRM/Platform vẫn đánh dấu `Processed` + Webhook gán `OrganizationId = Guid.Empty`.
-  4. `RISK-OPS-001`: Recovery Model = `SIMPLE` trên cả 9 DB SQL Server 2019 Express + không có chiến lược Backup/PITR/Restore Drill tự động.
+  4. `RISK-OPS-001`: Recovery Model = `SIMPLE` trên cả 9 DB SQL Server 2019+ + không có chiến lược Backup/PITR/Restore Drill tự động.

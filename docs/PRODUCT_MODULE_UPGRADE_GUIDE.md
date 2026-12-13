@@ -83,8 +83,8 @@ Nâng cấp toàn diện mô-đun Hàng hóa của `ERP ELITE` theo 3 trụ cộ
 ---
 
 ## 4. Hướng dẫn Áp dụng Migration CSDL
-Chạy tệp SQL idempotent trên SQL Server (tuân thủ 100% kiến trúc Stored Procedure — `CONTRACT02`, không có inline T-SQL trong mã C#):
-- [20261202_ProductModuleUpgrade_Idempotent.sql](file:///E:/SRC_TOOL/AI-Agent-Studio-v0.3-src/AI-Agent-Studio-v03/data/runs/8ae240c5540443b5befd922b75b53e6c/workspace/docs/database/migrations/20261202_ProductModuleUpgrade_Idempotent.sql)
+Chạy tệp SQL migration idempotent trên SQL Server (tuân thủ 100% kiến trúc Stored Procedure — không có inline T-SQL trong mã C#):
+- Tệp migration: `20261202_ProductModuleUpgrade_Idempotent.sql` (triển khai thông qua bộ script SQL nội bộ được quản lý ngoài repository công khai).
 - Danh mục đối tượng CSDL được tạo mới / cập nhật (idempotent, tương thích `sqlcmd` mặc định không cần cờ `-I` nhờ tường minh `SET ANSI_NULLS ON` & `SET QUOTED_IDENTIFIER ON` ở đầu mỗi batch):
   - **`Shop_CatalogDb`**: Bảng `cat.StorefrontDisplayConfigs`, index `UX_StorefrontDisplayConfigs_Org_Industry`, index `IX_ProductImages_Product_Active_Order` (tự bỏ qua nếu runtime đã có sẵn `IX_cat_ProductImages_Product_Order`), và 6 SP (`cat.usp_ProductImage_GetByProduct`, `cat.usp_ProductImage_Add`, `cat.usp_ProductImage_Reorder` có kiểm tra `ISJSON`/mảng và khử trùng lặp GUID, `cat.usp_ProductImage_Deactivate`, `cat.usp_StorefrontDisplayConfig_Get`, `cat.usp_StorefrontDisplayConfig_Upsert`).
   - **`Shop_InventoryDb`**: Index `IX_StorageLocations_Warehouse_Active_Code`, `IX_InventoryBalances_Org_ProductRef`, và 5 SP (`inv.usp_StorageLocation_GetAll`, `inv.usp_StorageLocation_Upsert` kiểm tra `ParentLocationId` cùng kho/chống tự tham chiếu và trả số liệu `SkuCount`/`TotalQtyOnHand` thực tế, `inv.usp_ProductLocation_GetByRef`, `inv.usp_Warehouse_GetCodeById`, `inv.usp_InventoryBalance_AssignLocation` tách biệt tuyệt đối theo `StockUnitRef`, kiểm tra `QtyReserved`/`QtyAllocated`/`QtyBlocked` đầy đủ và tính lại `AvgCost` MWAC khi gộp kệ).

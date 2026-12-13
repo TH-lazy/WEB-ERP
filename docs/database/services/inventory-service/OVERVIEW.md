@@ -15,7 +15,7 @@ Quản lý kho hàng, vị trí lưu trữ, số dư tồn kho (OnHand/Reserved/
 
 ## 4. Database Overview
 - **Database ID:** `DB-INVENTORY` | **Database Name:** `Shop_InventoryDb`
-- **DBMS:** Microsoft SQL Server `15.0.2000.5` (Express Edition (64-bit))
+- **DBMS:** Microsoft SQL Server `2019+` (Express Edition (64-bit))
 - **Compatibility Level:** `150` | **Collation:** `SQL_Latin1_General_CP1_CI_AS` | **Recovery Model:** `SIMPLE`
 - **Dung lượng cấp phát (Runtime):** Data `200.00 MB` · Log `456.00 MB`
 - **Tổng số đối tượng:** 3 Schemas · **25 Tables** · **427 Columns** · 25 PKs · 43 FKs · 5 UQs · 18 CHECKs · 76 DEFAULTs · **64 Indexes** · **38 SPs** · 2 Views · 1 Functions · 0 Triggers · 2 TVPs · 0 RLS Policies.

@@ -38,7 +38,7 @@ flowchart LR
 When `ERP.QA.Api` (or `ERP.QA.Worker`) starts:
 1. **Worker Self-Registration**: Publishes `WorkerRegistration` (`WorkerId`, `Status=ONLINE`, `HostName`, `ProcessId`, `Capabilities`, `BrowserPath`, `K6Available`, `LastHeartbeatUtc`).
 2. **Interrupted Job Recovery**: Scans `Jobs` and `TestRuns` for stale `LEASED` / `RUNNING` / `PREPARING` items whose worker process crashed or lease expired; marks stale jobs `RECOVERED_QUEUED` (up to `MaxRetries`) or `INTERRUPTED` without losing prior attempt results.
-3. **Startup System Health & Blocker Check**: Safely probes SQL Server (`ADMIN`), Redis (`:6379`), RabbitMQ (`:5672`), Meilisearch (`:7700`), ERP ApiGateway (`:5100` / `:5199`), ERP microservices (`:5101..:5111`), and ERP Web Storefront/Admin ports (`:4001..:4108`), persisting real latency and exact offline blockers.
+3. **Startup System Health & Blocker Check**: Safely probes SQL Server (protected shared SQL), Redis (`:6379`), RabbitMQ (`:5672`), Meilisearch (`:7700`), ERP ApiGateway (`:5100` / `:5199`), ERP microservices (`:5101..:5111`), and ERP Web Storefront/Admin ports (`:4001..:4108`), persisting real latency and exact offline blockers.
 4. **Optional `AutoStartSmokeTest`**: Configurable via `QaPlatform:AutoStartSmokeTest` (default `true` for safe non-destructive `QUICK_SMOKE` targeting verified local/read-only environments only — NEVER runs destructive/load/chaos/active security scans on Production).
 5. **Idle Reason Diagnostics**: Computes exact honest Idle Reason (`ACTIVE_RUNNING`, `PAUSED_BY_OPERATOR`, `EMERGENCY_STOPPED`, `QUEUE_EMPTY`, `NO_ACTIVE_WORKERS`, `ENVIRONMENT_UNAVAILABLE`, `RUNNER_NOT_INSTALLED`, etc.) and streams it to the Dashboard.
 

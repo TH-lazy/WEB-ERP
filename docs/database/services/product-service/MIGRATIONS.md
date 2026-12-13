@@ -23,4 +23,4 @@
 
 ## 33. Backup and Recovery
 - **Recovery Model hiện tại:** `SIMPLE` (`VERIFIED_RUNTIME`).
-- **Backup Strategy:** UNKNOWN / NOT CONFIGURED (Recovery Model = SIMPLE trên SQL Server 2019 Express; không tìm thấy script/schedule backup tự động trong workspace)
+- **Backup Strategy:** UNKNOWN / NOT CONFIGURED (Recovery Model = SIMPLE trên SQL Server 2019+; không tìm thấy script/schedule backup tự động trong workspace)
