@@ -14,9 +14,6 @@ Thư mục `docs/` tập trung hệ thống tài liệu kiến trúc, đặc t�
 | [**Tổng hợp Kỹ thuật Hệ thống**](PROJECT_DOCUMENTATION.md) | Markdown | Ma trận 8 cửa hàng đơn ngành (16 cổng), chế độ định danh `ECOSYSTEM_SSO` / `ISOLATED`, danh mục microservices và hướng dẫn vận hành. |
 | [**Nâng cấp Mô-đun Hàng hóa & Vị trí Kho**](PRODUCT_MODULE_UPGRADE_GUIDE.md) | Markdown | Thiết kế Rich Product Profile v2, thư viện đa hình ảnh, sơ đồ vị trí kệ kho (`StorageLocations`) và giao diện cấu hình Storefront. |
 | [**Lộ trình Giai đoạn Tiếp theo**](NEXT_PHASE_EXECUTION_BLUEPRINT.md) | Markdown | Định hướng mở rộng E2E/Load Testing, Broker Fan-out, Sandbox thanh toán/vận chuyển/HĐĐT Việt Nam và hạ tầng Kubernetes/Observability. |
-| [**Tài liệu Phân tích Nghiệp vụ (BA)**](ERP_ELITE_Tai_Lieu_Phan_Tich_Nghiep_Vu_BA.docx) | Word (`.docx`) | Đặc tả yêu cầu nghiệp vụ toàn diện (`UC-01 → UC-23`), quy trình chuỗi bán lẻ, Sổ cái TT200 và Platform Hub. |
-| [**Hồ sơ Kiến trúc & Nghiệp vụ Toàn diện**](ERP_ELITE_Ho_So_Kien_Truc_Va_Nghiep_Vu_Toan_Dien_V6_2.docx) | Word (`.docx`) | Ấn phẩm Word tổng hợp 10 chương kèm sơ đồ kiến trúc và đặc tả nghiệp vụ chi tiết. |
-| [**Thiết kế Giai đoạn Tiếp theo**](ERP_ELITE_Thiet_Ke_Giai_Doan_Tiep_Theo.docx) | Word (`.docx`) | Bản thiết kế vận hành thực tế, tích hợp đối tác bên thứ ba và hạ tầng Cloud/Observability. |
 
 ---
 

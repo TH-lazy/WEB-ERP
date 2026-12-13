@@ -3,7 +3,7 @@
 > **Phiên bản**: `2.6` | **Ngày cập nhật**: `2026-11-26`  
 > **Trạng thái hiện hành**: **V5.1 Production-Ready (Tài liệu V2.0)** — Đã hoàn tất 100% V1 → V4 và **Phase V5.1** (Inbox Idempotent Event Consumers `OrderPaid` / `OrderReturned` + Loyalty Clawback, Exact COGS `UnitCostSnapshot`, Công nợ Phải trả NCC `pur.SupplierDebts` + UI tab AP, Catalog Snapshot & Meilisearch Sync Endpoint, SQL Server RLS `sec.TenantSecurityPolicy` trên `cat.Products`, 40/40 xUnit Tests Pass, 0 Inline T-SQL).
 
-Tài liệu này **đã loại bỏ toàn bộ các hạng mục V1 → V5.1 đã hoàn tất** (xem đặc tả hiện trạng V2.0 tại [PROJECT_DOCUMENTATION.md](PROJECT_DOCUMENTATION.md) và [ERP_ELITE_Tai_Lieu_Phan_Tich_Nghiep_Vu_BA.docx](ERP_ELITE_Tai_Lieu_Phan_Tich_Nghiep_Vu_BA.docx)), chỉ giữ lại **2 giai đoạn cuối (V5.2 & V5.3)** thực sự còn cần triển khai.
+Tài liệu này **đã loại bỏ toàn bộ các hạng mục V1 → V5.1 đã hoàn tất** (xem đặc tả hiện trạng tại [PROJECT_DOCUMENTATION.md](PROJECT_DOCUMENTATION.md) và [ERP_ELITE_SYSTEM_DOSSIER.md](ERP_ELITE_SYSTEM_DOSSIER.md)), chỉ giữ lại **2 giai đoạn cuối (V5.2 & V5.3)** thực sự còn cần triển khai.
 
 ---
 

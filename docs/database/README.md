@@ -26,7 +26,6 @@
 
 ## 2. Điều hướng Bộ Tài liệu
 
-- **Tài liệu Tổng hợp Word (`.docx`):** [DATABASE_ARCHITECTURE_AND_DESIGN_SPECIFICATION.docx](./reports/DATABASE_ARCHITECTURE_AND_DESIGN_SPECIFICATION.docx)
 - **Kiến trúc & Quản trị (`architecture/`):**
   - [DATABASE_ARCHITECTURE.md](./architecture/DATABASE_ARCHITECTURE.md) · [SERVICE_INVENTORY.md](./architecture/SERVICE_INVENTORY.md) · [DATABASE_INVENTORY.md](./architecture/DATABASE_INVENTORY.md) · [DATA_OWNERSHIP.md](./architecture/DATA_OWNERSHIP.md) · [DATA_DESIGN_STANDARDS.md](./architecture/DATA_DESIGN_STANDARDS.md) · [MULTI_TENANCY.md](./architecture/MULTI_TENANCY.md) · [DATA_GOVERNANCE.md](./architecture/DATA_GOVERNANCE.md)
 - **Đặc tả theo từng Microservice (`services/`):**
