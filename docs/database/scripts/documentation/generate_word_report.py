@@ -479,7 +479,7 @@ class DocBuilder:
         self.p(
             f"Dự án ERP ELITE vận hành trên kiến trúc Microservices (.NET 8) theo mô hình Database-per-Service với {t['microservicesCount']} dịch vụ "
             f"({t['servicesWithDatabase']} dịch vụ sở hữu CSDL và 1 ApiGateway stateless) và {t['databasesTotal']} cơ sở dữ liệu Microsoft SQL Server "
-            f"({t['databasesRuntimeVerified']} CSDL đã xác minh trực tiếp trên máy chủ runtime ADMIN và 1 CSDL QA độc lập Shop_QaDb xác minh từ DDL migration). "
+            f"({t['databasesRuntimeVerified']} CSDL đã xác minh trực tiếp trên máy chủ runtime SQL và 1 CSDL QA độc lập Shop_QaDb xác minh từ DDL migration). "
             f"Tổng quy mô đã kiểm kê đạt {t['schemasTotal']} schemas, {t['tablesTotal']} bảng ({t['tablesDomainOnly']} bảng nghiệp vụ + 2 bảng SSMS sysdiagrams), "
             f"{t['columnsTotal']} cột, {t['primaryKeysTotal']} Primary Keys, {t['foreignKeysTotal']} Foreign Keys, {t['indexesTotal']} Indexes và {t['storedProceduresTotal']} Stored Procedures."
         )
@@ -505,7 +505,7 @@ class DocBuilder:
         self.h1("Chương 1. Tổng quan Dự án và Phạm vi Tài liệu", page_break=True)
         self.p("ERP ELITE là nền tảng hoạch định nguồn lực bán lẻ đa ngành (8 ngành hàng đặc thù: Mobile, PC/Laptop, Điện máy, Thời trang, Giày dép, Trang sức, Mỹ phẩm, F&B) hỗ trợ vận hành đa cửa hàng đơn ngành và hệ sinh thái liên chuỗi (Multi-Store Single-Industry Ecosystem), đi kèm nền tảng kiểm thử tự động độc lập ERP.QA.")
         self.bullet("Khảo sát toàn bộ repository: giải pháp API/ERP_ELITE.sln (12 projects), giải pháp QA/src/ERP.QA.sln (8 projects), 51 file SQL (SQL/ & QA/sql/), tầng giao diện WEB/ và ETL scripts/scraper/.", "Phạm vi khảo sát: ")
-        self.bullet("Trích xuất chỉ đọc trực tiếp từ SQL Server 2019 Express (ADMIN) cho 9/9 cơ sở dữ liệu ERP đang ONLINE (VERIFIED_RUNTIME), kết hợp phân tích DDL cho Shop_QaDb (VERIFIED_MIGRATION) và quét tĩnh 100% mã nguồn C# (VERIFIED_SOURCE).", "Phương pháp xác minh: ")
+        self.bullet("Trích xuất chỉ đọc trực tiếp từ SQL Server 2019+ cho 9/9 cơ sở dữ liệu ERP đang ONLINE (VERIFIED_RUNTIME), kết hợp phân tích DDL cho Shop_QaDb (VERIFIED_MIGRATION) và quét tĩnh 100% mã nguồn C# (VERIFIED_SOURCE).", "Phương pháp xác minh: ")
         self.bullet("Mọi đánh giá AS-IS đều gắn bằng chứng cụ thể; toàn bộ kiến trúc đề xuất được gắn nhãn rõ ràng là TO-BE / PROPOSED; không sửa đổi source code hay cơ sở dữ liệu.", "Nguyên tắc quản trị: ")
 
         # CHƯƠNG 2
@@ -513,7 +513,7 @@ class DocBuilder:
         self.p("Hệ thống áp dụng nghiêm ngặt mô hình Database-per-Service ở tầng ứng dụng: mỗi Microservice sở hữu đúng 1 chuỗi kết nối DefaultConnection tới 1 database SQL Server riêng biệt và tương tác hoàn toàn qua Dapper 2.1.66 + 100% Stored Procedures (Zero Inline T-SQL được cưỡng chế bởi CI tại .github/workflows/ci.yml:L18-L28).")
         self.add_figure("system-database.png", "Kiến trúc Cơ sở Dữ liệu Tổng thể Hệ thống ERP ELITE (AS-IS Verified Runtime & Source)", max_width_cm=16.4)
         self.h2("2.1. Phân tích Database Topology & Chiến lược Persistence")
-        self.bullet("9 ERP Databases chạy đồng thời trên 1 instance SQL Server 2019 Express (15.0.2000.5, Compat 150, Collation SQL_Latin1_General_CP1_CI_AS, Recovery SIMPLE) ở local ADMIN; Docker Compose khai báo SQL Server 2022 (:1433) và container tách biệt erp-qa-sqlserver (:1434) cho Shop_QaDb.", "Topology thực tế: ")
+        self.bullet("9 ERP Databases chạy đồng thời trên 1 instance SQL Server 2019+ (2019+, Compat 150, Collation SQL_Latin1_General_CP1_CI_AS, Recovery SIMPLE) ở local ADMIN; Docker Compose khai báo SQL Server 2022 (:1433) và container tách biệt erp-qa-sqlserver (:1434) cho Shop_QaDb.", "Topology thực tế: ")
         self.bullet("Không dùng Entity Framework Core; toàn bộ 9 *DbContext.cs là Connection Factory tạo SqlConnection. Giao dịch đa bảng nằm trong Stored Procedure (SET NOCOUNT ON; SET XACT_ABORT ON; BEGIN TRAN...COMMIT TRAN) kết hợp 13 Table-Valued Parameters (TVP) và QueryMultipleAsync.", "Data Access & Persistence: ")
         self.bullet("Hạ tầng phụ trợ gồm Redis 7 (chưa nối DI — thực tế chạy 100% IMemoryCache), RabbitMQ 3 (Management HTTP API, mặc định Enabled=false, 0 AMQP consumer), Meilisearch v1.11 (mặc định DRY_RUN), Local File Storage (PlatformService/Storage/Uploads) và QA JsonFile/LocalEvidenceStore.", "Lưu trữ phi quan hệ: ")
 
@@ -545,7 +545,7 @@ class DocBuilder:
 
         # CHƯƠNG 5
         self.h1("Chương 5. Database Design Standards", page_break=True)
-        self.p("Chuẩn thiết kế cơ sở dữ liệu ERP ELITE được quy định tại Rules.md và kiểm soát một phần qua CI (.github/workflows/ci.yml):")
+        self.p("Chuẩn thiết kế cơ sở dữ liệu ERP ELITE được quy định theo quy chuẩn kỹ thuật dự án và kiểm soát một phần qua CI (.github/workflows/ci.yml):")
         self.bullet("Tên Database chuẩn Shop_<Domain>Db; Schema 2–3 ký tự viết thường; Stored Procedure chuẩn <schema>.usp_<Entity>_<Action>; TVP chuẩn <schema>.tt_<Entity>.", "Quy ước đặt tên: ")
         self.bullet("Cấm tuyệt đối T-SQL inline trong mã nguồn C# (CI pass: 0 inline T-SQL across API/**/*.cs). Toàn bộ truy vấn gọi CommandType.StoredProcedure qua Dapper.", "Zero Inline T-SQL: ")
         self.bullet("Khóa chính surrogate UNIQUEIDENTIFIER DEFAULT NEWID() (hoặc BIGINT IDENTITY cho bảng log/outbox/audit), thời gian UTC DATETIME2(0), tiền tệ DECIMAL(18,2..4), số lượng DECIMAL(18,3), Optimistic Lock bằng ROWVERSION.", "Kiểu dữ liệu & Khóa: ")
@@ -839,7 +839,7 @@ class DocBuilder:
             "Phụ lục J — Bằng chứng Mã nguồn & Runtime Chính (Source Code References)",
             ["Evidence ID", "Type", "File Path / Catalog", "Symbol / Scope", "Finding", "Status"],
             [
-                ["EV-001", "Runtime Catalog", "SQL Server ADMIN (sys.*)", "9 Online Shop_* DBs", "123 tables, 1,407 cols, 127 FK, 253 idx, 193 SP, 1 Trigger, 1 RLS, Recovery=SIMPLE", "VERIFIED_RUNTIME"],
+                ["EV-001", "Runtime Catalog", "Shared SQL Server (sys.*)", "9 Online Shop_* DBs", "123 tables, 1,407 cols, 127 FK, 253 idx, 193 SP, 1 Trigger, 1 RLS, Recovery=SIMPLE", "VERIFIED_RUNTIME"],
                 ["EV-002", "Runtime Audit", "QA/automation/sql/readonly_integrity_audit.sql", "Read-Only Aggregates", "0 unbalanced GL, 0 broken stock, 19 InvPendingOutbox, 13/13 NULL COGS, 11 AvgCost=0, 43,235 RLS exposed", "VERIFIED_RUNTIME"],
                 ["EV-003", "SQL DDL", "QA/sql/migrations/01_Shop_QaDb_Schema_Tables.sql & 02_*.sql", "Shop_QaDb", "8 schemas, 15 tables, 8 FK, 7 SPs, 1 Immutable Audit Trigger", "VERIFIED_MIGRATION"],
                 ["EV-004", "SQL Upgrade", "SQL/Table/05_V5_Events_Cogs_SupplierAp_Rls.sql", "L35-L583", "RLS Fail-Open predicate, CRM Inbox OrderPaid/Returned, Supplier AP Debts", "VERIFIED_SOURCE"],
@@ -896,7 +896,7 @@ def write_document_manifest(c: dict):
         "documentVersion": c["documentVersion"],
         "generatedAtUtc": c["generatedAtUtc"],
         "sourceCommitHash": c["sourceCommitHash"],
-        "scope": "Full workspace (API/ERP_ELITE.sln, QA/src/ERP.QA.sln, SQL/, QA/sql/, WEB/, scripts/scraper/) + Live Read-Only SQL Server ADMIN (9 Online ERP DBs)",
+        "scope": "Full workspace (API/ERP_ELITE.sln, QA/src/ERP.QA.sln, SQL/, QA/sql/, WEB/, scripts/scraper/) + Live Read-Only Shared SQL Server (9 Online ERP DBs)",
         "wordSpecificationPath": "docs/database/reports/DATABASE_ARCHITECTURE_AND_DESIGN_SPECIFICATION.docx",
         "fileCount": len(files) + 1,
         "coverage": {

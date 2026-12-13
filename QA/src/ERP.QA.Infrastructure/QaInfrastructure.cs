@@ -112,7 +112,7 @@ public sealed class JsonFileQaRepository : IQaRepository
                     EnvName = "Local Isolated QA & Audit Target",
                     EnvTier = "QA",
                     BaseUrl = "http://127.0.0.1:5100",
-                    DatabaseHostRef = "ADMIN",
+                    DatabaseHostRef = Environment.GetEnvironmentVariable("ERP_SQL_SERVER") ?? "localhost",
                     DatabaseNameRef = "Shop_QaDb",
                     TargetFingerprint = "SHA256:LOCAL-QA-ISOLATED-VERIFIED",
                     AllowedTestTypes = new() { "UNIT", "CONTRACT", "FINANCIAL", "API", "SQL_READONLY", "DATABASE", "SECURITY", "E2E", "UI", "BUSINESS", "EXPLORATORY", "AUTONOMOUS", "PERFORMANCE" },
@@ -122,13 +122,13 @@ public sealed class JsonFileQaRepository : IQaRepository
                 new QaEnvironment
                 {
                     EnvironmentId = prodReadOnlyEnvId,
-                    EnvCode = "ADMIN-SHARED-READONLY",
-                    EnvName = "Shared SQL Server ADMIN (Strict Read-Only)",
+                    EnvCode = "PROTECTED-SHARED-READONLY",
+                    EnvName = "Protected Shared SQL Server (Strict Read-Only)",
                     EnvTier = "PRODUCTION_READONLY",
                     BaseUrl = "http://127.0.0.1:5100",
-                    DatabaseHostRef = "ADMIN",
+                    DatabaseHostRef = Environment.GetEnvironmentVariable("ERP_SQL_SERVER") ?? "localhost",
                     DatabaseNameRef = "Shop_AccountingDb",
-                    TargetFingerprint = "SHA256:ADMIN-SHARED-READONLY-VERIFIED",
+                    TargetFingerprint = "SHA256:PROTECTED-SHARED-READONLY-VERIFIED",
                     AllowedTestTypes = new() { "SQL_READONLY", "UNIT", "FINANCIAL" },
                     IsVerified = true,
                     IsProductionLike = true
@@ -285,7 +285,7 @@ public sealed class JsonFileQaRepository : IQaRepository
                     Priority = "P0",
                     RiskLevel = "CRITICAL",
                     AdapterKey = "business-scenario",
-                    AdapterConfig = new() { ["flow"] = "o2c-reconciliation", ["sqlHost"] = "ADMIN" },
+                    AdapterConfig = new() { ["flow"] = "o2c-reconciliation" },
                     ExpectedOutcome = "OrderDb UnitCostSnapshot, InventoryDb Balances/Outbox, AccountingDb GL, and TT200 Oracle all consistent.",
                     Status = "APPROVED",
                     Author = "qa-architect"
@@ -301,7 +301,7 @@ public sealed class JsonFileQaRepository : IQaRepository
                     Priority = "P0",
                     RiskLevel = "CRITICAL",
                     AdapterKey = "business-scenario",
-                    AdapterConfig = new() { ["flow"] = "p2p-inventory-reconciliation", ["sqlHost"] = "ADMIN" },
+                    AdapterConfig = new() { ["flow"] = "p2p-inventory-reconciliation" },
                     ExpectedOutcome = "0 stocked rows with AvgCost=0 and MWAC calculation verified.",
                     Status = "APPROVED",
                     Author = "qa-architect"
@@ -317,7 +317,7 @@ public sealed class JsonFileQaRepository : IQaRepository
                     Priority = "P0",
                     RiskLevel = "CRITICAL",
                     AdapterKey = "security-probe",
-                    AdapterConfig = new() { ["check"] = "sql-rls-null-context", ["sqlHost"] = "ADMIN" },
+                    AdapterConfig = new() { ["check"] = "sql-rls-null-context" },
                     ExpectedOutcome = "0 rows exposed in Shop_CatalogDb.cat.Products when SESSION_CONTEXT is NULL.",
                     Status = "APPROVED",
                     Author = "qa-architect"
@@ -358,14 +358,14 @@ public sealed class JsonFileQaRepository : IQaRepository
                 {
                     TestCaseId = tcAiExploreId,
                     CaseCode = "ERP-AI-EXPLORE-001",
-                    Title = "Autonomous AI Senior Tester: 9-Step Bounded Exploratory ERP Audit",
+                    Title = "Autonomous QA Planner: 9-Step Bounded Exploratory ERP Audit",
                     ModuleName = "AUTONOMOUS_EXPLORATORY",
                     RequirementCode = "REQ-AI-01",
                     TestType = "EXPLORATORY",
                     Priority = "P1",
                     RiskLevel = "HIGH",
                     AdapterKey = "ai-tester-agent",
-                    AdapterConfig = new() { ["maxSteps"] = "10", ["sqlHost"] = "ADMIN", ["webUrl"] = "http://127.0.0.1:5001" },
+                    AdapterConfig = new() { ["maxSteps"] = "10", ["webUrl"] = "http://127.0.0.1:5001" },
                     ExpectedOutcome = "AI Tester Agent executes DISCOVER->REVIEW cycle with allowlisted tools, evidence, and defect classification.",
                     Status = "APPROVED",
                     Author = "qa-architect"
@@ -413,7 +413,7 @@ public sealed class JsonFileQaRepository : IQaRepository
                 {
                     SuiteId = suiteAiId,
                     SuiteCode = "SUITE-AUTONOMOUS-EXPLORATORY",
-                    SuiteName = "AI Senior Tester Autonomous Exploratory Suite",
+                    SuiteName = "Autonomous QA Planner Exploratory Suite",
                     SuiteType = "EXPLORATORY",
                     RequiredEnvTier = "QA",
                     TestCaseIds = new() { tcAiExploreId }
@@ -699,7 +699,7 @@ public sealed class JsonFileQaRepository : IQaRepository
 }
 
 /// <summary>
-/// SQL Server 2022 Stored-Procedure-Only adapter for Shop_QaDb (Zero Inline T-SQL per Rules.md).
+/// SQL Server 2022 Stored-Procedure-Only adapter for Shop_QaDb (Zero Inline T-SQL standard).
 /// </summary>
 public sealed class SqlQaStoredProcedureClient
 {

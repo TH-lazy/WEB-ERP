@@ -147,7 +147,7 @@ async function startAllPorts() {
     console.log(`  ${col1} | ${col2} | ${col3} | ${col4} | ${col5} | ${s.adminUser} / ${s.customerUser}`);
   }
   console.log('=============================================================================================================');
-  console.log('  Dev Passwords: Admin@123 (Staff) | Customer@123 (Customer) | Press Ctrl+C to stop all 16 ports.');
+  console.log('  Use credentials provisioned by your local SQL seed or env config. Press Ctrl+C to stop all 16 ports.');
   console.log('');
 }
 

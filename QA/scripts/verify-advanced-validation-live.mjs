@@ -173,11 +173,11 @@ try {
   record('AC-04', 'HTTP 200 Masked Business Failure Caught as FAIL', ac4Ok ? 'PASS' : 'FAIL',
     `HTTP=200 (PASS) + GL DR:CR 1000000:900000 (FAIL) -> Overall Verdict = ${ac4Res.json?.data?.overallVerdict}.`);
 
-  // AC-05: Live Read-Only SQL Database Validation on ADMIN
+  // AC-05: Live Read-Only SQL Database Validation on protected shared SQL
   const reconRes = await qaFetch('/api/qa/advanced/reconcile?pollEventual=true', { method: 'POST' });
   const recon = reconRes.json?.data?.report;
   const ac5Ok = reconRes.status === 200 && recon?.items?.length >= 9 && recon?.discrepancies?.length >= 3;
-  record('AC-05', 'Live Read-Only Cross-DB SQL Reconciliation on ADMIN', ac5Ok ? 'PASS' : 'FAIL',
+  record('AC-05', 'Live Read-Only Cross-DB SQL Reconciliation on protected shared SQL', ac5Ok ? 'PASS' : 'FAIL',
     `Executed ${recon?.items?.length} Read-Only SQL checks in ${recon?.durationMs}ms; caught ${recon?.discrepancies?.length} real ERP anomalies (COGS NULL, AvgCost=0, Pending Outbox, SQL RLS).`,
     { discrepancies: recon?.discrepancies });
 
@@ -218,9 +218,9 @@ try {
   record('AC-10', 'Tenant Isolation Detection (SQL RLS BUG-DB-01)', ac10Ok ? 'PASS' : 'FAIL',
     `Live SQL RLS probe caught fail-open defect BUG-DB-01: ${rlsItem?.detail}`);
 
-  // AC-11: Concurrency & Race Condition (HONEST BLOCKED on protected ADMIN DB!)
+  // AC-11: Concurrency & Race Condition (HONEST BLOCKED on protected shared DB!)
   record('AC-11', 'Live Write-DB Concurrency & Overselling Test', 'BLOCKED',
-    'State machine concurrency rules & Property-Based conservation are active, but live concurrent stock mutation against ADMIN is strictly BLOCKED by EnvironmentGuard to protect ERP data. Requires isolated QA DB seeded on ADMIN\\MSSQLSERVER25.');
+    'State machine concurrency rules & Property-Based conservation are active, but live concurrent stock mutation against protected shared SQL is strictly BLOCKED by EnvironmentGuard to protect ERP data. Requires isolated QA DB seeded on protected shared SQL\\MSSQLSERVER25.');
 
   // AC-12: Duplicate Event Idempotency (Outbox proven live; live broker replay BLOCKED while RabbitMQ offline)
   const outboxItem = recon?.items?.find((x) => x.checkCode === 'RECON-EVT-OUTBOX-01');
@@ -274,7 +274,7 @@ try {
   record('AC-16', 'Regression Test Candidates Mapped to Confirmed ERP Bugs', ac16Ok ? 'PASS' : 'FAIL',
     `${regRes.json?.data?.total} regression candidates (${regRes.json?.data?.executableNow} executable now, ${regRes.json?.data?.blocked} honestly marked BLOCKED).`);
 
-  // AC-17: EnvironmentGuard Blocks Destructive/Dangerous Runs on Protected/ADMIN Env
+  // AC-17: EnvironmentGuard Blocks Destructive/Dangerous Runs on Protected Env
   const envListRes = await qaFetch('/api/qa/environments');
   const prodEnv = (envListRes.json?.data || []).find((e) => e.isProductionLike);
   let ac17Ok = false;

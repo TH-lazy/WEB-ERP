@@ -324,7 +324,9 @@ public sealed class BusinessScenarioRunnerAdapter : IRunnerAdapter
     {
         var sw = Stopwatch.StartNew();
         var flow = request.TestCase.AdapterConfig.GetValueOrDefault("flow", "o2c-reconciliation");
-        var sqlHost = request.TestCase.AdapterConfig.GetValueOrDefault("sqlHost", request.Environment.DatabaseHostRef ?? "ADMIN");
+        var sqlHost = request.TestCase.AdapterConfig.GetValueOrDefault(
+            "sqlHost",
+            request.Environment.DatabaseHostRef ?? Environment.GetEnvironmentVariable("ERP_SQL_SERVER") ?? "localhost");
         var connStr = $"Server={sqlHost};Integrated Security=True;TrustServerCertificate=True;ApplicationIntent=ReadOnly;Connect Timeout=5;";
 
         var assertions = new List<TestAssertionResult>();
@@ -573,7 +575,9 @@ public sealed class SecurityProbeRunnerAdapter : IRunnerAdapter
         {
             if (check == "sql-rls-null-context")
             {
-                var sqlHost = request.TestCase.AdapterConfig.GetValueOrDefault("sqlHost", request.Environment.DatabaseHostRef ?? "ADMIN");
+                var sqlHost = request.TestCase.AdapterConfig.GetValueOrDefault(
+            "sqlHost",
+            request.Environment.DatabaseHostRef ?? Environment.GetEnvironmentVariable("ERP_SQL_SERVER") ?? "localhost");
                 var connStr = $"Server={sqlHost};Integrated Security=True;TrustServerCertificate=True;ApplicationIntent=ReadOnly;Connect Timeout=5;";
                 request.OnStepLog?.Invoke("INFO", "SEC_SQL_RLS", $"Probing Shop_CatalogDb.cat.Products with NULL SESSION_CONTEXT on {sqlHost}", "RUNNING");
                 await using var conn = new SqlConnection(connStr);

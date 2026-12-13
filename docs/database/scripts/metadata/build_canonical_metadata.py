@@ -1010,9 +1010,9 @@ def main():
         "generatedDate": GENERATED_DATE,
         "sourceCommitHash": "NOT_APPLICABLE (Workspace is not a Git repository; verified via deploy.manifest.json & .deploy-state.json lastSqlDeployUtc=2026-11-28T15:30:11Z)",
         "runtimeServer": {
-            "host": "ADMIN",
-            "productVersion": "15.0.2000.5",
-            "edition": "Microsoft SQL Server 2019 (RTM) Express Edition (64-bit) on Windows 10 Pro",
+            "host": "localhost",
+            "productVersion": "2019+",
+            "edition": "Microsoft SQL Server 2019 (RTM) Express Edition (64-bit) on Windows",
             "dockerComposeTarget": "mcr.microsoft.com/mssql/server:2022-latest",
             "verificationStatus": "VERIFIED_RUNTIME",
         },
@@ -1457,7 +1457,7 @@ def main():
             "ownerService": sm["name"],
             "serviceId": sm["serviceId"],
             "dbms": "Microsoft SQL Server",
-            "dbmsVersion": raw_db.get("serverProductVersion", "15.0.2000.5"),
+            "dbmsVersion": raw_db.get("serverProductVersion", "2019+"),
             "dbmsEdition": raw_db.get("serverEdition", "Express Edition (64-bit)"),
             "provider": "Microsoft.Data.SqlClient 6.1.4 + Dapper 2.1.66 (Zero Inline T-SQL / 100% Stored Procedures)",
             "compatibilityLevel": raw_db.get("compatibilityLevel"),
@@ -1494,7 +1494,7 @@ def main():
             "multiTenancy": "Shared Database / Shared Schema (OrganizationId discriminator)" + (" + Fail-Open RLS on cat.Products" if db_name == "Shop_CatalogDb" else "") if db_name != "Shop_QaDb" else "Single-Tenant / Platform-Scoped (Isolated QA)",
             "criticality": sm["criticality"],
             "backupStrategy": "UNKNOWN / NOT CONFIGURED (Recovery Model = SIMPLE trên SQL Server 2019 Express; không tìm thấy script/schedule backup tự động trong workspace)",
-            "evidence": f"Live SQL Server ADMIN catalog ({db_ver}) + deploy.manifest.json" if db_ver == "VERIFIED_RUNTIME" else "QA/sql/migrations/01_Shop_QaDb_Schema_Tables.sql & 02_Shop_QaDb_StoredProcedures.sql (VERIFIED_MIGRATION)",
+            "evidence": f"Live Shared SQL Server catalog ({db_ver}) + deploy.manifest.json" if db_ver == "VERIFIED_RUNTIME" else "QA/sql/migrations/01_Shop_QaDb_Schema_Tables.sql & 02_Shop_QaDb_StoredProcedures.sql (VERIFIED_MIGRATION)",
             "verificationStatus": db_ver,
         }
         canonical["databases"].append(db_entry)
@@ -1676,7 +1676,7 @@ def main():
             "driftId": "DRIFT-001", "category": "Deploy State Tracking Drift", "severity": "Medium",
             "database": "Shop_PurchaseDb, Shop_CatalogDb, Shop_InventoryDb, Shop_CrmDb",
             "object": "SQL/Table/13_V6_MasterData_Business_Enrichment.sql",
-            "deployedState": "Các cột V6.4 (BillingEmail, DisplayOrder, AttributeSchemaJson, InventoryTrackingType, AllowNegativeStock, CompanyName...) ĐÃ TỒN TẠI trên SQL Server runtime ADMIN.",
+            "deployedState": "Các cột V6.4 (BillingEmail, DisplayOrder, AttributeSchemaJson, InventoryTrackingType, AllowNegativeStock, CompanyName...) ĐÃ TỒN TẠI trên SQL Server runtime SQL.",
             "sourceMigrationState": "Script được khai báo tại deploy.manifest.json:L40 nhưng VẮNG MẶT trong .deploy-state.json (chỉ ghi nhận 30 file hash). Chứng tỏ script đã được chạy thủ công bên ngoài deploy-sql-and-seed.ps1.",
             "impact": "Lần chạy deploy-sql-and-seed.ps1 -OnlyChanged tiếp theo sẽ chạy lại script 13_V6 (an toàn nhờ idempotent nhưng làm sai lệch trạng thái theo dõi phiên bản).",
             "evidence": "deploy.manifest.json:L40; .deploy-state.json; live sys.columns verification",
@@ -1725,11 +1725,11 @@ def main():
         {
             "driftId": "DRIFT-006", "category": "DBMS Version & Environment Parity Drift", "severity": "High",
             "database": "All 9 ERP Databases + Shop_QaDb",
-            "object": "SQL Server 2019 Express (Local ADMIN) vs SQL Server 2022 Container (Docker Compose)",
-            "deployedState": "Local runtime ADMIN chạy Microsoft SQL Server 2019 (RTM) 15.0.2000.5 Express Edition (giới hạn 10GB/DB, 1GB buffer pool, Recovery=SIMPLE). Shop_QaDb chưa triển khai trên SQL Server local (mặc định JsonFile).",
+            "object": "SQL Server 2019+ (Local) vs SQL Server 2022 Container (Docker Compose)",
+            "deployedState": "Local runtime SQL chạy Microsoft SQL Server 2019 (RTM) 2019+ Express Edition (giới hạn 10GB/DB, 1GB buffer pool, Recovery=SIMPLE). Shop_QaDb chưa triển khai trên SQL Server local (mặc định JsonFile).",
             "sourceMigrationState": "docker-compose.yml & QA/deployment/docker-compose.qa.yml khai báo mcr.microsoft.com/mssql/server:2022-latest; SqlQaStoredProcedureClient chỉ bọc 2/7 SP của Shop_QaDb.",
             "impact": "Chênh lệch tính năng/optimizer giữa SQL 2019 Express và SQL 2022; rủi ro chạm trần 10GB trên Express và lệch hành vi giữa JsonFile vs SqlServer ở QA.",
-            "evidence": "SELECT @@VERSION on ADMIN; docker-compose.yml:L5; QA/src/ERP.QA.Infrastructure/QaInfrastructure.cs:L688-L718",
+            "evidence": "SELECT @@VERSION on protected shared SQL; docker-compose.yml:L5; QA/src/ERP.QA.Infrastructure/QaInfrastructure.cs:L688-L718",
             "verificationStatus": "VERIFIED_RUNTIME",
         },
         {
@@ -1842,7 +1842,7 @@ def main():
         ("Data Integration & Consistency", 10, 2.3, "VERIFIED_SOURCE", "Đã xây dựng bảng Outbox/Inbox và IdempotencyKey; NHƯNG Outbox enqueue ngoài transaction SQL, OutboxRelayWorker nuốt lỗi HTTP vẫn mark Processed, InventoryDb có 19 Outbox mồ côi không có worker, Redis & RabbitMQ chưa nối thật."),
         ("Performance", 10, 2.8, "INFERRED (Static Analysis + Catalog Sizes)", "Có 253 indexes, TVP set-based, QueryMultipleAsync giảm roundtrip; NHƯNG tìm kiếm catalog dùng LIKE '%...%' kèm 3 OUTER APPLY (Meilisearch tắt), SQL Express giới hạn 10GB/1GB RAM, chưa có execution plan / workload stats chính thức."),
         ("Migration & Operations", 5, 1.8, "VERIFIED_RUNTIME", "Script SQL rerunnable tốt qua deploy.manifest.json; NHƯNG Recovery Model=SIMPLE trên toàn bộ 9 DB, chưa có backup/restore tự động hay PITR, phát hiện drift 13_V6 với .deploy-state.json và lệch bản SQL 2019 vs 2022."),
-        ("Data Governance", 5, 2.0, "VERIFIED_SOURCE", "Có quy chuẩn Rules.md và CI chặn inline T-SQL/SA password; NHƯNG thiếu chính sách Data Retention/Archiving, thiếu Data Classification & PII masking chính thức, thiếu reconciliation job xuyên service."),
+        ("Data Governance", 5, 2.0, "VERIFIED_SOURCE", "Có quy chuẩn kỹ thuật dự án và CI chặn inline T-SQL/SA password; NHƯNG thiếu chính sách Data Retention/Archiving, thiếu Data Classification & PII masking chính thức, thiếu reconciliation job xuyên service."),
         ("Testing & Documentation", 5, 3.5, "VERIFIED_SOURCE", "Có nền tảng ERP.QA chuyên biệt, ERP.UnitTests, ERP.QaAuditTests và readonly_integrity_audit.sql; trừ điểm do SqlQaStoredProcedureClient mới bọc 2/7 SP và audit script drift tên bảng ProductAttributeValues."),
     ]
     weighted_sum = sum(w * s for _, w, s, _, _ in criteria)

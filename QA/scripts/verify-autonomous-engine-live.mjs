@@ -253,9 +253,9 @@ async function main() {
       }
     }
 
-    // ACC-09: SQL Runner executed real Read-Only SQL assertion against ADMIN
+    // ACC-09: SQL Runner executed real Read-Only SQL assertion against protected shared SQL
     const sqlResult = smokeDetail.results.find((r) => r.testCaseCode === 'ERP-DB-GL-BAL-001');
-    rec('ACC-09', 'SQL Runner executed real SQL assertion against ADMIN',
+    rec('ACC-09', 'SQL Runner executed real SQL assertion against protected shared SQL',
       sqlResult?.status === 'PASS',
       sqlResult);
 
@@ -339,9 +339,9 @@ async function main() {
       pausedLive?.state?.idleReason === 'EXECUTION_PAUSED' && cancelRes.body?.data?.state === 'CANCELLED',
       { pausedReason: pausedLive?.state?.idleReason, cancelledState: cancelRes.body?.data?.state });
 
-    // ACC-17: EnvironmentGuard blocks destructive test on ADMIN-SHARED-READONLY
+    // ACC-17: EnvironmentGuard blocks destructive test on PROTECTED-SHARED-READONLY
     const envs = (await apiCall('GET', '/api/qa/environments')).body?.data || [];
-    const adminEnv = envs.find((e) => e.envCode === 'ADMIN-SHARED-READONLY');
+    const adminEnv = envs.find((e) => e.envCode === 'PROTECTED-SHARED-READONLY');
     const destCase = (await apiCall('POST', '/api/qa/cases', {
       body: {
         caseCode: 'ERP-DESTRUCTIVE-ACC17',
@@ -359,7 +359,7 @@ async function main() {
     const guardRun = (await apiCall('POST', '/api/qa/runs', {
       body: { environmentId: adminEnv.environmentId, testCaseIds: [destCase.testCaseId], executeSynchronously: true },
     })).body?.data;
-    rec('ACC-17', 'EnvironmentGuard blocks destructive test on ADMIN-SHARED-READONLY',
+    rec('ACC-17', 'EnvironmentGuard blocks destructive test on PROTECTED-SHARED-READONLY',
       guardRun?.run?.blockedCount === 1 && guardRun?.results?.[0]?.status === 'BLOCKED',
       { blockedCount: guardRun?.run?.blockedCount, reason: guardRun?.results?.[0]?.actual });
 

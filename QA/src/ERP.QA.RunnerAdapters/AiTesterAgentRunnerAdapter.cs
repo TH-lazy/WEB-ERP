@@ -46,7 +46,7 @@ public sealed class AiTesterAgentRunnerAdapter : IRunnerAdapter
 
     public RunnerAdapterInfo Info => new(
         "ai-tester-agent",
-        "Autonomous AI Senior Tester Agent (9-Step Bounded Exploratory Engine)",
+        "Autonomous QA Exploratory Planner (9-Step Bounded Engine)",
         new[] { "EXPLORATORY", "AUTONOMOUS", "BUSINESS", "SECURITY", "UI" });
 
     public Task<IReadOnlyList<string>> DiscoverAsync(string workspaceRoot, CancellationToken ct = default) =>
@@ -92,7 +92,9 @@ public sealed class AiTesterAgentRunnerAdapter : IRunnerAdapter
 
         var webUrl = request.TestCase.AdapterConfig.GetValueOrDefault("webUrl", "http://127.0.0.1:5001");
         var gatewayUrl = request.TestCase.AdapterConfig.GetValueOrDefault("gatewayUrl", request.Environment.BaseUrl);
-        var sqlHost = request.TestCase.AdapterConfig.GetValueOrDefault("sqlHost", request.Environment.DatabaseHostRef ?? "ADMIN");
+        var sqlHost = request.TestCase.AdapterConfig.GetValueOrDefault(
+            "sqlHost",
+            request.Environment.DatabaseHostRef ?? Environment.GetEnvironmentVariable("ERP_SQL_SERVER") ?? "localhost");
 
         // 2. UNDERSTAND
         Emit("UNDERSTAND", $"Target Env={request.Environment.EnvCode} (Tier={request.Environment.EnvTier}, ProductionLike={request.Environment.IsProductionLike}). Enforcing strict read-only/non-mutating exploratory scope (maxSteps={maxSteps}).");

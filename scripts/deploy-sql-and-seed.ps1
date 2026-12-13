@@ -5,7 +5,7 @@
 .EXAMPLE
     .\scripts\deploy-sql-and-seed.ps1
     .\scripts\deploy-sql-and-seed.ps1 -OnlyChanged
-    .\scripts\deploy-sql-and-seed.ps1 -Server "ADMIN" -Credential (Get-Credential)
+    .\scripts\deploy-sql-and-seed.ps1 -Server "localhost" -Credential (Get-Credential)
 #>
 param(
     [string]$Server = "",
@@ -29,7 +29,7 @@ $manifestJson = [System.IO.File]::ReadAllText($manifestPath, [System.Text.Encodi
 $manifest = $manifestJson | ConvertFrom-Json
 
 if ([string]::IsNullOrWhiteSpace($Server)) {
-    $Server = if ($env:ERP_SQL_SERVER) { $env:ERP_SQL_SERVER } elseif ($manifest.sqlServer) { $manifest.sqlServer } else { "ADMIN" }
+    $Server = if ($env:ERP_SQL_SERVER) { $env:ERP_SQL_SERVER } elseif ($manifest.sqlServer) { $manifest.sqlServer } else { "localhost" }
 }
 
 $sqlUser = $User

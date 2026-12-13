@@ -335,7 +335,7 @@ def build_document():
 
     # ==================== CHƯƠNG 1 ====================
     add_h1(doc, "CHƯƠNG 1. TỔNG QUAN HỆ THỐNG ERP ELITE V6.2 & KẾT QUẢ KIỂM KÊ THỰC TẾ")
-    add_para(doc, "Toàn bộ số liệu trong tài liệu này không sao chép thụ động từ hồ sơ cũ mà được kiểm kê trực tiếp từ mã nguồn thực tế (deploy.manifest.json, ApiGateway/appsettings.json, docker-compose.yml, SQL/ và WEB/), đồng thời đối chiếu trực tiếp với SQL Server ADMIN ở chế độ chỉ đọc (Read-Only).")
+    add_para(doc, "Toàn bộ số liệu trong tài liệu này không sao chép thụ động từ hồ sơ cũ mà được kiểm kê trực tiếp từ mã nguồn thực tế (deploy.manifest.json, ApiGateway/appsettings.json, docker-compose.yml, SQL/ và WEB/), đồng thời đối chiếu trực tiếp với Shared SQL Server ở chế độ chỉ đọc (Read-Only).")
 
     add_h2(doc, "1.1. Chênh lệch giữa Tài liệu Baseline và Thực tế Mã nguồn")
     add_styled_table(
@@ -344,11 +344,11 @@ def build_document():
         [
             ["Backend Microservices (.NET 8)", "10 services", "10 services (12 .csproj)", "Khớp tên & cổng với deploy.manifest.json"],
             ["REST API Endpoints", "161 endpoints", "168 business + 21 operational", "Tăng 7 endpoints mới trong V6.2/V6.3"],
-            ["SQL Server Databases", "9 databases", "9 databases (ADMIN)", "Tách riêng theo bounded context"],
+            ["SQL Server Databases", "9 databases", "9 databases (shared SQL)", "Tách riêng theo bounded context"],
             ["SQL Tables triển khai", "140 tables", "123 tables deployed (115 DDL)", "Chênh lệch 17 bảng so với tài liệu cũ"],
             ["Stored Procedures triển khai", "184 SPs", "193 SPs deployed (182 DDL)", "100% SP được gọi từ C# đều tồn tại (PASS)"],
             ["Frontend Portals & Routes", "16 cổng / 54 .jsx", "8 Storefront + 8 Admin / 57 routes", "Single-build multi-port SPA + Handheld PWA"],
-            ["Dữ liệu danh mục & tồn kho (ADMIN)", "75.770 / 1.499 dòng", "43.235 SP (34.849 active); 55.675 dòng tồn", "Phát hiện 11 dòng tồn > 0 nhưng AvgCost = 0"],
+            ["Dữ liệu danh mục & tồn kho (shared SQL)", "75.770 / 1.499 dòng", "43.235 SP (34.849 active); 55.675 dòng tồn", "Phát hiện 11 dòng tồn > 0 nhưng AvgCost = 0"],
             ["Bộ ERP.UnitTests hiện có", "69 tests", "74 tests (100% pass khi chạy)", "Cảnh báo: 16/74 (21,6%) là fake/mirror test!"]
         ],
         col_widths=[1.8, 1.25, 1.75, 2.15]
@@ -399,7 +399,7 @@ def build_document():
     add_h2(doc, "2.2. 6 Chế độ Thực thi Tự động & 9 Allowlisted Real Runners")
     add_bullet(doc, "QUICK_SMOKE: Kiểm tra nhanh không phá hoại (Health 32 mục, 74 xUnit, ApiGateway :5100, Storefront Playwright Journey, SQL Read-Only).", "1. ")
     add_bullet(doc, "FULL_SYSTEM_AUDIT: Chạy toàn bộ bộ test đã duyệt (Unit, Independent Audit, API, SQL, Financial, Security, Business O2C/P2P, Playwright 16 Ports).", "2. ")
-    add_bullet(doc, "AUTONOMOUS_EXPLORATORY: Kích hoạt AI Senior Tester Agent theo vòng lặp 9 bước (DISCOVER -> UNDERSTAND -> PLAN -> VALIDATE -> ACT -> OBSERVE -> ASSERT -> RECORD -> REVIEW) có giới hạn bước/thời gian và fallback deterministic khi chưa cấu hình LLM.", "3. ")
+    add_bullet(doc, "AUTONOMOUS_EXPLORATORY: Kích hoạt Autonomous QA Planner Agent theo vòng lặp 9 bước (DISCOVER -> UNDERSTAND -> PLAN -> VALIDATE -> ACT -> OBSERVE -> ASSERT -> RECORD -> REVIEW) có giới hạn bước/thời gian và fallback deterministic khi chưa cấu hình LLM.", "3. ")
     add_bullet(doc, "MODULE_AUDIT / REGRESSION / CONTINUOUS_QA: Kiểm thử tập trung theo từng microservice/suite, chạy hồi quy lỗi P0, hoặc chạy định kỳ có Pause/Resume/Cancel/Emergency Stop.", "4. ")
 
     add_styled_table(
@@ -409,7 +409,7 @@ def build_document():
             ["xunit-dotnet", "dotnet test -c Release + TRX XML Parser", "VERIFIED PASS (74 ERP + 9 QA tests)", "File .trx (SHA-256)"],
             ["http-api-probe", "HttpClient thật + kiểm tra ngữ nghĩa JSON", "VERIFIED PASS (ApiGateway :5100)", "HTTP Request/Response JSON"],
             ["playwright-e2e", "playwright-core điều khiển Chrome/Edge thật (Headless/Headed/SlowMo)", "VERIFIED PASS (Storefront Journey + 16 Ports)", "Screenshot .png, Trace .zip, Video .webm, Console/Net JSON"],
-            ["sql-readonly-assertion", "SqlClient ApplicationIntent=ReadOnly (Allowlist SELECT)", "VERIFIED PASS (ADMIN 9 DBs)", "SQL Assertion JSON"],
+            ["sql-readonly-assertion", "SqlClient ApplicationIntent=ReadOnly (Allowlist SELECT)", "VERIFIED PASS (Shared SQL 9 DBs)", "SQL Assertion JSON"],
             ["business-scenario", "Đối soát chuỗi O2C & P2P liên nhiều DB + Financial Oracle", "VERIFIED EXECUTED (bắt lỗi thật DB)", "Chained SQL/Business JSON"],
             ["financial-oracle", "Bộ tính độc lập decimal chuẩn TT200 / Exact COGS / MWAC", "VERIFIED PASS + NEGATIVE DETECT", "Financial Audit JSON"],
             ["security-probe", "Kiểm tra sống OWASP/Auth Gateway & SQL RLS NULL context", "VERIFIED EXECUTED (bắt lỗi RLS)", "Security Evidence JSON"],
@@ -421,7 +421,7 @@ def build_document():
     )
 
     add_h2(doc, "2.3. Chính sách An toàn Môi trường & Cơ sở dữ liệu")
-    add_bullet(doc, "SQL Server ADMIN chứa dữ liệu nền (43.235 sản phẩm, 55.675 tồn kho) — bị khóa cứng ở chế độ READ-ONLY trong toàn bộ quá trình QA Audit (tuyệt đối không reset, không ghi đơn thử nghiệm, không tạo giao dịch tài chính phá hoại).", "Bảo vệ DB ADMIN: ")
+    add_bullet(doc, "Shared SQL Server chứa dữ liệu nền (43.235 sản phẩm, 55.675 tồn kho) — bị khóa cứng ở chế độ READ-ONLY trong toàn bộ quá trình QA Audit (tuyệt đối không reset, không ghi đơn thử nghiệm, không tạo giao dịch tài chính phá hoại).", "Bảo vệ DB ADMIN: ")
     add_bullet(doc, "Instance ADMIN\\MSSQLSERVER25 đã được xác minh đang ONLINE và hoàn toàn trống (UserDbCount = 0) — sẵn sàng để triển khai bộ DB QA cô lập (Shop_QaDb + bản sao Shop_*) cho kiểm thử ghi/concurrency/deadlock khi đội ngũ phê duyệt.", "Môi trường DB cô lập: ")
     add_bullet(doc, "EnvironmentGuard chạy fail-closed trước mọi test case: chặn mọi bài test DESTRUCTIVE, LOAD, CHAOS hoặc MUTATING nhắm vào môi trường Production/ReadOnly.", "Lá chắn Fail-Closed: ")
 
@@ -644,7 +644,7 @@ def build_document():
 
     # ==================== CHƯƠNG 7 ====================
     add_h1(doc, "CHƯƠNG 7. BỘ TEST CASE TOÀN VẸN CƠ SỞ DỮ LIỆU & STORED PROCEDURES")
-    add_para(doc, "Kiểm chứng Read-Only trực tiếp trên 9 databases thuộc SQL Server ADMIN (bằng chứng: QA/reports/sql_readonly_integrity_audit.txt) kết hợp phân tích giao dịch/khóa của 26 Stored Procedures trọng yếu:")
+    add_para(doc, "Kiểm chứng Read-Only trực tiếp trên 9 databases thuộc Shared SQL Server (bằng chứng: QA/reports/sql_readonly_integrity_audit.txt) kết hợp phân tích giao dịch/khóa của 26 Stored Procedures trọng yếu:")
 
     db_rows = [
         ["SQL-RO-01", "Cả 9 Databases", "Đối chiếu 100% SP gọi từ C# Repositories với sys.procedures", "0 SP bị thiếu", "0 missing SP (193 SP deployed, CONTRACT06 PASS)", "PASS"],
@@ -675,13 +675,13 @@ def build_document():
 
     # ==================== CHƯƠNG 8 ====================
     add_h1(doc, "CHƯƠNG 8. KẾT QUẢ THỰC THI FULL STACK TRỰC TIẾP & BẰNG CHỨNG CHỤP MÀN HÌNH")
-    add_para(doc, "Đội ngũ đã trực tiếp khởi chạy toàn bộ Full Stack ERP ELITE (10 Microservices + 16 Cổng Web + SQL Server ADMIN Read-Only) cùng Nền tảng QA Tự động (ERP.QA.Api :5200 + QA Dashboard :5273) thông qua script QA/scripts/start-full-qa-stack.ps1 và QA/scripts/verify-full-stack-live.mjs.")
+    add_para(doc, "Đội ngũ đã trực tiếp khởi chạy toàn bộ Full Stack ERP ELITE (10 Microservices + 16 Cổng Web + Shared SQL Server Read-Only) cùng Nền tảng QA Tự động (ERP.QA.Api :5200 + QA Dashboard :5273) thông qua script QA/scripts/start-full-qa-stack.ps1 và QA/scripts/verify-full-stack-live.mjs.")
 
     fs_rows = [
         ["FS-01", "Dynamic Service Discovery", "GET /api/qa/service-catalog", "Khám phá đúng 10 ERP services + 8 Storefronts + 8 Admin Portals từ 4 tệp cấu hình thật (0 service ảo)", "PASS"],
-        ["FS-02", "QA Doctor Full Stack", "qa.ps1 doctor", "28/32 ONLINE (10/10 Backend, 16/16 Portals, SQL ADMIN, Chrome); báo trung thực 4 mục OFFLINE/MISSING (Redis, RabbitMQ, Meilisearch, k6)", "PASS"],
+        ["FS-02", "QA Doctor Full Stack", "qa.ps1 doctor", "28/32 ONLINE (10/10 Backend, 16/16 Portals, Shared SQL, Chrome); báo trung thực 4 mục OFFLINE/MISSING (Redis, RabbitMQ, Meilisearch, k6)", "PASS"],
         ["FS-03", "Worker OS PID Liveness", "GET /api/qa/workers", "Chính xác 1 Worker thật đang chạy (qa-api-worker-ADMIN-32100/3240), 0 worker ảo, heartbeat sống", "PASS"],
-        ["FS-04", "AutoStart Smoke Run", "TestRunId: 9d20e6f8-a626-4d14-ad94-92cf53ea866c", "COMPLETED trong 15,5s: 78 PASS / 0 FAIL / 0 BLOCKED (74 xUnit .trx + ApiGateway :5100 + SQL ADMIN + Chrome Storefront Journey 5/5 assertions + Video .webm 1.13MB + Trace .zip 5.47MB)", "PASS"],
+        ["FS-04", "AutoStart Smoke Run", "TestRunId: 9d20e6f8-a626-4d14-ad94-92cf53ea866c", "COMPLETED trong 15,5s: 78 PASS / 0 FAIL / 0 BLOCKED (74 xUnit .trx + ApiGateway :5100 + Shared SQL + Chrome Storefront Journey 5/5 assertions + Video .webm 1.13MB + Trace .zip 5.47MB)", "PASS"],
         ["FS-05", "16 Portals + Gateway Security", "TestRunId: e85bec0f-06db-4699-84ca-70b155fabfe7", "Playwright Chrome xác minh 16/16 cổng Storefront (:5001–:5008) & Admin (:6001–:6008) render sạch + Gateway OWASP & /events PASS", "PASS"],
         ["FS-06", "Chained O2C & AI Agent", "O2C: c7ba213b-... / AI: 88954cd0-...", "O2C bắt đúng lỗi thật trên ADMIN (12/12 NULL UnitCostSnapshot, 18 Outbox Pending) -> tự đề xuất Defect; AI Agent chạy 6 bước thật (4 PASS, 2 PRODUCT_BUG, 9 artifacts)", "PASS"],
         ["FS-07", "Empty Test Guard", "POST /api/qa/autonomous/start (module không tồn tại)", "Trả trung thực NO_EXECUTABLE_TESTS thay vì báo thành công giả", "PASS"],
@@ -728,7 +728,7 @@ def build_document():
         p_img2 = doc.add_paragraph()
         p_img2.alignment = WD_ALIGN_PARAGRAPH.CENTER
         p_img2.add_run().add_picture(str(IMG_STOREFRONT), width=Inches(6.6))
-        cap2 = doc.add_paragraph("Hình 2: Trang chủ Storefront ELITE Mobile (:5001) tải dữ liệu trực tiếp từ ApiGateway (:5100) -> ProductService (:5102) -> SQL Server ADMIN, do Chrome Playwright chụp tự động trong luồng kiểm thử. Nguồn: QA/reports/erp_storefront_homepage_live.png")
+        cap2 = doc.add_paragraph("Hình 2: Trang chủ Storefront ELITE Mobile (:5001) tải dữ liệu trực tiếp từ ApiGateway (:5100) -> ProductService (:5102) -> Shared SQL Server, do Chrome Playwright chụp tự động trong luồng kiểm thử. Nguồn: QA/reports/erp_storefront_homepage_live.png")
         cap2.alignment = WD_ALIGN_PARAGRAPH.CENTER
         cap2.runs[0].italic = True
         cap2.runs[0].font.size = Pt(8.5)
@@ -867,7 +867,7 @@ def build_document():
             ["erp_storefront_homepage_live.png", "Ảnh chụp màn hình Storefront ELITE Mobile (:5001) do Chrome Playwright chụp"],
             ["erp_storefront_journey_trace.zip", "Playwright Trace 2.92MB (mở bằng npx playwright show-trace)"],
             ["erp_storefront_journey_video.webm", "Video quay thật Chrome chạy luồng trang chủ -> tìm iPhone -> chi tiết -> thêm giỏ (1.13MB)"],
-            ["o2c_chained_sql_business_evidence.json", "Bằng chứng đối soát liên DB chuỗi Order-to-Cash trên SQL Server ADMIN"],
+            ["o2c_chained_sql_business_evidence.json", "Bằng chứng đối soát liên DB chuỗi Order-to-Cash trên Shared SQL Server"],
             ["sql_readonly_integrity_audit.txt", "Bằng chứng kiểm toán Read-Only toàn bộ 9 databases & 193 Stored Procedures"]
         ],
         col_widths=[2.65, 4.3]
