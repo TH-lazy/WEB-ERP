@@ -146,6 +146,20 @@ namespace OrderService.Workers
                                     }
                                 }
                             }
+                            else if (published && eventName == "FnbBomBackflushRequested")
+                            {
+                                var fnbService = scope.ServiceProvider.GetService<FnbDiningAppService>();
+                                if (fnbService != null)
+                                {
+                                    var (bfOk, bfStatus) = await fnbService.RetryDeferredBomBackflushAsync(payload, stoppingToken);
+                                    if (!bfOk)
+                                    {
+                                        var err = $"Deferred FnbBomBackflushRequested failed: {bfStatus}";
+                                        _logger.LogWarning("{Error} for MessageId={MessageId}", err, msgId);
+                                        mandatoryErrors.Add(err);
+                                    }
+                                }
+                            }
                             else if (published && (eventName == "OrderPaid" || eventName == "OrderReturned"))
                             {
                                 var httpFactory = scope.ServiceProvider.GetService<IHttpClientFactory>();

@@ -156,7 +156,9 @@ namespace ERP.BuildingBlocks.Tenancy
                 if (cached != null) return cached;
             }
 
-            var platformUrl = _config["Services:PlatformServiceUrl"] ?? "http://localhost:5107";
+            var platformUrl = _config["Services:PlatformServiceUrl"]
+                ?? _config["Services:PlatformBaseUrl"]
+                ?? "http://localhost:5107";
             try
             {
                 using var client = _httpFactory != null ? _httpFactory.CreateClient() : new HttpClient();

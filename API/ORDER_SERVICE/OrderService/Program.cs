@@ -92,9 +92,11 @@ builder.Services.AddSingleton<OrderDbContext>();
 builder.Services.AddScoped<OrderRepository>();
 builder.Services.AddScoped<PaymentRepository>();
 builder.Services.AddScoped<TradingGridRepository>();
+builder.Services.AddScoped<FnbDiningRepository>();
 builder.Services.AddScoped<OrderAppService>();
 builder.Services.AddScoped<PaymentAppService>();
 builder.Services.AddScoped<TradingGridAppService>();
+builder.Services.AddScoped<FnbDiningAppService>();
 
 // Background Workers (Auto-Cancel Expired Orders + Outbox Relay)
 builder.Services.AddHostedService<OrderExpirationWorker>();
@@ -109,6 +111,7 @@ app.UseCors("AllowFrontend");
 app.UseAuthentication();
 app.UseMiddleware<TenantContextMiddleware>();
 app.UseAuthorization();
+app.UseMiddleware<LicenseGuardMiddleware>();
 app.MapGet("/health", () => Results.Ok(new
 {
     status = "healthy",

@@ -87,4 +87,97 @@ export const fnbService = {
     const res = await apiRequest(`/api/fnb-inventory/reports/ingredient-variance${q}`);
     return res?.data ?? [];
   },
+
+  // === V15.0: FloorPlan, Tables, OpenTab, Transfer/Merge/Split, KDS & Public QR Menu ===
+  async getFloorStatus(branchCode = '') {
+    const q = branchCode ? `?branchCode=${encodeURIComponent(branchCode)}` : '';
+    const res = await apiRequest(`/api/fnb/floor-status${q}`);
+    return res?.data ?? { zones: [], tables: [], openSplitBills: [] };
+  },
+
+  upsertZone(payload) {
+    return apiRequest('/api/fnb/zones', { method: 'POST', body: payload });
+  },
+
+  upsertTable(payload) {
+    return apiRequest('/api/fnb/tables', { method: 'POST', body: payload });
+  },
+
+  openTableTab(tableId, payload = {}) {
+    return apiRequest(`/api/fnb/tables/${encodeURIComponent(tableId)}/open-tab`, {
+      method: 'POST',
+      body: payload,
+    });
+  },
+
+  addOrderRound(orderId, payload) {
+    return apiRequest(`/api/fnb/orders/${encodeURIComponent(orderId)}/rounds`, {
+      method: 'POST',
+      body: { idempotencyKey: payload?.idempotencyKey || generateMessageId(), ...payload },
+    });
+  },
+
+  voidOrderLine(orderId, lineId, voidReason) {
+    return apiRequest(`/api/fnb/orders/${encodeURIComponent(orderId)}/lines/${encodeURIComponent(lineId)}/void`, {
+      method: 'POST',
+      body: { voidReason },
+    });
+  },
+
+  transferTable(sourceTableId, targetTableId) {
+    return apiRequest('/api/fnb/tables/transfer', {
+      method: 'POST',
+      body: { sourceTableId, targetTableId },
+    });
+  },
+
+  mergeTables(sourceTableId, targetTableId) {
+    return apiRequest('/api/fnb/tables/merge', {
+      method: 'POST',
+      body: { sourceTableId, targetTableId },
+    });
+  },
+
+  splitBill(orderId, orderLineIds) {
+    return apiRequest(`/api/fnb/orders/${encodeURIComponent(orderId)}/split-bill`, {
+      method: 'POST',
+      body: { orderLineIds },
+    });
+  },
+
+  preCheckBill(orderId) {
+    return apiRequest(`/api/fnb/orders/${encodeURIComponent(orderId)}/pre-check`, { method: 'POST' });
+  },
+
+  checkoutTableOrder(orderId, payload) {
+    return apiRequest(`/api/fnb/orders/${encodeURIComponent(orderId)}/checkout`, {
+      method: 'POST',
+      body: { idempotencyKey: payload?.idempotencyKey || generateMessageId(), ...payload },
+    });
+  },
+
+  async getKdsTickets(station = '') {
+    const q = station ? `?station=${encodeURIComponent(station)}` : '';
+    const res = await apiRequest(`/api/kds/tickets${q}`);
+    return res?.data ?? { tickets: [], items: [] };
+  },
+
+  updateKdsTicketStatus(ticketId, newStatus) {
+    return apiRequest(`/api/kds/tickets/${encodeURIComponent(ticketId)}/status`, {
+      method: 'PATCH',
+      body: { newStatus },
+    });
+  },
+
+  async resolveQrTable(qrToken) {
+    const res = await apiRequest(`/api/public/qr-menu/${encodeURIComponent(qrToken)}`);
+    return res?.data ?? null;
+  },
+
+  submitQrTableOrder(qrToken, payload) {
+    return apiRequest(`/api/public/qr-menu/${encodeURIComponent(qrToken)}/orders`, {
+      method: 'POST',
+      body: { idempotencyKey: payload?.idempotencyKey || generateMessageId(), ...payload },
+    });
+  },
 };

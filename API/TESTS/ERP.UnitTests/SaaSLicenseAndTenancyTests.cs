@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using ERP.BuildingBlocks.Security;
 using ERP.BuildingBlocks.Tenancy;
+using IdentityService.Infrastructure.Security;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Configuration;
 using Xunit;
@@ -113,6 +114,15 @@ namespace ERP.UnitTests
 
             var missingCtx = new DefaultHttpContext();
             Assert.False(InternalServiceKeyGuard.IsValid(missingCtx.Request, cfg));
+        }
+
+        [Fact]
+        public void SuperAdminSeedHash_VerifiesWithPbkdf2StrictMode_AndRejectsPlaintext()
+        {
+            const string seedPbkdf2Hash = "PBKDF2$RVJQRUxJVEVfQURNSU4yNg==$aLkiCEDqqHjZAsWms6ggNEjsaaf8hlvhhAvNEEJPd40=";
+            Assert.True(JwtTokenService.VerifyPassword("Admin@123", seedPbkdf2Hash, allowDevLegacyFallback: false));
+            Assert.False(JwtTokenService.VerifyPassword("WrongPassword", seedPbkdf2Hash, allowDevLegacyFallback: false));
+            Assert.False(JwtTokenService.VerifyPassword("Admin@123", "Admin@123", allowDevLegacyFallback: true));
         }
     }
 }

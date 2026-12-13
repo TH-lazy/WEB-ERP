@@ -24,6 +24,7 @@ builder.Services.AddCors(o => o.AddPolicy("AllowFrontend", p =>
 // Rate Limiting (Sliding Window theo IP) bảo vệ toàn cụm Microservices
 var generalLimit = builder.Configuration.GetValue("RateLimiting:PermitLimitPerMinute", 180);
 var authLimit = builder.Configuration.GetValue("RateLimiting:AuthLoginPermitLimitPerMinute", 20);
+var qrMenuLimit = builder.Configuration.GetValue("RateLimiting:QrMenuPermitLimitPerMinute", 30);
 
 builder.Services.AddRateLimiter(options =>
 {
@@ -43,8 +44,9 @@ builder.Services.AddRateLimiter(options =>
     {
         var ip = ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown";
         var isAuthLogin = ctx.Request.Path.StartsWithSegments("/api/auth/login", StringComparison.OrdinalIgnoreCase);
-        var key = isAuthLogin ? $"auth:{ip}" : $"api:{ip}";
-        var limit = isAuthLogin ? authLimit : generalLimit;
+        var isQrMenu = ctx.Request.Path.StartsWithSegments("/api/public/qr-menu", StringComparison.OrdinalIgnoreCase);
+        var key = isAuthLogin ? $"auth:{ip}" : (isQrMenu ? $"qr:{ip}" : $"api:{ip}");
+        var limit = isAuthLogin ? authLimit : (isQrMenu ? qrMenuLimit : generalLimit);
 
         return RateLimitPartition.GetSlidingWindowLimiter(key, _ => new SlidingWindowRateLimiterOptions
         {
