@@ -52,5 +52,9 @@ namespace ERP.BuildingBlocks.Security
 
         public static bool IsValid(string? providedKey, IConfiguration? config)
             => IsValid(providedKey, ResolveExpectedKey(config));
+
+        public static bool IsValid(Microsoft.AspNetCore.Http.HttpRequest request, IConfiguration? config)
+            => request.Headers.TryGetValue(HeaderName, out var keyVal)
+               && IsValid(keyVal.ToString(), ResolveExpectedKey(config));
     }
 }

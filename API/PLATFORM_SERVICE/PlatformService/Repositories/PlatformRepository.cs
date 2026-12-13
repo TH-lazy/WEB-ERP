@@ -185,5 +185,76 @@ namespace PlatformService.Repositories
                 },
                 commandType: CommandType.StoredProcedure);
         }
+
+        // === V12.0: SAAS LICENSING, ENTITLEMENTS & QUOTA METERING ===
+        public async Task<IReadOnlyList<dynamic>> GetAllLicensesAsync(string? status, int? expiringWithinDays)
+        {
+            using var conn = _db.CreateSystemConnection();
+            return (await conn.QueryAsync<dynamic>(
+                "sub.usp_License_GetAll",
+                new { Status = status, ExpiringWithinDays = expiringWithinDays },
+                commandType: CommandType.StoredProcedure)).ToList();
+        }
+
+        public async Task<dynamic?> IssueOrUpdateLicenseAsync(IssueLicenseRequest req, string actor)
+        {
+            using var conn = _db.CreateSystemConnection();
+            return await conn.QueryFirstOrDefaultAsync<dynamic>(
+                "sub.usp_License_IssueOrUpdate",
+                new
+                {
+                    req.OrganizationId,
+                    req.OrganizationCode,
+                    req.PlanCode,
+                    req.Status,
+                    req.BillingCycle,
+                    req.DurationDays,
+                    req.GraceDays,
+                    req.MaxUsersOverride,
+                    req.MaxBranchesOverride,
+                    req.MaxWarehousesOverride,
+                    req.MaxProductsOverride,
+                    req.MaxStorageMbOverride,
+                    req.CustomEntitlementsJson,
+                    req.Notes,
+                    Actor = actor
+                },
+                commandType: CommandType.StoredProcedure);
+        }
+
+        public async Task<(dynamic? License, IReadOnlyList<dynamic> Features)> GetEffectiveLicenseRawAsync(Guid organizationId)
+        {
+            using var conn = _db.CreateSystemConnection();
+            using var multi = await conn.QueryMultipleAsync(
+                "sub.usp_License_GetEffectiveEntitlements",
+                new { OrganizationId = organizationId },
+                commandType: CommandType.StoredProcedure);
+            var lic = await multi.ReadFirstOrDefaultAsync<dynamic>();
+            var features = (await multi.ReadAsync<dynamic>()).ToList();
+            return (lic, features);
+        }
+
+        public async Task<dynamic?> CheckOrConsumeQuotaAsync(QuotaCheckRequest req)
+        {
+            using var conn = _db.CreateSystemConnection();
+            return await conn.QueryFirstOrDefaultAsync<dynamic>(
+                "sub.usp_Quota_ConsumeOrCheck",
+                new
+                {
+                    req.OrganizationId,
+                    req.MetricCode,
+                    req.Delta,
+                    req.CommitIncrement
+                },
+                commandType: CommandType.StoredProcedure);
+        }
+
+        public async Task<IReadOnlyList<dynamic>> GetPlanEntitlementsAsync()
+        {
+            using var conn = _db.CreateSystemConnection();
+            return (await conn.QueryAsync<dynamic>(
+                "sub.usp_PlanEntitlement_GetAll",
+                commandType: CommandType.StoredProcedure)).ToList();
+        }
     }
 }

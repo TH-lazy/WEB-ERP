@@ -41,6 +41,8 @@ namespace IdentityService.Models
         public string? PhoneNumber { get; set; }
         public Guid? OrganizationId { get; set; }
         public string AccountType { get; set; } = "STAFF";
+        public Guid? DepartmentId { get; set; }
+        public Guid? BranchId { get; set; }
         public List<Guid> RoleIds { get; set; } = new();
     }
 

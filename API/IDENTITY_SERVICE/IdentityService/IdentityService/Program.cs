@@ -47,8 +47,10 @@ builder.Services.AddSingleton<IdentityDbContext>();
 builder.Services.AddSingleton<JwtTokenService>();
 builder.Services.AddScoped<AuthRepository>();
 builder.Services.AddScoped<IamAdminRepository>();
+builder.Services.AddScoped<SaaSRepository>();
 builder.Services.AddScoped<AuthService>();
 builder.Services.AddScoped<IamAdminService>();
+builder.Services.AddScoped<SaaSAppService>();
 builder.Services.AddHostedService<IdentityOutboxWorker>();
 
 var app = builder.Build();

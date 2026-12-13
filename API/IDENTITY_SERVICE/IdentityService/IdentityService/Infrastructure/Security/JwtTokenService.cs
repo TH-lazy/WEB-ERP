@@ -40,7 +40,10 @@ namespace IdentityService.Infrastructure.Security
             IEnumerable<string>? allowedBranches = null,
             Guid? ecosystemId = null,
             string? customerAuthMode = null,
-            Guid? sessionId = null)
+            Guid? sessionId = null,
+            bool isPlatformAdmin = false,
+            Guid? departmentId = null,
+            string? planCode = null)
         {
             var issuer = _config["Jwt:Issuer"] ?? "ERP.ELITE.Identity";
             var audience = _config["Jwt:Audience"] ?? "ERP.ELITE.Clients";
@@ -57,6 +60,12 @@ namespace IdentityService.Infrastructure.Security
 
             if (sessionId.HasValue && sessionId.Value != Guid.Empty)
                 claims.Add(new Claim("sid", sessionId.Value.ToString()));
+            if (isPlatformAdmin)
+                claims.Add(new Claim("is_platform_admin", "true"));
+            if (departmentId.HasValue && departmentId.Value != Guid.Empty)
+                claims.Add(new Claim("dept_id", departmentId.Value.ToString()));
+            if (!string.IsNullOrWhiteSpace(planCode))
+                claims.Add(new Claim("plan_code", planCode));
             if (organizationId.HasValue && organizationId.Value != Guid.Empty)
                 claims.Add(new Claim("org_id", organizationId.Value.ToString()));
             if (!string.IsNullOrWhiteSpace(organizationCode))

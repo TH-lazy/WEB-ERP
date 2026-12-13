@@ -279,24 +279,35 @@ namespace IdentityService.Services
                 }
             }
 
-            // Kiểm soát phạm vi đăng nhập Multi-Store / Ecosystem SSO vs Isolated
+            // Chặn đăng nhập nếu doanh nghiệp đang bị tạm khóa/đóng (trừ Platform SuperAdmin)
+            if (!user.IsPlatformAdmin &&
+                (string.Equals(user.LifecycleStatus, "SUSPENDED", StringComparison.OrdinalIgnoreCase)
+                 || string.Equals(user.LifecycleStatus, "CLOSED", StringComparison.OrdinalIgnoreCase)))
+            {
+                await TryAuditAsync(user.OrganizationId, user.UserId, user.Username, "LOGIN_FAILED", "TENANT", (user.OrganizationId ?? Guid.Empty).ToString(), user.OrganizationCode, "{\"reason\":\"tenant_suspended\"}", ipAddress, correlationId, "DENIED");
+                throw new UnauthorizedException("Doanh nghiệp của tài khoản này đang tạm ngừng hoạt động. Vui lòng liên hệ quản trị nền tảng.");
+            }
+
+            // Kiểm soát phạm vi đăng nhập Multi-Store / Ecosystem SSO vs Isolated (Platform SuperAdmin được phép đăng nhập toàn nền tảng)
             var requestedOrgId = request.OrganizationId ?? headerOrganizationId;
             OrganizationDto? targetOrg = null;
             if (requestedOrgId.HasValue && requestedOrgId.Value != Guid.Empty)
             {
                 targetOrg = await _repo.GetOrganizationByIdAsync(requestedOrgId.Value);
-                if (targetOrg == null)
+                if (targetOrg == null && !user.IsPlatformAdmin)
                     throw new UnauthorizedException("Cửa hàng yêu cầu đăng nhập không tồn tại hoặc đã ngừng hoạt động.");
             }
 
-            var scopeDecision = TenantAuthPolicy.EvaluateLoginScope(
-                user.AccountType,
-                user.OrganizationId,
-                user.EcosystemId ?? user.OrgEcosystemId,
-                targetOrg?.OrganizationId,
-                targetOrg?.EcosystemId,
-                targetOrg?.CustomerAuthMode,
-                targetOrg?.OrganizationName);
+            var scopeDecision = user.IsPlatformAdmin
+                ? new LoginScopeDecision(true, targetOrg?.OrganizationId ?? user.OrganizationId, false, null)
+                : TenantAuthPolicy.EvaluateLoginScope(
+                    user.AccountType,
+                    user.OrganizationId,
+                    user.EcosystemId ?? user.OrgEcosystemId,
+                    targetOrg?.OrganizationId,
+                    targetOrg?.EcosystemId,
+                    targetOrg?.CustomerAuthMode,
+                    targetOrg?.OrganizationName);
 
             if (!scopeDecision.IsAllowed)
             {
@@ -343,10 +354,12 @@ namespace IdentityService.Services
                 effective?.AllowedBranches,
                 effectiveEcoId,
                 effectiveAuthMode,
-                sessionId);
+                sessionId,
+                isPlatformAdmin: user.IsPlatformAdmin,
+                departmentId: user.DepartmentId);
 
             await TryAuditAsync(effectiveOrgId, user.UserId, user.Username, "LOGIN_SUCCESS", "SESSION", sessionId.ToString(), user.Username,
-                $"{{\"accountType\":\"{user.AccountType}\",\"orgCode\":\"{effectiveOrgCode}\"}}", ipAddress, correlationId, "SUCCESS");
+                $"{{\"accountType\":\"{user.AccountType}\",\"orgCode\":\"{effectiveOrgCode}\",\"isPlatformAdmin\":{(user.IsPlatformAdmin ? "true" : "false")}}}", ipAddress, correlationId, "SUCCESS");
 
             return new AuthResponse
             {
@@ -371,6 +384,11 @@ namespace IdentityService.Services
                     EcosystemName = effectiveEcoName,
                     CustomerAuthMode = effectiveAuthMode,
                     IsCrossStoreEcosystemSso = scopeDecision.IsCrossStoreEcosystemSso,
+                    IsPlatformAdmin = user.IsPlatformAdmin,
+                    DepartmentId = user.DepartmentId,
+                    BranchId = user.BranchId,
+                    MustChangePassword = user.MustChangePassword,
+                    StorefrontMode = user.StorefrontMode,
                     Industries = industries
                 },
                 Roles = roles,

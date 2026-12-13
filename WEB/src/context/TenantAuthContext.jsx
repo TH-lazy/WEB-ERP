@@ -43,6 +43,7 @@ export function TenantAuthProvider({ children }) {
 
   const [customerUser, setCustomerUser] = useState(() => safeJsonParse(CUSTOMER_USER_KEY, null));
   const [adminUser, setAdminUser] = useState(() => safeJsonParse(ADMIN_USER_KEY, null));
+  const [licenseInfo, setLicenseInfo] = useState(null);
 
   // DEF-UAT-002: Tự động đồng bộ permissions mới nhất từ /api/auth/me khi boot (tránh 403 do localStorage cũ sau migration)
   useEffect(() => {
@@ -77,21 +78,17 @@ export function TenantAuthProvider({ children }) {
   const cartStorageKey = `erp_elite_cart_${activeOrgId}`;
   const [cart, setCart] = useState(() => safeJsonParse(`erp_elite_cart_${activeOrgId}`, []));
 
-  // Tải danh sách 8 Cửa hàng Đơn ngành từ IdentityService (giữ nguyên metadata port/showroom)
+  // V12.0: Tải danh sách toàn bộ doanh nghiệp (bao gồm cả doanh nghiệp mới tạo từ Platform Console, không lọc cứng 8 cửa hàng)
   useEffect(() => {
     let alive = true;
     (async () => {
       try {
         const res = await apiRequest('/api/organizations', { timeoutMs: 3500 });
         if (!alive || !Array.isArray(res?.data) || res.data.length === 0) return;
-        const singleIndustryOrgs = res.data.filter((apiOrg) =>
-          DEFAULT_ORGANIZATIONS.some((d) => d.organizationId === apiOrg.organizationId)
-        );
-        if (singleIndustryOrgs.length === 0) return;
-        const merged = singleIndustryOrgs.map((apiOrg) => {
+        const merged = res.data.map((apiOrg) => {
           const local = DEFAULT_ORGANIZATIONS.find((d) => d.organizationId === apiOrg.organizationId);
           return {
-            ...local,
+            ...(local || {}),
             ...apiOrg,
             showrooms: local?.showrooms || [],
             demoAdminUsername: local?.demoAdminUsername,
@@ -107,6 +104,62 @@ export function TenantAuthProvider({ children }) {
       alive = false;
     };
   }, []);
+
+  // V12.0: Hybrid Tenant Host Resolver (Custom Domain / Subdomain -> tự động đồng bộ activeOrg khi mở bằng tên miền riêng)
+  useEffect(() => {
+    if (isPortLocked) return;
+    const hostname = typeof window !== 'undefined' ? window.location.hostname : '';
+    if (!hostname || hostname === 'localhost' || hostname === '127.0.0.1') return;
+    let alive = true;
+    apiRequest(`/api/tenants/resolve?host=${encodeURIComponent(hostname)}`, { timeoutMs: 3500 })
+      .then((res) => {
+        if (!alive || !res?.data?.tenant) return;
+        const t = res.data.tenant;
+        const orgId = t.OrganizationId || t.organizationId;
+        if (!orgId) return;
+        setOrganizations((prev) =>
+          prev.some((o) => o.organizationId === orgId)
+            ? prev
+            : [
+                ...prev,
+                {
+                  organizationId: orgId,
+                  organizationCode: t.OrganizationCode || t.organizationCode,
+                  organizationName: t.OrganizationName || t.organizationName,
+                  slug: t.Slug || t.slug,
+                  primaryIndustryCode: t.PrimaryIndustryCode || t.primaryIndustryCode,
+                  primaryColor: t.PrimaryColor || t.primaryColor || '#2563eb',
+                  storefrontMode: t.StorefrontMode || t.storefrontMode || 'ECOMMERCE',
+                  lifecycleStatus: t.LifecycleStatus || t.lifecycleStatus || 'ACTIVE',
+                },
+              ]
+        );
+        safeStorageSet(ORG_KEY, orgId);
+        setActiveOrgId(orgId);
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [isPortLocked]);
+
+  // V12.0: Tải gói License & Entitlements hiện hành khi Admin đã đăng nhập
+  useEffect(() => {
+    const token = safeStorageGet(ADMIN_TOKEN_KEY);
+    if (!token || !adminUser) {
+      setLicenseInfo(null);
+      return;
+    }
+    let alive = true;
+    apiRequest('/api/licenses/me', { authScope: 'admin', timeoutMs: 3500 })
+      .then((res) => {
+        if (alive && res?.data) setLicenseInfo(res.data);
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [adminUser, activeOrgId]);
 
   useEffect(() => {
     safeStorageSet(ORG_KEY, activeOrgId);
@@ -391,6 +444,10 @@ export function TenantAuthProvider({ children }) {
       if (!permissionCode) return true;
       const denied = adminUser.deniedPermissions || [];
       if (denied.includes(permissionCode)) return false;
+      const isPlatformSuperAdmin = Boolean(adminUser.isPlatformAdmin) || (adminUser.roles || []).includes('SYS_ADMIN');
+      if (permissionCode.startsWith('platform.tenants.') || permissionCode.startsWith('platform.licenses.')) {
+        return isPlatformSuperAdmin;
+      }
       if ((adminUser.roles || []).some((r) => r === 'ADMIN' || r === 'ORG_ADMIN' || r === 'SYS_ADMIN')) return true;
       const perms = adminUser.permissions || [];
       if (perms.length > 0) return perms.includes(permissionCode);
@@ -421,6 +478,55 @@ export function TenantAuthProvider({ children }) {
     [adminUser]
   );
 
+  const hasFeature = useCallback(
+    (featureCode) => {
+      if (!featureCode) return true;
+      if (adminUser?.isPlatformAdmin || (adminUser?.roles || []).includes('SYS_ADMIN')) return true;
+      const feats = licenseInfo?.features;
+      if (!feats || typeof feats !== 'object') return true;
+      if (!(featureCode in feats)) return true;
+      return Boolean(feats[featureCode]);
+    },
+    [adminUser, licenseInfo]
+  );
+
+  const resolveAndActivateSlug = useCallback(
+    async (slug) => {
+      if (!slug) return null;
+      const clean = String(slug).trim().toLowerCase();
+      const localMatch = organizations.find(
+        (o) => String(o.slug || '').toLowerCase() === clean || String(o.organizationCode || '').toLowerCase() === clean
+      );
+      if (localMatch) {
+        safeStorageSet(ORG_KEY, localMatch.organizationId);
+        setActiveOrgId(localMatch.organizationId);
+        return localMatch;
+      }
+      try {
+        const res = await apiRequest(`/api/tenants/resolve?slug=${encodeURIComponent(clean)}`, { timeoutMs: 4000 });
+        const t = res?.data?.tenant;
+        if (!t) return null;
+        const orgObj = {
+          organizationId: t.OrganizationId || t.organizationId,
+          organizationCode: t.OrganizationCode || t.organizationCode,
+          organizationName: t.OrganizationName || t.organizationName,
+          slug: t.Slug || t.slug,
+          primaryIndustryCode: t.PrimaryIndustryCode || t.primaryIndustryCode,
+          primaryColor: t.PrimaryColor || t.primaryColor || '#2563eb',
+          storefrontMode: t.StorefrontMode || t.storefrontMode || 'ECOMMERCE',
+          lifecycleStatus: t.LifecycleStatus || t.lifecycleStatus || 'ACTIVE',
+        };
+        setOrganizations((prev) => (prev.some((o) => o.organizationId === orgObj.organizationId) ? prev : [...prev, orgObj]));
+        safeStorageSet(ORG_KEY, orgObj.organizationId);
+        setActiveOrgId(orgObj.organizationId);
+        return orgObj;
+      } catch {
+        return null;
+      }
+    },
+    [organizations]
+  );
+
   const cartCount = useMemo(() => cart.reduce((s, i) => s + Number(i.qty || 0), 0), [cart]);
 
   const value = {
@@ -431,6 +537,9 @@ export function TenantAuthProvider({ children }) {
     activeOrg,
     activeOrgId,
     switchOrganization,
+    resolveAndActivateSlug,
+    licenseInfo,
+    hasFeature,
     customerUser,
     adminUser,
     cart,
