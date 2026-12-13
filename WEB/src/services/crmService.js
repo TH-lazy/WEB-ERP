@@ -83,4 +83,9 @@ export const crmService = {
     const res = await apiRequest(`/api/loyalty/ecosystem/${encodeURIComponent(ecosystemId)}/settlement`);
     return res?.data ?? [];
   },
+
+  async getCustomerTradingSummary(customerId) {
+    const res = await apiRequest(`/api/customers/${encodeURIComponent(customerId)}/trading-summary`);
+    return res?.data ?? null;
+  },
 };

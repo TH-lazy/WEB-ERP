@@ -108,6 +108,16 @@ export const ADMIN_DOMAIN_GROUPS = [
         keywords: 'pos quay ban hang thanh toan',
       },
       {
+        id: 'orders-trading-grid',
+        label: 'Giao dịch Mua bán Dạng lưới',
+        path: '/admin/orders/trading-grid',
+        routePath: 'orders/trading-grid',
+        icon: Layers,
+        legacyGroup: 'SALES',
+        permission: 'order.orders.create',
+        keywords: 'luoi mua ban thu doi vang cu quyet toan trading grid excel pos',
+      },
+      {
         id: 'orders-formula-pos',
         label: 'Bán hàng công thức / Cân ký',
         dynamicLabel: resolveFormulaPosLabel,
