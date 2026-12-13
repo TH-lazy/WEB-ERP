@@ -27,6 +27,7 @@ builder.Services.AddErpSecurity(builder.Configuration);
 builder.Services.AddSingleton<PlatformDbContext>();
 builder.Services.AddScoped<PlatformRepository>();
 builder.Services.AddScoped<PlatformAppService>();
+builder.Services.AddHostedService<LicenseLifecycleHostedService>();
 
 var app = builder.Build();
 app.UseErpMetrics("platform-service");
@@ -43,6 +44,7 @@ app.UseCors("AllowFrontend");
 app.UseAuthentication();
 app.UseMiddleware<TenantContextMiddleware>();
 app.UseAuthorization();
+app.UseMiddleware<ERP.BuildingBlocks.Tenancy.LicenseGuardMiddleware>();
 
 app.MapGet("/health", () => Results.Ok(new
 {

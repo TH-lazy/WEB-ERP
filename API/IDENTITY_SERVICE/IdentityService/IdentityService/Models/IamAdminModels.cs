@@ -21,6 +21,13 @@ namespace IdentityService.Models
         public Guid? OrganizationId { get; set; }
         public string? OrganizationCode { get; set; }
         public string? OrganizationName { get; set; }
+        public Guid? DepartmentId { get; set; }
+        public string? DepartmentCode { get; set; }
+        public string? DepartmentName { get; set; }
+        public Guid? BranchId { get; set; }
+        public string? BranchCode { get; set; }
+        public string? BranchName { get; set; }
+        public bool MustChangePassword { get; set; }
         public string AccountType { get; set; } = "STAFF";
         public bool IsActive { get; set; }
         public bool IsLocked { get; set; }

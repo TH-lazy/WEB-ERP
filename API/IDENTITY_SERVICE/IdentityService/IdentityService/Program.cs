@@ -69,6 +69,7 @@ app.UseCors("AllowFrontend");
 app.UseAuthentication();
 app.UseMiddleware<TenantContextMiddleware>(); // Chạy SAU UseAuthentication để đọc JWT org_id chống spoofing
 app.UseAuthorization();
+app.UseMiddleware<ERP.BuildingBlocks.Tenancy.LicenseGuardMiddleware>();
 
 app.MapGet("/health", () => Results.Ok(new
 {

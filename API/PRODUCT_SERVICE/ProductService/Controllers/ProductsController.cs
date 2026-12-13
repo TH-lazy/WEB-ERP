@@ -420,5 +420,55 @@ namespace ProductService.Controllers
             var result = await _service.ConvertUnitAsync(productId, fromUnitCode, toUnitCode, qty, scope.OrganizationId);
             return Ok(ApiResponse<UnitConversionResult>.Ok(result, "Quy đổi đơn vị tính thành công."));
         }
+
+        [HttpGet("{productId:guid}/allowed-units")]
+        [AllowAnonymous]
+        public async Task<IActionResult> GetAllowedUnits(
+            Guid productId,
+            [FromQuery] Guid? organizationId = null,
+            [FromQuery] string? branchCode = null)
+        {
+            var scope = CatalogScopeGuard.ResolveAndAuthorize(
+                _tenant, _current, organizationId, branchCode, requireOrganization: true);
+            var data = await _service.GetAllowedUnitsAsync(scope.OrganizationId, productId, scope.BranchCode);
+            return Ok(ApiResponse<object>.Ok(data, "Lấy danh sách đơn vị tính hợp lệ thành công."));
+        }
+
+        [HttpPost("{productId:guid}/unit-prices")]
+        [Authorize(Policy = "product.products.update")]
+        public async Task<IActionResult> UpsertUnitPrice(Guid productId, [FromBody] UpsertProductUnitPriceRequest req)
+        {
+            var scope = CatalogScopeGuard.ResolveAndAuthorize(
+                _tenant, _current, null, req.BranchCode, requireOrganization: true, isOrgLevelMutation: true);
+            var rows = await _service.UpsertProductUnitPriceAsync(
+                scope.OrganizationId, productId, req.ProductVariantId, req.UnitId, scope.BranchCode, req.SellingPrice, req.OriginalPrice);
+            return Ok(ApiResponse<object>.Ok(rows, "Lưu giá bán theo đơn vị tính thành công."));
+        }
+
+        [HttpDelete("{productId:guid}/unit-conversions/{conversionId:guid}")]
+        [Authorize(Policy = "product.products.update")]
+        public async Task<IActionResult> DeleteUnitConversion(Guid productId, Guid conversionId)
+        {
+            CatalogScopeGuard.ResolveAndAuthorize(_tenant, _current, null, null, requireOrganization: true, isOrgLevelMutation: true);
+            var affected = await _service.DeleteUnitConversionAsync(conversionId, productId);
+            return Ok(ApiResponse<object>.Ok(new { affected }, "Đã xóa quy đổi đơn vị tính."));
+        }
+    }
+
+    public class UpsertProductUnitPriceRequest
+    {
+        public Guid? ProductVariantId { get; set; }
+
+        [System.ComponentModel.DataAnnotations.Required]
+        public Guid UnitId { get; set; }
+
+        [System.ComponentModel.DataAnnotations.StringLength(50)]
+        public string? BranchCode { get; set; }
+
+        [System.ComponentModel.DataAnnotations.Range(0, double.MaxValue, ErrorMessage = "Giá bán không được âm.")]
+        public decimal SellingPrice { get; set; }
+
+        [System.ComponentModel.DataAnnotations.Range(0, double.MaxValue, ErrorMessage = "Giá gốc không được âm.")]
+        public decimal? OriginalPrice { get; set; }
     }
 }

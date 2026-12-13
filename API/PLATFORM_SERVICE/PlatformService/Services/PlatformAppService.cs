@@ -297,16 +297,22 @@ namespace PlatformService.Services
                 LicenseKey = dict["LicenseKey"]?.ToString() ?? string.Empty,
                 PlanCode = dict["PlanCode"]?.ToString() ?? "STARTER",
                 PlanName = dict["PlanName"]?.ToString() ?? string.Empty,
+                DeploymentModel = dict.TryGetValue("DeploymentModel", out var dm) ? dm?.ToString() ?? "SINGLE_STORE" : "SINGLE_STORE",
                 EffectiveStatus = dict["EffectiveStatus"]?.ToString() ?? "ACTIVE",
+                AccessMode = dict.TryGetValue("AccessMode", out var am) ? am?.ToString() ?? "FULL" : "FULL",
                 BillingCycle = dict["BillingCycle"]?.ToString() ?? "YEARLY",
                 EffectiveFromUtc = Convert.ToDateTime(dict["EffectiveFromUtc"]),
                 ExpiresAtUtc = Convert.ToDateTime(dict["ExpiresAtUtc"]),
                 DaysRemaining = Convert.ToInt32(dict["DaysRemaining"]),
+                DaysPastExpiry = dict.TryGetValue("DaysPastExpiry", out var dpe) && dpe != null ? Convert.ToInt32(dpe) : 0,
+                GraceDays = dict.TryGetValue("GraceDays", out var gd) && gd != null ? Convert.ToInt32(gd) : 7,
+                ReadOnlyAfterGraceDays = dict.TryGetValue("ReadOnlyAfterGraceDays", out var ro) && ro != null ? Convert.ToInt32(ro) : 23,
                 MaxUsers = Convert.ToInt32(dict["MaxUsers"]),
                 MaxBranches = Convert.ToInt32(dict["MaxBranches"]),
                 MaxWarehouses = Convert.ToInt32(dict["MaxWarehouses"]),
                 MaxProducts = Convert.ToInt32(dict["MaxProducts"]),
                 MaxStorageMb = Convert.ToInt32(dict["MaxStorageMb"]),
+                MaxIndustries = dict.TryGetValue("MaxIndustries", out var mi) && mi != null ? Convert.ToInt32(mi) : 1,
                 UsedUsers = Convert.ToInt32(dict["UsedUsers"]),
                 UsedBranches = Convert.ToInt32(dict["UsedBranches"]),
                 UsedWarehouses = Convert.ToInt32(dict["UsedWarehouses"]),
@@ -355,5 +361,49 @@ namespace PlatformService.Services
                 throw;
             }
         }
+
+        public async Task<object> GetPlansCatalogAsync(bool includeInactive = true)
+        {
+            var (plans, entitlements) = await _repo.GetPlansCatalogAsync(includeInactive);
+            return new { plans, entitlements };
+        }
+
+        public async Task<dynamic?> UpsertPlanAsync(UpsertPlanRequest req, string actor)
+        {
+            if (string.IsNullOrWhiteSpace(req.PlanCode) || string.IsNullOrWhiteSpace(req.PlanName))
+                throw new BusinessException("Mã gói và tên gói không được để trống.");
+            var saved = await _repo.UpsertPlanAsync(req);
+            await _repo.LogPlatformAuditAsync(actor, "PLAN_UPSERT", null, null, $"Cập nhật gói dịch vụ {req.PlanCode} ({req.DeploymentModel})");
+            return saved;
+        }
+
+        public async Task<dynamic?> UpsertPlanEntitlementAsync(UpsertPlanEntitlementRequest req, string actor)
+        {
+            var saved = await _repo.UpsertPlanEntitlementAsync(req);
+            await _repo.LogPlatformAuditAsync(actor, "PLAN_ENTITLEMENT", null, null, $"Cập nhật tính năng {req.FeatureCode}={req.IsEnabled} cho gói {req.PlanCode}");
+            return saved;
+        }
+
+        public Task<dynamic?> CreatePlanChangeRequestAsync(Guid orgId, string orgCode, CreatePlanChangeRequest req, string actor) =>
+            _repo.CreatePlanChangeRequestAsync(orgId, orgCode, req, actor);
+
+        public Task<IReadOnlyList<dynamic>> GetPlanChangeRequestsAsync(string? status) =>
+            _repo.GetPlanChangeRequestsAsync(status);
+
+        public async Task<dynamic?> ReviewPlanChangeRequestAsync(Guid requestId, ReviewPlanChangeRequest req, string actor)
+        {
+            var res = await _repo.ReviewPlanChangeRequestAsync(requestId, req, actor);
+            await _repo.LogPlatformAuditAsync(actor, "REVIEW_REQUEST", null, null, $"Duyệt yêu cầu đổi gói {requestId}: {req.Decision}");
+            return res;
+        }
+
+        public async Task<PagedResult<dynamic>> GetPlatformAuditPagedAsync(int page, int pageSize)
+        {
+            var (validPage, validPageSize) = PaginationGuard.ValidateAndClamp(page, pageSize, 200);
+            var (items, total) = await _repo.GetPlatformAuditPagedAsync(validPage, validPageSize);
+            return new PagedResult<dynamic> { Items = items, TotalCount = total, Page = validPage, PageSize = validPageSize };
+        }
+
+        public Task<dynamic?> RunDailyLifecycleSweepAsync() => _repo.RunDailyLifecycleSweepAsync();
     }
 }

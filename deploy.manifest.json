@@ -65,7 +65,11 @@
     "SQL/Table/26_V14_Fnb_Bom_Modifiers_Waste_Stocktake.sql",
     "SQL/Func/13_Fnb_Catalog_Inventory_Procedures.sql",
     "SQL/Table/27_V15_Fnb_Tables_OpenTab_Kds_QrMenu.sql",
-    "SQL/Func/14_Fnb_Dining_Kds_Procedures.sql"
+    "SQL/Func/14_Fnb_Dining_Kds_Procedures.sql",
+    "SQL/Table/28_V16_SuperAdmin_Packages_GraceLifecycle.sql",
+    "SQL/Table/29_V16_Catalog_Uom_Pricing_Sync.sql",
+    "SQL/Func/15_V16_Platform_Iam_Procedures.sql",
+    "SQL/Func/16_V16_Catalog_Sync_Procedures.sql"
   ],
   "services": [
     {

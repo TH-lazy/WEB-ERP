@@ -29,14 +29,24 @@ namespace ERP.BuildingBlocks.Tenancy
         public Guid OrganizationId { get; set; }
         public string PlanCode { get; set; } = "STARTER";
         public string EffectiveStatus { get; set; } = "ACTIVE";
+        public string AccessMode { get; set; } = "FULL"; // FULL | GRACE_WARNING | READ_ONLY | LOCKED
         public DateTime ExpiresAtUtc { get; set; }
         public int DaysRemaining { get; set; }
         public Dictionary<string, bool> Features { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 
         public bool IsBlocked =>
-            string.Equals(EffectiveStatus, "SUSPENDED", StringComparison.OrdinalIgnoreCase)
+            string.Equals(AccessMode, "LOCKED", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(EffectiveStatus, "SUSPENDED", StringComparison.OrdinalIgnoreCase)
             || string.Equals(EffectiveStatus, "REVOKED", StringComparison.OrdinalIgnoreCase)
             || string.Equals(EffectiveStatus, "EXPIRED", StringComparison.OrdinalIgnoreCase);
+
+        public bool IsReadOnly =>
+            string.Equals(AccessMode, "READ_ONLY", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(EffectiveStatus, "READ_ONLY", StringComparison.OrdinalIgnoreCase);
+
+        public bool IsGracePeriod =>
+            string.Equals(AccessMode, "GRACE_WARNING", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(EffectiveStatus, "GRACE_PERIOD", StringComparison.OrdinalIgnoreCase);
 
         public bool IsFeatureEnabled(string featureCode)
             => Features.TryGetValue(featureCode, out var enabled) && enabled;
@@ -126,6 +136,34 @@ namespace ERP.BuildingBlocks.Tenancy
                 return;
             }
 
+            if (snapshot.IsReadOnly)
+            {
+                context.Response.Headers["X-License-Status"] = "READ_ONLY";
+                context.Response.Headers["X-License-Days-Remaining"] = snapshot.DaysRemaining.ToString();
+                var method = context.Request.Method;
+                var isReadMethod = HttpMethods.IsGet(method) || HttpMethods.IsHead(method) || HttpMethods.IsOptions(method);
+                var isExportEndpoint = path.Contains("/export", StringComparison.OrdinalIgnoreCase);
+                if (!isReadMethod && !isExportEndpoint)
+                {
+                    context.Response.StatusCode = StatusCodes.Status402PaymentRequired;
+                    await context.Response.WriteAsJsonAsync(
+                        ApiResponse<object>.Fail(
+                            $"Gói License ({snapshot.PlanCode}) đã hết thời gian ân hạn và đang ở chế độ Chỉ đọc (Read-Only). Bạn chỉ có thể xem và xuất dữ liệu; vui lòng gia hạn để tiếp tục ghi/bán hàng.",
+                            "ERR_LICENSE_READ_ONLY"));
+                    return;
+                }
+            }
+            else if (snapshot.IsGracePeriod)
+            {
+                context.Response.Headers["X-License-Status"] = "GRACE_PERIOD";
+                context.Response.Headers["X-License-Days-Remaining"] = snapshot.DaysRemaining.ToString();
+            }
+            else if (snapshot.DaysRemaining <= 15)
+            {
+                context.Response.Headers["X-License-Warning"] = "EXPIRING_SOON";
+                context.Response.Headers["X-License-Days-Remaining"] = snapshot.DaysRemaining.ToString();
+            }
+
             var endpoint = context.GetEndpoint();
             var requiredFeatures = endpoint?.Metadata.GetOrderedMetadata<RequireFeatureAttribute>();
             if (requiredFeatures != null && requiredFeatures.Count > 0)
@@ -177,6 +215,7 @@ namespace ERP.BuildingBlocks.Tenancy
                     OrganizationId = orgId,
                     PlanCode = data.TryGetProperty("planCode", out var pc) ? pc.GetString() ?? "STARTER" : "STARTER",
                     EffectiveStatus = data.TryGetProperty("effectiveStatus", out var st) ? st.GetString() ?? "ACTIVE" : "ACTIVE",
+                    AccessMode = data.TryGetProperty("accessMode", out var am) ? am.GetString() ?? "FULL" : "FULL",
                     DaysRemaining = data.TryGetProperty("daysRemaining", out var dr) && dr.TryGetInt32(out var d) ? d : 30
                 };
 

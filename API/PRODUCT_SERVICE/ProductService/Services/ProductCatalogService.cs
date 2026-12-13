@@ -577,6 +577,108 @@ namespace ProductService.Services
             throw new BusinessException($"Không tìm thấy đường quy đổi đơn vị từ '{from}' sang '{to}' cho sản phẩm {productId}.");
         }
 
+        public async Task<object> GetAllowedUnitsAsync(Guid organizationId, Guid productId, string? branchCode = null)
+        {
+            var (info, conversions, unitPrices) = await _repo.GetAllowedUnitsRawAsync(organizationId, productId, branchCode);
+            if (info == null)
+                throw new NotFoundException($"Không tìm thấy sản phẩm {productId}.");
+
+            var dict = (IDictionary<string, object>)info;
+            var baseUnitCode = dict.TryGetValue("BaseUnitCode", out var buc) && buc != null ? buc.ToString()!.Trim().ToUpperInvariant() : "PCS";
+            var baseUnitName = dict.TryGetValue("BaseUnitName", out var bun) && bun != null ? bun.ToString()! : baseUnitCode;
+            var baseDim = dict.TryGetValue("BaseUnitDimension", out var bdim) && bdim != null ? bdim.ToString()!.Trim().ToUpperInvariant() : "COUNT";
+            var isFrac = dict.TryGetValue("IsFractionalAllowed", out var ifrac) && ifrac != null && Convert.ToBoolean(ifrac);
+
+            // Xay do thi BFS tu moi DVT -> BaseUnitCode
+            var graph = new Dictionary<string, List<(string Next, decimal FactorToNext, string Name, string Dim, bool Frac)>>(StringComparer.OrdinalIgnoreCase);
+            void AddEdge(string u, string uName, string uDim, bool uFrac, string v, string vName, string vDim, bool vFrac, decimal mult)
+            {
+                if (mult <= 0) return;
+                if (!graph.TryGetValue(u, out var lu)) { lu = new(); graph[u] = lu; }
+                if (!graph.TryGetValue(v, out var lv)) { lv = new(); graph[v] = lv; }
+                lu.Add((v, mult, vName, vDim, vFrac));
+                lv.Add((u, 1m / mult, uName, uDim, uFrac));
+            }
+
+            foreach (var c in conversions)
+            {
+                var cd = (IDictionary<string, object>)c;
+                var fCode = cd["FromUnitCode"]?.ToString()?.Trim().ToUpperInvariant() ?? "";
+                var fName = cd["FromUnitName"]?.ToString() ?? fCode;
+                var fDim = cd.TryGetValue("FromUnitDimension", out var fd) ? fd?.ToString() ?? "COUNT" : "COUNT";
+                var tCode = cd["ToUnitCode"]?.ToString()?.Trim().ToUpperInvariant() ?? "";
+                var tName = cd["ToUnitName"]?.ToString() ?? tCode;
+                var tDim = cd.TryGetValue("ToUnitDimension", out var td) ? td?.ToString() ?? "COUNT" : "COUNT";
+                var mult = Convert.ToDecimal(cd["MultiplyValue"]);
+                AddEdge(fCode, fName, fDim, fDim != "COUNT", tCode, tName, tDim, tDim != "COUNT", mult);
+            }
+
+            // Tu dong bo sung quy doi chuan cung dai luong WEIGHT / GOLD_WEIGHT / VOLUME
+            if (baseDim == "WEIGHT")
+                AddEdge("KG", "Kilogram (kg)", "WEIGHT", true, "GRAM", "Gram (g)", "WEIGHT", true, 1000m);
+            else if (baseDim == "VOLUME")
+                AddEdge("LTR", "Lít (l)", "VOLUME", true, "ML", "Mililít (ml)", "VOLUME", true, 1000m);
+            else if (baseDim == "GOLD_WEIGHT")
+            {
+                AddEdge("LUONG", "Lượng (37.5g)", "GOLD_WEIGHT", true, "CHI", "Chỉ (3.75g)", "GOLD_WEIGHT", true, 10m);
+                AddEdge("CHI", "Chỉ (3.75g)", "GOLD_WEIGHT", true, "PHAN", "Phân (0.375g)", "GOLD_WEIGHT", true, 10m);
+                AddEdge("PHAN", "Phân (0.375g)", "GOLD_WEIGHT", true, "LY", "Ly (0.0375g)", "GOLD_WEIGHT", true, 10m);
+                AddEdge("CHI", "Chỉ (3.75g)", "GOLD_WEIGHT", true, "GRAM", "Gram (g)", "WEIGHT", true, 3.75m);
+            }
+
+            // BFS tu BaseUnitCode de tim tat ca DVT hop le va FactorToBase (1 Unit = FactorToBase * BaseUnit)
+            var allowed = new List<object>
+            {
+                new { unitCode = baseUnitCode, unitName = baseUnitName, dimension = baseDim, factorToBase = 1m, isBaseUnit = true, isFractionalAllowed = isFrac }
+            };
+            var visited = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { baseUnitCode };
+            var queue = new Queue<(string Code, decimal FactorFromBase)>();
+            queue.Enqueue((baseUnitCode, 1m));
+
+            while (queue.Count > 0)
+            {
+                var (curr, factorFromBase) = queue.Dequeue();
+                if (!graph.TryGetValue(curr, out var neighbors)) continue;
+                foreach (var (next, factorToNext, nextName, nextDim, nextFrac) in neighbors)
+                {
+                    if (!visited.Add(next)) continue;
+                    // curr -> next co he so factorToNext (1 curr = factorToNext next)
+                    // 1 base = factorFromBase curr = factorFromBase * factorToNext next
+                    // => 1 next = 1 / (factorFromBase * factorToNext) base
+                    var nextFactorFromBase = factorFromBase * factorToNext;
+                    var factorToBase = Math.Round(1m / nextFactorFromBase, 6, MidpointRounding.AwayFromZero);
+                    allowed.Add(new
+                    {
+                        unitCode = next,
+                        unitName = nextName,
+                        dimension = nextDim,
+                        factorToBase,
+                        isBaseUnit = false,
+                        isFractionalAllowed = nextFrac
+                    });
+                    queue.Enqueue((next, nextFactorFromBase));
+                }
+            }
+
+            return new
+            {
+                productId,
+                baseUnitCode,
+                baseUnitName,
+                baseUnitDimension = baseDim,
+                isFractionalAllowed = isFrac,
+                allowedUnits = allowed,
+                unitPrices
+            };
+        }
+
+        public Task<List<dynamic>> UpsertProductUnitPriceAsync(
+            Guid organizationId, Guid productId, Guid? productVariantId, Guid unitId, string? branchCode, decimal sellingPrice, decimal? originalPrice) =>
+            _repo.UpsertProductUnitPriceAsync(organizationId, productId, productVariantId, unitId, branchCode, sellingPrice, originalPrice);
+
+        public Task<int> DeleteUnitConversionAsync(Guid conversionId, Guid productId) =>
+            _repo.DeleteUnitConversionAsync(conversionId, productId);
+
         public async Task<dynamic> UpsertBranchVariantCatalogAsync(
             Guid organizationId,
             Guid variantId,

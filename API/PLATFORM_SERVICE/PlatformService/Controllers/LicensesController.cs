@@ -50,6 +50,77 @@ namespace PlatformService.Controllers
             return Ok(ApiResponse<object>.Ok(saved ?? new { }, "Đã cấp phát / cập nhật gói License thành công."));
         }
 
+        [HttpGet("api/platform/plans")]
+        [Authorize(Policy = "platform.licenses.manage")]
+        public async Task<IActionResult> GetPlatformPlans([FromQuery] bool includeInactive = true)
+        {
+            var data = await _service.GetPlansCatalogAsync(includeInactive);
+            return Ok(ApiResponse<object>.Ok(data));
+        }
+
+        [HttpPost("api/platform/plans")]
+        [Authorize(Policy = "platform.licenses.manage")]
+        public async Task<IActionResult> UpsertPlan([FromBody] UpsertPlanRequest req)
+        {
+            var actor = User.Identity?.Name ?? "superadmin";
+            var saved = await _service.UpsertPlanAsync(req, actor);
+            return Ok(ApiResponse<object>.Ok(saved ?? new { }, "Đã lưu cấu hình gói dịch vụ."));
+        }
+
+        [HttpPut("api/platform/entitlements")]
+        [Authorize(Policy = "platform.licenses.manage")]
+        public async Task<IActionResult> UpsertEntitlement([FromBody] UpsertPlanEntitlementRequest req)
+        {
+            var actor = User.Identity?.Name ?? "superadmin";
+            var saved = await _service.UpsertPlanEntitlementAsync(req, actor);
+            return Ok(ApiResponse<object>.Ok(saved ?? new { }, "Đã cập nhật quyền lợi tính năng của gói."));
+        }
+
+        [HttpGet("api/platform/plan-requests")]
+        [Authorize(Policy = "platform.licenses.manage")]
+        public async Task<IActionResult> GetPlanChangeRequests([FromQuery] string? status = null)
+        {
+            var list = await _service.GetPlanChangeRequestsAsync(status);
+            return Ok(ApiResponse<object>.Ok(list));
+        }
+
+        [HttpPost("api/platform/plan-requests/{requestId:guid}/review")]
+        [Authorize(Policy = "platform.licenses.manage")]
+        public async Task<IActionResult> ReviewPlanChangeRequest(Guid requestId, [FromBody] ReviewPlanChangeRequest req)
+        {
+            var actor = User.Identity?.Name ?? "superadmin";
+            var saved = await _service.ReviewPlanChangeRequestAsync(requestId, req, actor);
+            return Ok(ApiResponse<object>.Ok(saved ?? new { }, "Đã xử lý yêu cầu nâng cấp / gia hạn gói."));
+        }
+
+        [HttpGet("api/platform/audit-logs")]
+        [Authorize(Policy = "platform.licenses.manage")]
+        public async Task<IActionResult> GetPlatformAuditLogs([FromQuery] int page = 1, [FromQuery] int pageSize = 30)
+        {
+            var paged = await _service.GetPlatformAuditPagedAsync(page, pageSize);
+            return Ok(ApiResponse<object>.Ok(paged));
+        }
+
+        [HttpPost("api/platform/licenses/sweep")]
+        [Authorize(Policy = "platform.licenses.manage")]
+        public async Task<IActionResult> TriggerLifecycleSweep()
+        {
+            var res = await _service.RunDailyLifecycleSweepAsync();
+            return Ok(ApiResponse<object>.Ok(res ?? new { }, "Đã đồng bộ trạng thái vòng đời gói License."));
+        }
+
+        [HttpPost("api/subscriptions/request-change")]
+        [Authorize]
+        public async Task<IActionResult> TenantRequestPlanChange([FromBody] CreatePlanChangeRequest req)
+        {
+            if (!_tenant.OrganizationId.HasValue || _tenant.OrganizationId.Value == Guid.Empty)
+                return BadRequest(ApiResponse<object>.Fail("Thiếu OrganizationId.", ErrorCodes.ValidationError));
+            var actor = User.Identity?.Name ?? "org-admin";
+            var orgCode = User.FindFirst("org_code")?.Value ?? req.OrganizationCode ?? "ORG";
+            var saved = await _service.CreatePlanChangeRequestAsync(_tenant.OrganizationId.Value, orgCode, req, actor);
+            return Ok(ApiResponse<object>.Ok(saved ?? new { }, "Đã gửi yêu cầu nâng cấp / gia hạn tới quản trị nền tảng."));
+        }
+
         // === TENANT SELF-INSPECT ENDPOINT (dùng bởi Admin UI & Sidebar gating) ===
         [HttpGet("api/licenses/me")]
         [Authorize]

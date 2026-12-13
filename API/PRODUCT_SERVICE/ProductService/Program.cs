@@ -46,6 +46,7 @@ app.UseCors("AllowFrontend");
 app.UseAuthentication();
 app.UseMiddleware<TenantContextMiddleware>();
 app.UseAuthorization();
+app.UseMiddleware<ERP.BuildingBlocks.Tenancy.LicenseGuardMiddleware>();
 
 app.MapGet("/health", () => Results.Ok(new
 {

@@ -256,5 +256,137 @@ namespace PlatformService.Repositories
                 "sub.usp_PlanEntitlement_GetAll",
                 commandType: CommandType.StoredProcedure)).ToList();
         }
+
+        public async Task<(IReadOnlyList<dynamic> Plans, IReadOnlyList<dynamic> Entitlements)> GetPlansCatalogAsync(bool includeInactive = true)
+        {
+            using var conn = _db.CreateSystemConnection();
+            using var multi = await conn.QueryMultipleAsync(
+                "sub.usp_Plan_GetAll",
+                new { IncludeInactive = includeInactive },
+                commandType: CommandType.StoredProcedure);
+            var plans = (await multi.ReadAsync<dynamic>()).ToList();
+            var ents = (await multi.ReadAsync<dynamic>()).ToList();
+            return (plans, ents);
+        }
+
+        public async Task<dynamic?> UpsertPlanAsync(UpsertPlanRequest req)
+        {
+            using var conn = _db.CreateSystemConnection();
+            return await conn.QueryFirstOrDefaultAsync<dynamic>(
+                "sub.usp_Plan_Upsert",
+                new
+                {
+                    req.PlanCode,
+                    req.PlanName,
+                    req.Description,
+                    req.DeploymentModel,
+                    req.PriceMonthlyVnd,
+                    req.PriceYearlyVnd,
+                    req.MaxUsers,
+                    req.MaxBranches,
+                    req.MaxWarehouses,
+                    req.MaxProducts,
+                    req.MaxStorageMb,
+                    req.MaxIndustries,
+                    req.TrialDays,
+                    req.DefaultGraceDays,
+                    req.LockLoginAfterGraceDays,
+                    req.IncludesAccounting,
+                    req.IncludesWorkflow,
+                    req.IncludesEcosystem,
+                    req.SortOrder,
+                    req.IsActive
+                },
+                commandType: CommandType.StoredProcedure);
+        }
+
+        public async Task<dynamic?> UpsertPlanEntitlementAsync(UpsertPlanEntitlementRequest req)
+        {
+            using var conn = _db.CreateSystemConnection();
+            return await conn.QueryFirstOrDefaultAsync<dynamic>(
+                "sub.usp_PlanEntitlement_Upsert",
+                new { req.PlanCode, req.FeatureCode, req.IsEnabled, req.QuotaLimit },
+                commandType: CommandType.StoredProcedure);
+        }
+
+        public async Task<dynamic?> CreatePlanChangeRequestAsync(Guid orgId, string orgCode, CreatePlanChangeRequest req, string actor)
+        {
+            using var conn = _db.CreateSystemConnection();
+            return await conn.QueryFirstOrDefaultAsync<dynamic>(
+                "sub.usp_PlanChangeRequest_Create",
+                new
+                {
+                    OrganizationId = orgId,
+                    OrganizationCode = orgCode,
+                    req.RequestedPlanCode,
+                    req.RequestedCycle,
+                    req.RequestType,
+                    req.RequestNote,
+                    RequestedBy = actor
+                },
+                commandType: CommandType.StoredProcedure);
+        }
+
+        public async Task<IReadOnlyList<dynamic>> GetPlanChangeRequestsAsync(string? status)
+        {
+            using var conn = _db.CreateSystemConnection();
+            return (await conn.QueryAsync<dynamic>(
+                "sub.usp_PlanChangeRequest_GetAll",
+                new { Status = status },
+                commandType: CommandType.StoredProcedure)).ToList();
+        }
+
+        public async Task<dynamic?> ReviewPlanChangeRequestAsync(Guid requestId, ReviewPlanChangeRequest req, string actor)
+        {
+            using var conn = _db.CreateSystemConnection();
+            return await conn.QueryFirstOrDefaultAsync<dynamic>(
+                "sub.usp_PlanChangeRequest_Review",
+                new
+                {
+                    RequestId = requestId,
+                    req.Decision,
+                    ReviewedBy = actor,
+                    req.ReviewNote,
+                    req.DurationDays
+                },
+                commandType: CommandType.StoredProcedure);
+        }
+
+        public async Task LogPlatformAuditAsync(string actor, string actionType, Guid? targetOrgId, string? targetOrgCode, string summary, string? detailJson = null)
+        {
+            using var conn = _db.CreateSystemConnection();
+            await conn.ExecuteAsync(
+                "sub.usp_PlatformAudit_Log",
+                new
+                {
+                    ActorUsername = actor,
+                    ActionType = actionType,
+                    TargetOrgId = targetOrgId,
+                    TargetOrgCode = targetOrgCode,
+                    Summary = summary,
+                    DetailJson = detailJson
+                },
+                commandType: CommandType.StoredProcedure);
+        }
+
+        public async Task<(IReadOnlyList<dynamic> Items, int TotalCount)> GetPlatformAuditPagedAsync(int page, int pageSize)
+        {
+            using var conn = _db.CreateSystemConnection();
+            using var multi = await conn.QueryMultipleAsync(
+                "sub.usp_PlatformAudit_GetPaged",
+                new { Page = page, PageSize = pageSize },
+                commandType: CommandType.StoredProcedure);
+            var items = (await multi.ReadAsync<dynamic>()).ToList();
+            var total = await multi.ReadFirstOrDefaultAsync<int>();
+            return (items, total);
+        }
+
+        public async Task<dynamic?> RunDailyLifecycleSweepAsync()
+        {
+            using var conn = _db.CreateSystemConnection();
+            return await conn.QueryFirstOrDefaultAsync<dynamic>(
+                "sub.usp_License_RunDailyLifecycleSweep",
+                commandType: CommandType.StoredProcedure);
+        }
     }
 }
