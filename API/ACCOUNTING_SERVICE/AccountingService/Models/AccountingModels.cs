@@ -39,6 +39,10 @@ namespace AccountingService.Models
         public string OrderNo { get; set; } = string.Empty;
         public string ShipmentNo { get; set; } = string.Empty;
         public decimal CogsAmount { get; set; }
+        public decimal OrderGrandTotal { get; set; }
+        public decimal OrderTaxAmount { get; set; }
+        public decimal OrderPaidAmount { get; set; }
+        public bool IsFinalShipment { get; set; }
     }
 
     public class AccountingGrnReceivedEvent

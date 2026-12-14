@@ -3,19 +3,13 @@ using System.Threading.RateLimiting;
 using ERP.BuildingBlocks.Caching;
 using ERP.BuildingBlocks.Middleware;
 using ERP.BuildingBlocks.Observability;
-using Microsoft.AspNetCore.HttpOverrides;
+using ERP.BuildingBlocks.Security;
 using Microsoft.AspNetCore.RateLimiting;
 
 var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.AddErpDistributedCache(builder.Configuration);
-builder.Services.Configure<ForwardedHeadersOptions>(options =>
-{
-    options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
-    options.ForwardLimit = 2;
-    options.KnownNetworks.Clear();
-    options.KnownProxies.Clear();
-});
+builder.Services.AddErpForwardedHeaders(builder.Configuration, trustLoopbackProxyByDefault: false);
 
 builder.Services.AddHttpClient("Proxy", client =>
 {
@@ -60,10 +54,8 @@ builder.Services.AddRateLimiter(options =>
 
     options.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(ctx =>
     {
-        var ip = ctx.Request.Headers["CF-Connecting-IP"].FirstOrDefault()
-            ?? ctx.Request.Headers["X-Forwarded-For"].FirstOrDefault()?.Split(',')[0].Trim()
-            ?? ctx.Connection.RemoteIpAddress?.ToString()
-            ?? "unknown";
+        // DEF-V17-005 & IMP-SEC-004: Tuyệt đối chỉ dùng ClientIpResolver (chống spoof CF-Connecting-IP / X-Forwarded-For)
+        var ip = ClientIpResolver.Resolve(ctx);
 
         var isAuthLogin = ctx.Request.Path.StartsWithSegments("/api/auth/login", StringComparison.OrdinalIgnoreCase);
         var isRegister = ctx.Request.Path.StartsWithSegments("/api/auth/register-customer", StringComparison.OrdinalIgnoreCase);
@@ -260,9 +252,18 @@ app.Map("/{**catchAll}", async (HttpContext ctx, IHttpClientFactory factory) =>
         {
             if (header.Key.Equals("Host", StringComparison.OrdinalIgnoreCase) ||
                 header.Key.Equals("Content-Type", StringComparison.OrdinalIgnoreCase) ||
-                header.Key.Equals("Content-Length", StringComparison.OrdinalIgnoreCase))
+                header.Key.Equals("Content-Length", StringComparison.OrdinalIgnoreCase) ||
+                header.Key.Equals("CF-Connecting-IP", StringComparison.OrdinalIgnoreCase) ||
+                header.Key.Equals("X-Forwarded-For", StringComparison.OrdinalIgnoreCase))
                 continue;
             proxyReq.Headers.TryAddWithoutValidation(header.Key, header.Value.ToArray());
+        }
+
+        // DEF-V17-005: Chuyển tiếp duy nhất IP client đã xác thực bởi Gateway xuống downstream (loại bỏ header spoof từ client)
+        var verifiedClientIp = ClientIpResolver.Resolve(ctx);
+        if (!string.IsNullOrWhiteSpace(verifiedClientIp) && !string.Equals(verifiedClientIp, "unknown", StringComparison.OrdinalIgnoreCase))
+        {
+            proxyReq.Headers.TryAddWithoutValidation("X-Forwarded-For", verifiedClientIp);
         }
 
         // Luôn chuyển tiếp X-Correlation-Id xuống downstream service

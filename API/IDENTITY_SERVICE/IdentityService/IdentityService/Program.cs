@@ -2,6 +2,7 @@ using ERP.BuildingBlocks.Caching;
 using ERP.BuildingBlocks.Messaging;
 using ERP.BuildingBlocks.Middleware;
 using ERP.BuildingBlocks.Observability;
+using ERP.BuildingBlocks.Security;
 using ERP.BuildingBlocks.Security.Authorization;
 using ERP.BuildingBlocks.Tenancy;
 using IdentityService.Data;
@@ -30,6 +31,7 @@ builder.Services.AddCors(options =>
 });
 
 // Unified JWT Bearer + Dynamic Permission Policy + TenantContext + CurrentUserContext
+EnvelopeSecretProtector.ValidateConfiguration(builder.Configuration, builder.Environment.IsProduction());
 builder.Services.AddErpSecurity(builder.Configuration);
 builder.Services.AddTransient<InternalSystemAuthDelegatingHandler>();
 
@@ -55,7 +57,7 @@ builder.Services.AddScoped<SaaSAppService>();
 builder.Services.AddHostedService<IdentityOutboxWorker>();
 
 var app = builder.Build();
-
+app.UseForwardedHeaders();
 app.UseErpMetrics("identity-service");
 app.UseMiddleware<CorrelationIdMiddleware>();
 app.UseMiddleware<GlobalExceptionMiddleware>();

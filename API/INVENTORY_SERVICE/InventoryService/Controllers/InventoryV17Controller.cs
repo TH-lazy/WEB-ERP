@@ -1,5 +1,6 @@
 using ERP.BuildingBlocks.Common;
 using ERP.BuildingBlocks.Exceptions;
+using ERP.BuildingBlocks.Security.Authorization;
 using ERP.BuildingBlocks.Tenancy;
 using InventoryService.Models;
 using InventoryService.Repositories;
@@ -20,9 +21,9 @@ namespace InventoryService.Services
 
         private static Exception MapSql(SqlException ex) => SqlErrorMapper.TryMap(ex.Number, ex.Message, ex) ?? (Exception)ex;
 
-        public async Task<dynamic?> ReserveBulkAsync(BulkReserveRequest req)
+        public async Task<dynamic?> ReserveBulkAsync(Guid organizationId, BulkReserveRequest req)
         {
-            try { return await _repo.ReserveBulkAsync(req); }
+            try { return await _repo.ReserveBulkAsync(organizationId, req); }
             catch (SqlException ex) { throw MapSql(ex); }
         }
 
@@ -65,18 +66,33 @@ namespace InventoryService.Controllers
     {
         private readonly InventoryService.Services.InventoryV17AppService _service;
         private readonly TenantContext _tenant;
+        private readonly CurrentUserContext _current;
 
-        public InventoryV17Controller(InventoryService.Services.InventoryV17AppService service, TenantContext tenant)
+        public InventoryV17Controller(
+            InventoryService.Services.InventoryV17AppService service,
+            TenantContext tenant,
+            CurrentUserContext current)
         {
             _service = service;
             _tenant = tenant;
+            _current = current;
         }
 
         [HttpPost("api/InventoryBalance/reserve-bulk")]
         [Authorize(Policy = "inventory.stock.adjust")]
         public async Task<IActionResult> ReserveBulk([FromBody] BulkReserveRequest req)
         {
-            var res = await _service.ReserveBulkAsync(req);
+            // DEF-V17-009: Bắt buộc kiểm tra OrganizationId và Warehouse Data Scope cho từng dòng giữ chỗ
+            if (!_tenant.OrganizationId.HasValue || _tenant.OrganizationId.Value == Guid.Empty)
+                return BadRequest(ApiResponse<object>.Fail("Thiếu OrganizationId để giữ chỗ tồn kho.", ErrorCodes.ValidationError));
+
+            foreach (var line in req.Lines)
+            {
+                if (!_current.CanAccessWarehouse(line.WarehouseRef))
+                    return Forbid();
+            }
+
+            var res = await _service.ReserveBulkAsync(_tenant.OrganizationId.Value, req);
             return Ok(ApiResponse<object>.Ok(res ?? new { }, "Giữ chỗ tồn kho hàng loạt (TVP) thành công."));
         }
 

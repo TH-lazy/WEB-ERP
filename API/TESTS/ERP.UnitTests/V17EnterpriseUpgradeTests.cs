@@ -122,7 +122,7 @@ namespace ERP.UnitTests
             const string rawBase32 = "JBSWY3DPEHPK3PXP";
             var encrypted = EnvelopeSecretProtector.Protect(rawBase32, cfg);
 
-            Assert.StartsWith("ENCv1:", encrypted);
+            Assert.StartsWith("ENCv2:", encrypted);
             Assert.DoesNotContain(rawBase32, encrypted);
             Assert.Equal(rawBase32, EnvelopeSecretProtector.Unprotect(encrypted, cfg));
             Assert.Equal(rawBase32, EnvelopeSecretProtector.Unprotect(rawBase32, cfg)); // Legacy plaintext compatible

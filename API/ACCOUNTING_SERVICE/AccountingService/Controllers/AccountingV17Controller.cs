@@ -229,7 +229,10 @@ namespace AccountingService.Controllers
         [RequireFeature("MODULE_ACCOUNTING")]
         public async Task<IActionResult> GetBalanceSheet([FromQuery] DateTime? asOfDate = null)
         {
-            var rows = await _service.GetBalanceSheetAsync(_tenant.OrganizationId, asOfDate);
+            // DEF-V17-002: Bắt buộc có OrganizationId để cô lập dữ liệu tài chính theo Tenant
+            if (!_tenant.OrganizationId.HasValue || _tenant.OrganizationId.Value == Guid.Empty)
+                return BadRequest(ApiResponse<object>.Fail("Thiếu OrganizationId để xem Bảng Cân đối Kế toán.", ErrorCodes.ValidationError));
+            var rows = await _service.GetBalanceSheetAsync(_tenant.OrganizationId.Value, asOfDate);
             return Ok(ApiResponse<object>.Ok(rows));
         }
 

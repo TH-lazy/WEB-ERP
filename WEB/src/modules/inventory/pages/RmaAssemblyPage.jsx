@@ -1,22 +1,58 @@
-import { useCallback, useEffect, useState } from 'react';
-import { CheckCircle2, Cpu, Plus, RefreshCw, ShieldAlert, Wrench } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { CheckCircle2, Cpu, Plus, RefreshCw, ShieldAlert, Trash2, Wrench } from 'lucide-react';
 import { v17Service } from '../../../services/v17Service';
+import { inventoryService } from '../../../services/inventoryService';
 
 export default function RmaAssemblyPage() {
   const [tab, setTab] = useState('RMA');
   const [rmas, setRmas] = useState([]);
   const [assemblies, setAssemblies] = useState([]);
-  const [rmaForm, setRmaForm] = useState({ orderNo: '', serialNo: '', skuCode: '', productName: '', customerName: '', customerPhone: '', issueSummary: '', resolutionType: 'REPAIR', estimatedCost: 0 });
-  const [asmForm, setAsmForm] = useState({ warehouseRef: 'WH-PC', finishedVariantRef: '', finishedSkuCode: '', finishedProductName: '', quantityToBuild: 1, componentsJson: '[{"sku":"CPU-I7","qty":1},{"sku":"RAM-32G","qty":1}]', totalComponentCost: 15000000, laborOverheadCost: 500000, notes: '' });
+  const [warehouses, setWarehouses] = useState([]);
+  const [balances, setBalances] = useState([]);
+  const [rmaForm, setRmaForm] = useState({
+    orderNo: '',
+    serialNo: '',
+    skuCode: '',
+    productName: '',
+    customerName: '',
+    customerPhone: '',
+    issueSummary: '',
+    resolutionType: 'REPAIR',
+    estimatedCost: 0,
+  });
+  const [asmForm, setAsmForm] = useState({
+    warehouseRef: '',
+    finishedVariantRef: '',
+    finishedSkuCode: '',
+    finishedProductName: '',
+    quantityToBuild: 1,
+    laborOverheadCost: 0,
+    notes: '',
+  });
+  const [components, setComponents] = useState([{ variantRef: '', skuCode: '', qty: 1 }]);
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
 
   const loadAll = useCallback(async () => {
     setError('');
     try {
-      const [rRes, aRes] = await Promise.all([v17Service.getRmaTickets('', 1, 30), v17Service.getAssemblies(1, 30)]);
+      const [rRes, aRes, whList, balList] = await Promise.all([
+        v17Service.getRmaTickets('', 1, 30),
+        v17Service.getAssemblies(1, 30),
+        inventoryService.getWarehouses().catch(() => []),
+        inventoryService.getAllBalances().catch(() => []),
+      ]);
       setRmas(rRes?.data?.items || rRes?.data?.Items || []);
       setAssemblies(aRes?.data?.items || aRes?.data?.Items || []);
+      const safeWh = Array.isArray(whList) ? whList : [];
+      const safeBal = Array.isArray(balList) ? balList : [];
+      setWarehouses(safeWh);
+      setBalances(safeBal);
+      setAsmForm((prev) => {
+        if (prev.warehouseRef || safeWh.length === 0) return prev;
+        const firstWh = safeWh[0]?.warehouseCode || safeWh[0]?.WarehouseCode || '';
+        return { ...prev, warehouseRef: firstWh };
+      });
     } catch (err) {
       setError(err?.message || 'Không thể tải dữ liệu Bảo hành RMA & Lắp ráp.');
     }
@@ -27,6 +63,31 @@ export default function RmaAssemblyPage() {
     return () => clearTimeout(t);
   }, [loadAll]);
 
+  const warehouseSkus = useMemo(() => {
+    const seen = new Map();
+    for (const b of balances) {
+      const wh = b.warehouseRef || b.WarehouseRef || b.warehouseCode || b.WarehouseCode || '';
+      if (asmForm.warehouseRef && wh && wh.toUpperCase() !== asmForm.warehouseRef.toUpperCase()) continue;
+      const vRef = b.variantRef || b.VariantRef;
+      const sku = b.skuCodeSnapshot || b.SKUCodeSnapshot || b.skuCode || b.SkuCode || '';
+      const name = b.productNameSnapshot || b.ProductNameSnapshot || b.productName || b.ProductName || sku;
+      const avail = Number(b.qtyAvailable ?? b.QtyAvailable ?? (Number(b.qtyOnHand ?? b.QtyOnHand ?? 0) - Number(b.qtyReserved ?? b.QtyReserved ?? 0)));
+      const avgCost = Number(b.avgCost ?? b.AvgCost ?? 0);
+      if (vRef && !seen.has(vRef)) {
+        seen.set(vRef, { variantRef: vRef, skuCode: sku, productName: name, qtyAvailable: avail, avgCost });
+      }
+    }
+    return Array.from(seen.values());
+  }, [balances, asmForm.warehouseRef]);
+
+  const estimatedComponentCost = useMemo(() => {
+    const qtyBuild = Number(asmForm.quantityToBuild) || 1;
+    return components.reduce((sum, c) => {
+      const found = warehouseSkus.find((s) => s.variantRef === c.variantRef);
+      return sum + (found ? found.avgCost * (Number(c.qty) || 0) * qtyBuild : 0);
+    }, 0);
+  }, [components, warehouseSkus, asmForm.quantityToBuild]);
+
   const handleSaveRma = async (e) => {
     e.preventDefault();
     setError('');
@@ -34,29 +95,72 @@ export default function RmaAssemblyPage() {
     try {
       await v17Service.upsertRmaTicket({ ...rmaForm, estimatedCost: Number(rmaForm.estimatedCost) || 0 });
       setNotice('Đã tạo phiếu tiếp nhận bảo hành RMA.');
-      setRmaForm({ orderNo: '', serialNo: '', skuCode: '', productName: '', customerName: '', customerPhone: '', issueSummary: '', resolutionType: 'REPAIR', estimatedCost: 0 });
+      setRmaForm({
+        orderNo: '',
+        serialNo: '',
+        skuCode: '',
+        productName: '',
+        customerName: '',
+        customerPhone: '',
+        issueSummary: '',
+        resolutionType: 'REPAIR',
+        estimatedCost: 0,
+      });
       await loadAll();
     } catch (err) {
       setError(err?.message || 'Tạo phiếu RMA thất bại.');
     }
   };
 
+  const handleSelectFinishedSku = (variantRef) => {
+    const found = warehouseSkus.find((s) => s.variantRef === variantRef);
+    setAsmForm((prev) => ({
+      ...prev,
+      finishedVariantRef: variantRef,
+      finishedSkuCode: found?.skuCode || '',
+      finishedProductName: found?.productName || '',
+    }));
+  };
+
+  const handleComponentChange = (idx, patch) => {
+    setComponents((prev) => prev.map((c, i) => (i === idx ? { ...c, ...patch } : c)));
+  };
+
   const handleSaveAssembly = async (e) => {
     e.preventDefault();
     setError('');
     setNotice('');
+    if (!asmForm.warehouseRef) {
+      setError('Vui lòng chọn Kho lắp ráp hợp lệ.');
+      return;
+    }
+    if (!asmForm.finishedVariantRef) {
+      setError('Vui lòng chọn SKU thành phẩm thật từ danh mục tồn kho.');
+      return;
+    }
+    const validComponents = components
+      .filter((c) => c.variantRef && Number(c.qty) > 0)
+      .map((c) => ({ variantRef: c.variantRef, skuCode: c.skuCode, qty: Number(c.qty) }));
+    if (validComponents.length === 0) {
+      setError('Vui lòng chọn ít nhất 1 linh kiện cấu thành để xuất trừ kho.');
+      return;
+    }
+
     try {
-      const fallbackGuid = asmForm.finishedVariantRef && asmForm.finishedVariantRef.length === 36
-        ? asmForm.finishedVariantRef
-        : crypto.randomUUID();
       await v17Service.createAssembly({
-        ...asmForm,
-        finishedVariantRef: fallbackGuid,
+        warehouseRef: asmForm.warehouseRef,
+        finishedVariantRef: asmForm.finishedVariantRef,
+        finishedSkuCode: asmForm.finishedSkuCode,
+        finishedProductName: asmForm.finishedProductName,
         quantityToBuild: Number(asmForm.quantityToBuild) || 1,
-        totalComponentCost: Number(asmForm.totalComponentCost) || 0,
+        components: validComponents,
+        componentsJson: JSON.stringify(validComponents),
+        totalComponentCost: Math.round(estimatedComponentCost),
         laborOverheadCost: Number(asmForm.laborOverheadCost) || 0,
+        notes: asmForm.notes,
       });
-      setNotice('Đã hoàn tất lệnh Lắp ráp / Kitting và nhập kho thành phẩm.');
+      setNotice('Đã xuất kho linh kiện, chốt lệnh Lắp ráp / Kitting và nhập kho thành phẩm thành công.');
+      setComponents([{ variantRef: '', skuCode: '', qty: 1 }]);
       await loadAll();
     } catch (err) {
       setError(err?.message || 'Tạo lệnh lắp ráp thất bại.');
@@ -68,10 +172,10 @@ export default function RmaAssemblyPage() {
       <div className="page-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
         <div>
           <h1 style={{ margin: 0, display: 'flex', alignItems: 'center', gap: 8 }}>
-            <Wrench size={22} /> Bảo hành RMA (IMEI/Serial) & Lệnh Lắp ráp / Kitting
+            <Wrench size={22} /> Bảo hành RMA (Serial) &amp; Lệnh Lắp ráp / Kitting
           </h1>
           <p className="text-muted" style={{ margin: '0.25rem 0 0' }}>
-            Khép kín vòng đời sau bán cho Mobile/PC/Điện máy (RMA sửa chữa / Swap IMEI) và lắp ráp bộ PC / chế tác sản phẩm thành phẩm.
+            Quản lý tiếp nhận bảo hành/đổi trả RMA và lắp ráp thành phẩm có xuất trừ tồn kho linh kiện thực tế.
           </p>
         </div>
         <button type="button" className="btn-secondary" onClick={loadAll}><RefreshCw size={15} /> Làm mới</button>
@@ -92,19 +196,19 @@ export default function RmaAssemblyPage() {
       {tab === 'RMA' && (
         <div style={{ display: 'grid', gap: '1rem' }}>
           <form className="card" onSubmit={handleSaveRma} style={{ padding: '1rem', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(175px, 1fr))', gap: '0.75rem', alignItems: 'end' }}>
-            <div className="input-field"><label>Số IMEI / Serial</label><input value={rmaForm.serialNo} onChange={(e) => setRmaForm({ ...rmaForm, serialNo: e.target.value })} placeholder="358912..." /></div>
-            <div className="input-field"><label>Tên sản phẩm *</label><input required value={rmaForm.productName} onChange={(e) => setRmaForm({ ...rmaForm, productName: e.target.value })} placeholder="iPhone 15 Pro Max" /></div>
+            <div className="input-field"><label>Số Serial / Mã định danh</label><input value={rmaForm.serialNo} onChange={(e) => setRmaForm({ ...rmaForm, serialNo: e.target.value })} placeholder="SN-2026-0001" /></div>
+            <div className="input-field"><label>Tên sản phẩm *</label><input required value={rmaForm.productName} onChange={(e) => setRmaForm({ ...rmaForm, productName: e.target.value })} placeholder="Nhập tên sản phẩm cần bảo hành" /></div>
             <div className="input-field"><label>Khách hàng *</label><input required value={rmaForm.customerName} onChange={(e) => setRmaForm({ ...rmaForm, customerName: e.target.value })} placeholder="Nguyễn Văn A" /></div>
             <div className="input-field"><label>SĐT</label><input value={rmaForm.customerPhone} onChange={(e) => setRmaForm({ ...rmaForm, customerPhone: e.target.value })} placeholder="0901234567" /></div>
             <div className="input-field"><label>Phương án xử lý</label>
               <select value={rmaForm.resolutionType} onChange={(e) => setRmaForm({ ...rmaForm, resolutionType: e.target.value })}>
                 <option value="REPAIR">Sửa chữa nội bộ</option>
-                <option value="SWAP_IMEI">Đổi máy mới (Swap IMEI)</option>
+                <option value="SWAP_IMEI">Đổi sản phẩm mới (Swap)</option>
                 <option value="VENDOR_WARRANTY">Gửi bảo hành hãng</option>
                 <option value="REFUND">Hoàn tiền</option>
               </select>
             </div>
-            <div className="input-field"><label>Mô tả lỗi *</label><input required value={rmaForm.issueSummary} onChange={(e) => setRmaForm({ ...rmaForm, issueSummary: e.target.value })} placeholder="Màn hình sọc xanh" /></div>
+            <div className="input-field"><label>Mô tả lỗi *</label><input required value={rmaForm.issueSummary} onChange={(e) => setRmaForm({ ...rmaForm, issueSummary: e.target.value })} placeholder="Mô tả tình trạng lỗi tiếp nhận" /></div>
             <button type="submit" className="btn-primary"><Plus size={15} /> Tiếp nhận RMA</button>
           </form>
 
@@ -130,14 +234,78 @@ export default function RmaAssemblyPage() {
 
       {tab === 'ASSEMBLY' && (
         <div style={{ display: 'grid', gap: '1rem' }}>
-          <form className="card" onSubmit={handleSaveAssembly} style={{ padding: '1rem', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(175px, 1fr))', gap: '0.75rem', alignItems: 'end' }}>
-            <div className="input-field"><label>Mã Kho *</label><input required value={asmForm.warehouseRef} onChange={(e) => setAsmForm({ ...asmForm, warehouseRef: e.target.value })} /></div>
-            <div className="input-field"><label>SKU Thành phẩm *</label><input required value={asmForm.finishedSkuCode} onChange={(e) => setAsmForm({ ...asmForm, finishedSkuCode: e.target.value })} placeholder="PC-GAMING-RTX4070" /></div>
-            <div className="input-field"><label>Tên Thành phẩm *</label><input required value={asmForm.finishedProductName} onChange={(e) => setAsmForm({ ...asmForm, finishedProductName: e.target.value })} placeholder="Bộ PC Gaming i7 + RTX 4070" /></div>
-            <div className="input-field"><label>Số lượng lắp *</label><input type="number" min="1" required value={asmForm.quantityToBuild} onChange={(e) => setAsmForm({ ...asmForm, quantityToBuild: e.target.value })} /></div>
-            <div className="input-field"><label>Chi phí linh kiện (₫)</label><input type="number" min="0" value={asmForm.totalComponentCost} onChange={(e) => setAsmForm({ ...asmForm, totalComponentCost: e.target.value })} /></div>
-            <div className="input-field"><label>Công lắp / Chế tác (₫)</label><input type="number" min="0" value={asmForm.laborOverheadCost} onChange={(e) => setAsmForm({ ...asmForm, laborOverheadCost: e.target.value })} /></div>
-            <button type="submit" className="btn-primary"><Plus size={15} /> Chốt lệnh Lắp ráp</button>
+          <form className="card" onSubmit={handleSaveAssembly} style={{ padding: '1rem', display: 'grid', gap: '0.9rem' }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: '0.75rem', alignItems: 'end' }}>
+              <div className="input-field">
+                <label>Kho lắp ráp *</label>
+                <select required value={asmForm.warehouseRef} onChange={(e) => setAsmForm({ ...asmForm, warehouseRef: e.target.value, finishedVariantRef: '', finishedSkuCode: '', finishedProductName: '' })}>
+                  <option value="">-- Chọn kho của doanh nghiệp --</option>
+                  {warehouses.map((w) => {
+                    const code = w.warehouseCode || w.WarehouseCode;
+                    const name = w.warehouseName || w.WarehouseName || code;
+                    return <option key={code} value={code}>{code} — {name}</option>;
+                  })}
+                </select>
+              </div>
+              <div className="input-field">
+                <label>SKU Thành phẩm *</label>
+                <select required value={asmForm.finishedVariantRef} onChange={(e) => handleSelectFinishedSku(e.target.value)}>
+                  <option value="">-- Chọn SKU thành phẩm trong kho --</option>
+                  {warehouseSkus.map((s) => (
+                    <option key={s.variantRef} value={s.variantRef}>{s.skuCode} — {s.productName}</option>
+                  ))}
+                </select>
+              </div>
+              <div className="input-field"><label>Số lượng lắp *</label><input type="number" min="1" required value={asmForm.quantityToBuild} onChange={(e) => setAsmForm({ ...asmForm, quantityToBuild: e.target.value })} /></div>
+              <div className="input-field"><label>Công lắp / Chế tác (₫)</label><input type="number" min="0" value={asmForm.laborOverheadCost} onChange={(e) => setAsmForm({ ...asmForm, laborOverheadCost: e.target.value })} /></div>
+              <div className="input-field"><label>Giá vốn linh kiện (tự tính từ AvgCost)</label><input readOnly value={`${Math.round(estimatedComponentCost).toLocaleString('vi-VN')} ₫`} /></div>
+            </div>
+
+            <div style={{ display: 'grid', gap: '0.5rem', borderTop: '1px solid var(--border-color)', paddingTop: '0.75rem' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <strong>Định mức Linh kiện / Vật tư xuất trừ kho (mỗi 1 thành phẩm)</strong>
+                <button type="button" className="btn-secondary" onClick={() => setComponents((prev) => [...prev, { variantRef: '', skuCode: '', qty: 1 }])}>
+                  <Plus size={14} /> Thêm linh kiện
+                </button>
+              </div>
+              {components.map((c, idx) => (
+                <div key={idx} style={{ display: 'grid', gridTemplateColumns: '1fr 140px auto', gap: 8, alignItems: 'center' }}>
+                  <select
+                    required
+                    value={c.variantRef}
+                    onChange={(e) => {
+                      const found = warehouseSkus.find((s) => s.variantRef === e.target.value);
+                      handleComponentChange(idx, { variantRef: e.target.value, skuCode: found?.skuCode || '' });
+                    }}
+                  >
+                    <option value="">-- Chọn linh kiện có tồn kho --</option>
+                    {warehouseSkus.map((s) => (
+                      <option key={s.variantRef} value={s.variantRef}>
+                        {s.skuCode} — {s.productName} (Khả dụng: {s.qtyAvailable} · Giá vốn: {s.avgCost.toLocaleString('vi-VN')}₫)
+                      </option>
+                    ))}
+                  </select>
+                  <input
+                    type="number"
+                    min="0.001"
+                    step="any"
+                    required
+                    value={c.qty}
+                    onChange={(e) => handleComponentChange(idx, { qty: e.target.value })}
+                    placeholder="SL / bộ"
+                  />
+                  {components.length > 1 && (
+                    <button type="button" className="btn-outline" onClick={() => setComponents((prev) => prev.filter((_, i) => i !== idx))}>
+                      <Trash2 size={14} />
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+
+            <div>
+              <button type="submit" className="btn-primary"><Plus size={15} /> Xuất linh kiện &amp; Chốt lệnh Lắp ráp</button>
+            </div>
           </form>
 
           <div className="card" style={{ overflowX: 'auto' }}>

@@ -9,10 +9,12 @@ namespace OrderService.Services
     public sealed class OrderV17AppService
     {
         private readonly OrderV17Repository _repo;
+        private readonly OrderAppService? _orderService;
 
-        public OrderV17AppService(OrderV17Repository repo)
+        public OrderV17AppService(OrderV17Repository repo, OrderAppService? orderService = null)
         {
             _repo = repo;
+            _orderService = orderService;
         }
 
         private static Exception MapSql(SqlException ex) => SqlErrorMapper.TryMap(ex.Number, ex.Message, ex) ?? (Exception)ex;
@@ -38,15 +40,44 @@ namespace OrderService.Services
 
         public async Task<dynamic?> DecideQuarantineAsync(Guid orderId, Guid organizationId, string decision, string actor, string? reason)
         {
-            try { return await _repo.DecideQuarantineAsync(orderId, organizationId, decision, actor, reason); }
+            try
+            {
+                var res = await _repo.DecideQuarantineAsync(orderId, organizationId, decision, actor, reason);
+                // DEF-V17-010: Nếu từ chối (REJECTED) một đơn đã giữ chỗ tồn kho (RESERVED/CONFIRMED), gọi CancelAsync chuẩn để nhả kho!
+                if (string.Equals(decision, "REJECTED", StringComparison.OrdinalIgnoreCase)
+                    && _orderService != null
+                    && res is IDictionary<string, object> dict)
+                {
+                    var prevStatus = dict.TryGetValue("PreviousOrderStatus", out var ps) ? ps?.ToString() : null;
+                    var currStatus = dict.TryGetValue("OrderStatus", out var cs) ? cs?.ToString() : null;
+                    if (!string.Equals(currStatus, "CANCELLED", StringComparison.OrdinalIgnoreCase)
+                        && OrderDomainRules.RequiresInventoryReleaseOnCancel(prevStatus ?? currStatus))
+                    {
+                        await _orderService.CancelAsync(orderId, new CancelOrderRequest
+                        {
+                            Reason = string.IsNullOrWhiteSpace(reason) ? "Từ chối đơn hàng nghi vấn (Quarantine REJECTED) — nhả tồn kho" : reason,
+                            Actor = actor
+                        });
+                    }
+                }
+                return res;
+            }
             catch (SqlException ex) { throw MapSql(ex); }
         }
 
-        public Task<List<dynamic>> GetOutboxDeadLettersAsync(int top = 50) => _repo.GetOutboxDeadLettersAsync(Math.Clamp(top, 1, 200));
-
-        public async Task<dynamic?> ReplayOutboxMessageAsync(long outboxMessageId)
+        public async Task<List<dynamic>> GetOutboxDeadLettersAsync(Guid? organizationId, bool isPlatformAdmin, int top = 50)
         {
-            try { return await _repo.ReplayOutboxMessageAsync(outboxMessageId); }
+            if (!isPlatformAdmin && (!organizationId.HasValue || organizationId.Value == Guid.Empty))
+                throw new ForbiddenException("Thiếu OrganizationId để truy cập Outbox DLQ.");
+            try { return await _repo.GetOutboxDeadLettersAsync(organizationId, isPlatformAdmin, Math.Clamp(top, 1, 200)); }
+            catch (SqlException ex) { throw MapSql(ex); }
+        }
+
+        public async Task<dynamic?> ReplayOutboxMessageAsync(long outboxMessageId, Guid? organizationId, bool isPlatformAdmin)
+        {
+            if (!isPlatformAdmin && (!organizationId.HasValue || organizationId.Value == Guid.Empty))
+                throw new ForbiddenException("Thiếu OrganizationId để replay Outbox DLQ.");
+            try { return await _repo.ReplayOutboxMessageAsync(outboxMessageId, organizationId, isPlatformAdmin); }
             catch (SqlException ex) { throw MapSql(ex); }
         }
 
@@ -56,8 +87,29 @@ namespace OrderService.Services
             catch (SqlException ex) { throw MapSql(ex); }
         }
 
-        public Task<object> GetCurrentPosShiftAsync(Guid organizationId, string? cashier)
-            => _repo.GetCurrentPosShiftAsync(organizationId, cashier);
+        public async Task<object> GetCurrentPosShiftAsync(Guid organizationId, string? cashier, bool maskExpectedForBlindCount = true)
+        {
+            var raw = await _repo.GetCurrentPosShiftAsync(organizationId, cashier);
+            if (!maskExpectedForBlindCount) return raw;
+
+            // DEF-V17-012: Ẩn ExpectedCash ở phía Server trong khi ca đang OPEN để đảm bảo đếm tiền mù (Blind Cash Count) thực sự
+            var shiftProp = raw.GetType().GetProperty("shift")?.GetValue(raw);
+            var movProp = raw.GetType().GetProperty("movements")?.GetValue(raw);
+            if (shiftProp is IDictionary<string, object> shiftDict)
+            {
+                var status = shiftDict.TryGetValue("Status", out var st) ? st?.ToString() : null;
+                if (string.Equals(status, "OPEN", StringComparison.OrdinalIgnoreCase))
+                {
+                    var sanitized = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase);
+                    foreach (var kv in shiftDict) sanitized[kv.Key] = kv.Value;
+                    sanitized["ExpectedCash"] = null;
+                    sanitized["TotalCashSales"] = null;
+                    sanitized["BlindCountMasked"] = true;
+                    return new { shift = sanitized, movements = movProp };
+                }
+            }
+            return raw;
+        }
 
         public async Task<dynamic?> AddCashMovementAsync(Guid shiftId, Guid organizationId, PosShiftCashMovementRequest req, string actor)
         {

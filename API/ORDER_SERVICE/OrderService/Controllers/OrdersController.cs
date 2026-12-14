@@ -1,4 +1,5 @@
 using ERP.BuildingBlocks.Common;
+using ERP.BuildingBlocks.Security;
 using ERP.BuildingBlocks.Security.Authorization;
 using ERP.BuildingBlocks.Tenancy;
 using Microsoft.AspNetCore.Authorization;
@@ -156,9 +157,7 @@ namespace OrderService.Controllers
                 || _current.Roles.Any(r => string.Equals(r, "ADMIN", StringComparison.OrdinalIgnoreCase) || string.Equals(r, "ORG_ADMIN", StringComparison.OrdinalIgnoreCase));
             var canViewCost = _current.HasPermission("pricing.cost.view") || hasBelowCostOverride;
 
-            var clientIp = Request.Headers["CF-Connecting-IP"].FirstOrDefault()
-                ?? Request.Headers["X-Forwarded-For"].FirstOrDefault()?.Split(',')[0].Trim()
-                ?? HttpContext.Connection.RemoteIpAddress?.ToString();
+            var clientIp = ClientIpResolver.Resolve(HttpContext);
             var deviceFp = Request.Headers["X-Device-Id"].FirstOrDefault()
                 ?? Request.Headers.UserAgent.FirstOrDefault();
 

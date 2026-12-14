@@ -20,6 +20,7 @@ namespace InventoryService.Models
 
     public sealed class QuickStockInRequest
     {
+        public Guid? IdempotencyKey { get; set; }
         public string? WarehouseRef { get; set; }
         public Guid VariantRef { get; set; }
         public Guid? ProductRef { get; set; }
@@ -46,14 +47,23 @@ namespace InventoryService.Models
         public decimal EstimatedCost { get; set; }
     }
 
+    public sealed class AssemblyComponentLineDto
+    {
+        public Guid? VariantRef { get; set; }
+        public string? SkuCode { get; set; }
+        [Range(0.001, 1_000_000)] public decimal Qty { get; set; } = 1m;
+    }
+
     public sealed class CreateAssemblyOrderRequest
     {
-        [Required] public string WarehouseRef { get; set; } = "WH-PC";
+        public Guid? IdempotencyKey { get; set; }
+        [Required] public string WarehouseRef { get; set; } = string.Empty;
         public Guid FinishedVariantRef { get; set; }
         [Required] public string FinishedSkuCode { get; set; } = string.Empty;
         [Required] public string FinishedProductName { get; set; } = string.Empty;
         [Range(0.001, 100_000)] public decimal QuantityToBuild { get; set; } = 1m;
-        [Required] public string ComponentsJson { get; set; } = "[]";
+        public List<AssemblyComponentLineDto>? Components { get; set; }
+        public string ComponentsJson { get; set; } = "[]";
         [Range(0, 100_000_000_000)] public decimal TotalComponentCost { get; set; }
         [Range(0, 100_000_000_000)] public decimal LaborOverheadCost { get; set; }
         public string? Notes { get; set; }

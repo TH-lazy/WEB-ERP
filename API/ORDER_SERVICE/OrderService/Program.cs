@@ -105,6 +105,7 @@ builder.Services.AddHostedService<OrderExpirationWorker>();
 builder.Services.AddHostedService<OutboxRelayWorker>();
 
 var app = builder.Build();
+app.UseForwardedHeaders();
 app.UseErpMetrics("order-service");
 app.UseMiddleware<CorrelationIdMiddleware>();
 app.UseMiddleware<GlobalExceptionMiddleware>();

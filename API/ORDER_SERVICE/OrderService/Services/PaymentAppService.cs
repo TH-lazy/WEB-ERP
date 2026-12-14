@@ -293,6 +293,20 @@ namespace OrderService.Services
             }
         }
 
+        /// <summary>
+        /// DEF-V17-006 (VAS 14): Quyết định rạch ròi loại sự kiện hạch toán kế toán để TUYỆT ĐỐI không ghi trùng 200% Tiền & Doanh thu:
+        /// - Trước giao hàng (không Auto-Issue POS và trạng thái chưa SHIPPED/COMPLETED) => chỉ phát "AdvancePaymentReceived" (Nợ 111/112 · Có 1311).
+        ///   Doanh thu 511/3331 sẽ được kết chuyển khi xuất giao hàng (OrderShipped: Nợ 1311 / Có 511 + Có 3331).
+        /// - Đã giao hàng hoặc POS giao ngay => phát "OrderPaid" (Nợ 111/112 / Có 511 + Có 3331).
+        /// </summary>
+        public static string ResolveVas14AccountingEventName(bool autoIssuedPos, string? orderStatus)
+        {
+            var isPreDeliveryAdvance = !autoIssuedPos
+                && !string.Equals(orderStatus, "SHIPPED", StringComparison.OrdinalIgnoreCase)
+                && !string.Equals(orderStatus, "COMPLETED", StringComparison.OrdinalIgnoreCase);
+            return isPreDeliveryAdvance ? "AdvancePaymentReceived" : "OrderPaid";
+        }
+
         private async Task<bool> EnqueueRealOrderPaidEventAsync(
             Guid orderId,
             decimal paidAmount,
@@ -329,25 +343,30 @@ namespace OrderService.Services
                     }
                 }
 
-                // DEF-V7-004: Tuyệt đối chỉ gộp COGS vào OrderPaid khi chính phiên thanh toán này vừa Auto-Issue POS (không cộng lại OrderLines của đơn PARTIAL_SHIPPED!)
+                // DEF-V7-004: Tuyệt đối chỉ gộp COGS vào OrderPaid khi chính phiên thanh toán này vừa Auto-Issue POS
                 var (includeCogs, cogsAmount) = ComputeOrderPaidCogsPolicy(autoIssuedPos, autoIssuedCogs);
 
-                // V17.0 VAS 14: Nếu khách thanh toán trước khi xuất kho giao hàng (chưa SHIPPED/COMPLETED và không Auto-Issue POS) -> phát thêm AdvancePaymentReceived (Nợ 111/112 · Có 1311)
-                var isPreDeliveryAdvance = !autoIssuedPos
-                    && !string.Equals(orderStatusVal, "SHIPPED", StringComparison.OrdinalIgnoreCase)
-                    && !string.Equals(orderStatusVal, "COMPLETED", StringComparison.OrdinalIgnoreCase);
-                if (isPreDeliveryAdvance && paidAmount > 0m)
+                // DEF-V17-006 (VAS 14): Tách luồng rạch ròi — KHÔNG phát đồng thời cả AdvancePaymentReceived lẫn OrderPaid!
+                var accountingEventName = ResolveVas14AccountingEventName(autoIssuedPos, orderStatusVal);
+                if (string.Equals(accountingEventName, "AdvancePaymentReceived", StringComparison.Ordinal))
                 {
-                    var advEvtId = Guid.NewGuid();
-                    var advPayload = JsonSerializer.Serialize(new
+                    if (paidAmount > 0m)
                     {
-                        messageId = advEvtId,
-                        organizationId = orgId,
-                        orderNo,
-                        paidAmount,
-                        paymentMethod = string.IsNullOrWhiteSpace(paymentMethod) ? "BANK_TRANSFER" : paymentMethod
-                    });
-                    await _orderRepo.EnqueueOutboxEventAsync(advEvtId, "SalesOrder", orderId, "AdvancePaymentReceived", advPayload);
+                        var advEvtId = Guid.NewGuid();
+                        var advPayload = JsonSerializer.Serialize(new
+                        {
+                            messageId = advEvtId,
+                            organizationId = orgId,
+                            orderNo,
+                            paidAmount,
+                            grandTotal,
+                            taxAmount,
+                            customerIdentityRef = customerRef,
+                            paymentMethod = string.IsNullOrWhiteSpace(paymentMethod) ? "BANK_TRANSFER" : paymentMethod
+                        });
+                        await _orderRepo.EnqueueOutboxEventAsync(advEvtId, "SalesOrder", orderId, "AdvancePaymentReceived", advPayload);
+                    }
+                    return true;
                 }
 
                 var evtId = Guid.NewGuid();

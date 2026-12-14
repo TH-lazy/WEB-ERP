@@ -4,13 +4,14 @@ using ERP.BuildingBlocks.Caching;
 using ERP.BuildingBlocks.Common;
 using ERP.BuildingBlocks.Exceptions;
 using ERP.BuildingBlocks.Security;
+using ERP.BuildingBlocks.Tenancy;
 using Microsoft.Data.SqlClient;
 using PlatformService.Models;
 using PlatformService.Repositories;
 
 namespace PlatformService.Services
 {
-    public sealed class StorefrontV17AppService
+    public sealed class StorefrontV17AppService : IHeadlessStorefrontKeyVerifier
     {
         private readonly StorefrontV17Repository _repo;
         private readonly IAppCacheService? _cache;
@@ -98,6 +99,33 @@ namespace PlatformService.Services
         {
             var (p, ps) = PaginationGuard.ValidateAndClamp(page, pageSize, 100);
             return _repo.GetInquiriesPagedAsync(organizationId, status, p, ps);
+        }
+
+        public async Task<HeadlessStorefrontKeyResult?> VerifyAsync(string rawApiKey, CancellationToken ct = default)
+        {
+            if (string.IsNullOrWhiteSpace(rawApiKey) || rawApiKey.Length < 12 || !rawApiKey.StartsWith("sfk_", StringComparison.Ordinal))
+                return null;
+
+            var prefix = rawApiKey.Trim()[..12];
+            var candidateHash = HeadlessStorefrontApiKeyMiddleware.ComputeApiKeySha256Hex(rawApiKey);
+
+            var row = await _repo.VerifyHeadlessApiKeyByPrefixAsync(prefix);
+            if (row == null) return null;
+
+            var dict = (IDictionary<string, object>)row;
+            var storedHash = dict.TryGetValue("HeadlessApiKeyHash", out var hVal) ? hVal?.ToString() : null;
+            if (!HeadlessStorefrontApiKeyMiddleware.ConstantTimeHexEquals(storedHash, candidateHash))
+                return null;
+
+            var orgId = dict.TryGetValue("OrganizationId", out var oVal) && oVal is Guid g ? g : Guid.Empty;
+            if (orgId == Guid.Empty) return null;
+
+            var activeTheme = dict.TryGetValue("ActiveThemeCode", out var tVal) ? tVal?.ToString() : null;
+            var mode = dict.TryGetValue("StorefrontMode", out var mVal) ? mVal?.ToString() : null;
+            var corsJson = dict.TryGetValue("AllowedCorsOriginsJson", out var cVal) ? cVal?.ToString() : null;
+            var allowedOrigins = HeadlessStorefrontApiKeyMiddleware.ParseAllowedOrigins(corsJson);
+
+            return new HeadlessStorefrontKeyResult(true, orgId, activeTheme, mode, allowedOrigins);
         }
     }
 }

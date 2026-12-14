@@ -29,9 +29,11 @@ builder.Services.AddScoped<PlatformRepository>();
 builder.Services.AddScoped<StorefrontV17Repository>();
 builder.Services.AddScoped<PlatformAppService>();
 builder.Services.AddScoped<StorefrontV17AppService>();
+builder.Services.AddScoped<IHeadlessStorefrontKeyVerifier>(sp => sp.GetRequiredService<StorefrontV17AppService>());
 builder.Services.AddHostedService<LicenseLifecycleHostedService>();
 
 var app = builder.Build();
+app.UseForwardedHeaders();
 app.UseErpMetrics("platform-service");
 app.UseMiddleware<CorrelationIdMiddleware>();
 app.UseMiddleware<GlobalExceptionMiddleware>();
@@ -45,6 +47,7 @@ if (app.Environment.IsDevelopment())
 app.UseCors("AllowFrontend");
 app.UseAuthentication();
 app.UseMiddleware<TenantContextMiddleware>();
+app.UseMiddleware<HeadlessStorefrontApiKeyMiddleware>();
 app.UseAuthorization();
 app.UseMiddleware<ERP.BuildingBlocks.Tenancy.LicenseGuardMiddleware>();
 

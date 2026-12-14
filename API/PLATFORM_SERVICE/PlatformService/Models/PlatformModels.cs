@@ -92,6 +92,7 @@ namespace PlatformService.Models
         public string PlanCode { get; set; } = "STARTER";
         public string PlanName { get; set; } = string.Empty;
         public string DeploymentModel { get; set; } = "SINGLE_STORE";
+        public string AdminUxMode { get; set; } = "FULL_ERP";
         public string EffectiveStatus { get; set; } = "ACTIVE";
         public string AccessMode { get; set; } = "FULL";
         public string BillingCycle { get; set; } = "YEARLY";

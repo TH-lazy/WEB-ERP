@@ -256,10 +256,18 @@ namespace ERP.BuildingBlocks.Security
         /// </summary>
         public async Task RecordAbusePenaltyAsync(Guid organizationId, string? clientIp, string? customerRef, CancellationToken ct = default)
         {
-            if (!string.IsNullOrWhiteSpace(clientIp))
+            var ipHash = !string.IsNullOrWhiteSpace(clientIp) ? ComputeStableHash(clientIp) : null;
+            await RecordAbusePenaltyByIpHashAsync(organizationId, ipHash, customerRef, ct);
+        }
+
+        /// <summary>
+        /// DEF-V17-010: Ghi nhận penalty trực tiếp từ ClientIpHash đã lưu trên ord.SalesOrders (dùng trong OrderExpirationWorker).
+        /// </summary>
+        public async Task RecordAbusePenaltyByIpHashAsync(Guid organizationId, string? clientIpHash, string? customerRef, CancellationToken ct = default)
+        {
+            if (!string.IsNullOrWhiteSpace(clientIpHash))
             {
-                var ipHash = ComputeStableHash(clientIp);
-                await _counters.IncrementAsync($"abuse:penalty:ip:{organizationId:N}:{ipHash}", TimeSpan.FromHours(1), 1, ct);
+                await _counters.IncrementAsync($"abuse:penalty:ip:{organizationId:N}:{clientIpHash.Trim()}", TimeSpan.FromHours(1), 1, ct);
             }
             if (!string.IsNullOrWhiteSpace(customerRef))
             {

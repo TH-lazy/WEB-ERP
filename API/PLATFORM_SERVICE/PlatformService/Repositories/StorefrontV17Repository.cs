@@ -180,5 +180,14 @@ namespace PlatformService.Repositories
             var total = await multi.ReadFirstOrDefaultAsync<int>();
             return new PagedResult<dynamic> { Items = items, TotalCount = total, Page = page, PageSize = pageSize };
         }
+
+        public async Task<dynamic?> VerifyHeadlessApiKeyByPrefixAsync(string keyPrefix)
+        {
+            using var conn = _db.CreateSystemConnection();
+            return await conn.QueryFirstOrDefaultAsync<dynamic>(
+                "sfr.usp_Storefront_VerifyApiKey",
+                new { HeadlessApiKeyPrefix = keyPrefix },
+                commandType: CommandType.StoredProcedure);
+        }
     }
 }

@@ -439,6 +439,7 @@ namespace ERP.BuildingBlocks.Security.Authorization
             }
 
             services.AddHttpContextAccessor();
+            services.AddErpForwardedHeaders(configuration);
             services.AddErpDistributedCache(configuration);
             services.AddSingleton<AntiAbuseGuardEngine>();
             services.AddScoped<TenantContext>();

@@ -3,6 +3,7 @@ using System.Data;
 using Dapper;
 using ERP.BuildingBlocks.Common;
 using ERP.BuildingBlocks.Exceptions;
+using ERP.BuildingBlocks.Security;
 using ERP.BuildingBlocks.Security.Authorization;
 using ERP.BuildingBlocks.Tenancy;
 using IdentityService.Data;
@@ -129,8 +130,7 @@ namespace IdentityService.Controllers
                 return Forbid();
             try
             {
-                var ip = Request.Headers["X-Forwarded-For"].FirstOrDefault()?.Split(',')[0].Trim()
-                    ?? HttpContext.Connection.RemoteIpAddress?.ToString();
+                var ip = ClientIpResolver.Resolve(HttpContext);
                 var saved = await _repo.CheckInAsync(_tenant.OrganizationId.Value, _current.UserId.Value, _current.Username ?? "staff", req, ip);
                 return Ok(ApiResponse<object>.Ok(saved ?? new { }, "Chấm công vào ca thành công."));
             }

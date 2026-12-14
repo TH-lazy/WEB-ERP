@@ -1,4 +1,5 @@
 using ERP.BuildingBlocks.Common;
+using ERP.BuildingBlocks.Security;
 using ERP.BuildingBlocks.Tenancy;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -46,15 +47,19 @@ namespace PlatformService.Controllers
 
         // === TENANT ADMIN: THEME MARKETPLACE & STOREFRONT STUDIO (DRAFT / PUBLISH / ROLLBACK / HEADLESS) ===
         [HttpGet("api/themes/catalog")]
-        [Authorize]
+        [Authorize(Policy = "staff.only")]
+        [RequireFeature("MODULE_MULTI_THEME")]
         public async Task<IActionResult> TenantGetThemes([FromQuery] string? category = null)
         {
+            if (!_tenant.OrganizationId.HasValue || _tenant.OrganizationId.Value == Guid.Empty)
+                return BadRequest(ApiResponse<object>.Fail("Thiếu OrganizationId.", ErrorCodes.ValidationError));
             var rows = await _service.GetThemeCatalogAsync(_tenant.OrganizationId, category, includeInactive: false);
             return Ok(ApiResponse<object>.Ok(rows));
         }
 
         [HttpGet("api/storefronts/me")]
-        [Authorize]
+        [Authorize(Policy = "staff.only")]
+        [RequireFeature("MODULE_MULTI_THEME")]
         public async Task<IActionResult> GetMyStorefront([FromQuery] string? defaultTheme = null)
         {
             if (!_tenant.OrganizationId.HasValue || _tenant.OrganizationId.Value == Guid.Empty)
@@ -64,7 +69,8 @@ namespace PlatformService.Controllers
         }
 
         [HttpPut("api/storefronts/me")]
-        [Authorize]
+        [Authorize(Policy = "settings.tenant.update")]
+        [RequireFeature("MODULE_MULTI_THEME")]
         public async Task<IActionResult> UpdateMyStorefront([FromBody] UpdateStorefrontSettingsRequest req)
         {
             if (!_tenant.OrganizationId.HasValue || _tenant.OrganizationId.Value == Guid.Empty)
@@ -76,7 +82,8 @@ namespace PlatformService.Controllers
         }
 
         [HttpPost("api/storefronts/layouts/draft")]
-        [Authorize]
+        [Authorize(Policy = "settings.tenant.update")]
+        [RequireFeature("MODULE_MULTI_THEME")]
         public async Task<IActionResult> SaveLayoutDraft([FromBody] SavePageLayoutDraftRequest req)
         {
             if (!_tenant.OrganizationId.HasValue || _tenant.OrganizationId.Value == Guid.Empty)
@@ -86,7 +93,8 @@ namespace PlatformService.Controllers
         }
 
         [HttpPost("api/storefronts/layouts/{layoutId:guid}/publish")]
-        [Authorize]
+        [Authorize(Policy = "settings.tenant.update")]
+        [RequireFeature("MODULE_MULTI_THEME")]
         public async Task<IActionResult> PublishLayout(Guid layoutId)
         {
             if (!_tenant.OrganizationId.HasValue || _tenant.OrganizationId.Value == Guid.Empty)
@@ -95,12 +103,27 @@ namespace PlatformService.Controllers
             return Ok(ApiResponse<object>.Ok(published ?? new { }, "Đã xuất bản giao diện Storefront thành công."));
         }
 
-        // === PUBLIC STOREFRONT RESOLVE & SHOWCASE INQUIRY ===
+        // === PUBLIC STOREFRONT RESOLVE, HEADLESS API KEY & SHOWCASE INQUIRY ===
         [HttpGet("api/storefronts/public/resolve/{organizationId:guid}")]
         [AllowAnonymous]
         public async Task<IActionResult> PublicResolve(Guid organizationId)
         {
             var data = await _service.PublicResolveStorefrontAsync(organizationId);
+            return Ok(ApiResponse<object>.Ok(data));
+        }
+
+        [HttpGet("api/storefronts/public/headless-resolve")]
+        [AllowAnonymous]
+        public async Task<IActionResult> HeadlessResolve()
+        {
+            if (!HttpContext.Items.TryGetValue("HeadlessStorefrontVerified", out var verified)
+                || verified is not true
+                || !_tenant.OrganizationId.HasValue
+                || _tenant.OrganizationId.Value == Guid.Empty)
+            {
+                return Unauthorized(ApiResponse<object>.Fail("Yêu cầu header X-Storefront-Api-Key hợp lệ để gọi Headless Storefront API.", ErrorCodes.Unauthorized));
+            }
+            var data = await _service.PublicResolveStorefrontAsync(_tenant.OrganizationId.Value);
             return Ok(ApiResponse<object>.Ok(data));
         }
 
@@ -111,15 +134,13 @@ namespace PlatformService.Controllers
             var orgId = _tenant.OrganizationId ?? req.OrganizationId ?? Guid.Empty;
             if (orgId == Guid.Empty)
                 return BadRequest(ApiResponse<object>.Fail("Thiếu OrganizationId cửa hàng nhận báo giá.", ErrorCodes.ValidationError));
-            var ip = Request.Headers["CF-Connecting-IP"].FirstOrDefault()
-                ?? Request.Headers["X-Forwarded-For"].FirstOrDefault()?.Split(',')[0].Trim()
-                ?? HttpContext.Connection.RemoteIpAddress?.ToString();
+            var ip = ClientIpResolver.Resolve(HttpContext);
             var created = await _service.CreateInquiryAsync(orgId, req, ip);
             return Ok(ApiResponse<object>.Ok(created ?? new { }, "Đã gửi yêu cầu báo giá / tư vấn thành công. Cửa hàng sẽ liên hệ lại sớm nhất."));
         }
 
         [HttpGet("api/inquiries")]
-        [Authorize]
+        [Authorize(Policy = "staff.only")]
         public async Task<IActionResult> GetMyInquiries([FromQuery] string? status = null, [FromQuery] int page = 1, [FromQuery] int pageSize = 20)
         {
             if (!_tenant.OrganizationId.HasValue || _tenant.OrganizationId.Value == Guid.Empty)

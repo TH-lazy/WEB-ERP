@@ -18,6 +18,7 @@ function DailyClosing() {
   const [shiftMovements, setShiftMovements] = useState([]);
   const [shiftHistory, setShiftHistory] = useState([]);
   const [openingCash, setOpeningCash] = useState(2000000);
+  const [registerCode, setRegisterCode] = useState('POS-01');
   const [countedCash, setCountedCash] = useState('');
   const [movForm, setMovForm] = useState({ movementType: 'PAY_OUT', amount: 100000, reason: '' });
 
@@ -27,7 +28,7 @@ function DailyClosing() {
     try {
       const [data, curShiftRes, histRes] = await Promise.all([
         orderService.getDailyClosing(date),
-        v17Service.getCurrentPosShift(true).catch(() => null),
+        v17Service.getCurrentPosShift(false).catch(() => null),
         v17Service.getPosShiftHistory(1, 10).catch(() => null),
       ]);
       setReport({
@@ -47,7 +48,12 @@ function DailyClosing() {
   const handleOpenShift = async () => {
     setLoadError('');
     try {
-      await v17Service.openPosShift({ branchCode: 'HQ', registerCode: 'POS-01', openingCash: Number(openingCash) || 0, openingNote: `Mở ca ngày ${date}` });
+      await v17Service.openPosShift({
+        branchCode: activeOrg?.defaultBranchCode || 'HQ',
+        registerCode: registerCode || 'POS-01',
+        openingCash: Number(openingCash) || 0,
+        openingNote: `Mở ca ngày ${date}`,
+      });
       setClosedMsg('Đã mở ca làm việc POS & chốt quỹ đầu két thành công.');
       await loadReport();
     } catch (err) {
@@ -179,6 +185,10 @@ function DailyClosing() {
 
         {!currentShift ? (
           <div style={{ display: 'flex', gap: 10, alignItems: 'flex-end', flexWrap: 'wrap' }}>
+            <div className="input-field" style={{ maxWidth: 180 }}>
+              <label>Mã quầy POS</label>
+              <input value={registerCode} onChange={(e) => setRegisterCode(e.target.value)} placeholder="POS-01" />
+            </div>
             <div className="input-field" style={{ maxWidth: 240 }}>
               <label>Tiền mặt đầu ca trong két (₫)</label>
               <input type="number" min="0" value={openingCash} onChange={(e) => setOpeningCash(e.target.value)} />
@@ -191,9 +201,9 @@ function DailyClosing() {
           <div style={{ display: 'grid', gap: '0.9rem' }}>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: 10 }}>
               <div className="card" style={{ padding: '0.75rem' }}><div className="text-muted" style={{ fontSize: '0.78rem' }}>Tiền đầu ca</div><strong>{formatVnd(currentShift.OpeningCash ?? currentShift.openingCash)}</strong></div>
-              <div className="card" style={{ padding: '0.75rem' }}><div className="text-muted" style={{ fontSize: '0.78rem' }}>Thu tiền mặt bán hàng</div><strong>{formatVnd(currentShift.TotalCashSales ?? currentShift.totalCashSales)}</strong></div>
+              <div className="card" style={{ padding: '0.75rem' }}><div className="text-muted" style={{ fontSize: '0.78rem' }}>Số đơn POS trong ca</div><strong>{currentShift.OrderCount ?? currentShift.orderCount ?? 0}</strong></div>
               <div className="card" style={{ padding: '0.75rem' }}><div className="text-muted" style={{ fontSize: '0.78rem' }}>Thu/Chi két (Pay-In / Out)</div><strong>+{formatVnd(currentShift.TotalPayIn ?? currentShift.totalPayIn)} / -{formatVnd(currentShift.TotalPayOut ?? currentShift.totalPayOut)}</strong></div>
-              <div className="card" style={{ padding: '0.75rem' }}><div className="text-muted" style={{ fontSize: '0.78rem' }}>Tiền mặt dự kiến trong két</div><strong className="text-primary">{formatVnd(currentShift.ExpectedCash ?? currentShift.expectedCash)}</strong></div>
+              <div className="card" style={{ padding: '0.75rem' }}><div className="text-muted" style={{ fontSize: '0.78rem' }}>Chế độ Kiểm đếm mù (Blind Count)</div><strong className="text-muted">Ẩn số dự kiến đến khi chốt ca</strong></div>
             </div>
 
             <form onSubmit={handleAddMovement} style={{ display: 'grid', gridTemplateColumns: '150px 160px 1fr auto', gap: 8, alignItems: 'end' }}>
@@ -227,15 +237,16 @@ function DailyClosing() {
               <thead><tr><th>Thu ngân</th><th>Trạng thái</th><th className="num-cell">Đầu ca</th><th className="num-cell">Dự kiến</th><th className="num-cell">Thực đếm</th><th className="num-cell">Chênh lệch</th></tr></thead>
               <tbody>
                 {shiftHistory.map((sh) => {
+                  const isClosed = (sh.Status || sh.status) === 'CLOSED';
                   const v = Number(sh.VarianceAmount ?? sh.varianceAmount ?? 0);
                   return (
                     <tr key={sh.ShiftId || sh.shiftId}>
-                      <td><strong>{sh.CashierUsername || sh.cashierUsername}</strong></td>
-                      <td><span className={`badge ${(sh.Status || sh.status) === 'CLOSED' ? 'badge-secondary' : 'badge-success'}`}>{sh.Status || sh.status}</span></td>
+                      <td><strong>{sh.CashierUsername || sh.cashierUsername}</strong> <span className="text-muted" style={{ fontSize: '0.75rem' }}>({sh.RegisterCode || sh.registerCode || 'POS-01'})</span></td>
+                      <td><span className={`badge ${isClosed ? 'badge-secondary' : 'badge-success'}`}>{sh.Status || sh.status}</span></td>
                       <td className="num-cell">{formatVnd(sh.OpeningCash ?? sh.openingCash)}</td>
-                      <td className="num-cell">{formatVnd(sh.ExpectedCash ?? sh.expectedCash)}</td>
-                      <td className="num-cell">{sh.CountedCash != null || sh.countedCash != null ? formatVnd(sh.CountedCash ?? sh.countedCash) : '—'}</td>
-                      <td className="num-cell" style={{ color: v === 0 ? 'var(--success)' : 'var(--danger)' }}>{sh.VarianceAmount != null || sh.varianceAmount != null ? formatVnd(v) : '—'}</td>
+                      <td className="num-cell">{isClosed ? formatVnd(sh.ExpectedCash ?? sh.expectedCash) : 'Ẩn (Ca mở)'}</td>
+                      <td className="num-cell">{isClosed && (sh.CountedCash != null || sh.countedCash != null) ? formatVnd(sh.CountedCash ?? sh.countedCash) : '—'}</td>
+                      <td className="num-cell" style={{ color: v === 0 ? 'var(--success)' : 'var(--danger)' }}>{isClosed && (sh.VarianceAmount != null || sh.varianceAmount != null) ? formatVnd(v) : '—'}</td>
                     </tr>
                   );
                 })}

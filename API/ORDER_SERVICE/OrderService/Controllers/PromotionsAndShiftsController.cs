@@ -82,11 +82,15 @@ namespace OrderService.Controllers
 
         [HttpGet("current")]
         [Authorize(Policy = "order.orders.view")]
-        public async Task<IActionResult> GetCurrent([FromQuery] bool allCashiers = false)
+        public async Task<IActionResult> GetCurrent([FromQuery] bool allCashiers = false, [FromQuery] bool revealExpected = false)
         {
             if (!_tenant.OrganizationId.HasValue || _tenant.OrganizationId.Value == Guid.Empty)
                 return BadRequest(ApiResponse<object>.Fail("Thiếu OrganizationId.", ErrorCodes.ValidationError));
-            var data = await _service.GetCurrentPosShiftAsync(_tenant.OrganizationId.Value, allCashiers ? null : _current.Username);
+            var canReveal = revealExpected && (_current.HasPermission("accounting.reports.view")
+                || _current.Roles.Any(r => string.Equals(r, "ADMIN", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(r, "ORG_ADMIN", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(r, "SYS_ADMIN", StringComparison.OrdinalIgnoreCase)));
+            var data = await _service.GetCurrentPosShiftAsync(_tenant.OrganizationId.Value, allCashiers ? null : _current.Username, maskExpectedForBlindCount: !canReveal);
             return Ok(ApiResponse<object>.Ok(data));
         }
 
@@ -160,7 +164,10 @@ namespace OrderService.Controllers
         [Authorize(Policy = "order.orders.update")]
         public async Task<IActionResult> GetDeadLetters([FromQuery] int top = 50)
         {
-            var rows = await _service.GetOutboxDeadLettersAsync(top);
+            // DEF-V17-003: Cô lập tuyệt đối Outbox DLQ theo Tenant (trừ Platform SuperAdmin)
+            if (!_tenant.IsPlatformAdmin && (!_tenant.OrganizationId.HasValue || _tenant.OrganizationId.Value == Guid.Empty))
+                return Forbid();
+            var rows = await _service.GetOutboxDeadLettersAsync(_tenant.OrganizationId, _tenant.IsPlatformAdmin, top);
             return Ok(ApiResponse<object>.Ok(rows));
         }
 
@@ -168,7 +175,9 @@ namespace OrderService.Controllers
         [Authorize(Policy = "order.orders.update")]
         public async Task<IActionResult> ReplayDeadLetter(long outboxMessageId)
         {
-            var res = await _service.ReplayOutboxMessageAsync(outboxMessageId);
+            if (!_tenant.IsPlatformAdmin && (!_tenant.OrganizationId.HasValue || _tenant.OrganizationId.Value == Guid.Empty))
+                return Forbid();
+            var res = await _service.ReplayOutboxMessageAsync(outboxMessageId, _tenant.OrganizationId, _tenant.IsPlatformAdmin);
             return Ok(ApiResponse<object>.Ok(res ?? new { }, "Đã đưa sự kiện Outbox trở lại hàng đợi phát hành."));
         }
     }

@@ -1,4 +1,5 @@
 using System.Data;
+using System.Text.Json;
 using Dapper;
 using ERP.BuildingBlocks.Common;
 using InventoryService.Data;
@@ -15,7 +16,7 @@ namespace InventoryService.Repositories
             _db = db;
         }
 
-        public async Task<dynamic?> ReserveBulkAsync(BulkReserveRequest req)
+        public async Task<dynamic?> ReserveBulkAsync(Guid organizationId, BulkReserveRequest req)
         {
             var tvp = new DataTable();
             tvp.Columns.Add("MessageId", typeof(Guid));
@@ -32,6 +33,7 @@ namespace InventoryService.Repositories
             }
 
             var p = new DynamicParameters();
+            p.Add("@OrganizationId", organizationId, DbType.Guid);
             p.Add("@RefNo", req.RefNo);
             p.Add("@Lines", tvp.AsTableValuedParameter("inv.tt_ReserveLine"));
 
@@ -48,6 +50,7 @@ namespace InventoryService.Repositories
                 new
                 {
                     OrganizationId = organizationId,
+                    IdempotencyKey = req.IdempotencyKey ?? Guid.NewGuid(),
                     req.WarehouseRef,
                     req.VariantRef,
                     req.ProductRef,
@@ -112,24 +115,76 @@ namespace InventoryService.Repositories
 
         public async Task<dynamic?> CreateAssemblyAsync(Guid organizationId, CreateAssemblyOrderRequest req, string actor)
         {
+            // DEF-V17-009: Chuyển danh sách linh kiện sang TVP inv.tt_AssemblyComponent để trừ kho thật có UPDLOCK, HOLDLOCK
+            var components = ResolveAssemblyComponents(req);
+            var tvp = new DataTable();
+            tvp.Columns.Add("VariantRef", typeof(Guid));
+            tvp.Columns.Add("SkuCode", typeof(string));
+            tvp.Columns.Add("Qty", typeof(decimal));
+
+            foreach (var c in components)
+            {
+                var totalCompQty = Math.Round(c.Qty * req.QuantityToBuild, 3, MidpointRounding.AwayFromZero);
+                if (totalCompQty <= 0m) continue;
+                tvp.Rows.Add(
+                    c.VariantRef.HasValue && c.VariantRef.Value != Guid.Empty ? c.VariantRef.Value : DBNull.Value,
+                    string.IsNullOrWhiteSpace(c.SkuCode) ? DBNull.Value : c.SkuCode.Trim(),
+                    totalCompQty);
+            }
+
+            var normalizedJson = string.IsNullOrWhiteSpace(req.ComponentsJson) || req.ComponentsJson == "[]"
+                ? JsonSerializer.Serialize(components)
+                : req.ComponentsJson;
+
+            var p = new DynamicParameters();
+            p.Add("@OrganizationId", organizationId, DbType.Guid);
+            p.Add("@WarehouseRef", req.WarehouseRef);
+            p.Add("@FinishedVariantRef", req.FinishedVariantRef, DbType.Guid);
+            p.Add("@FinishedSkuCode", req.FinishedSkuCode);
+            p.Add("@FinishedProductName", req.FinishedProductName);
+            p.Add("@QuantityToBuild", req.QuantityToBuild, DbType.Decimal);
+            p.Add("@ComponentsJson", normalizedJson);
+            p.Add("@Components", tvp.AsTableValuedParameter("inv.tt_AssemblyComponent"));
+            p.Add("@TotalComponentCost", req.TotalComponentCost, DbType.Decimal);
+            p.Add("@LaborOverheadCost", req.LaborOverheadCost, DbType.Decimal);
+            p.Add("@Notes", req.Notes);
+            p.Add("@Actor", actor);
+
             using var conn = _db.CreateConnection();
             return await conn.QueryFirstOrDefaultAsync<dynamic>(
-                "inv.usp_Assembly_Create",
-                new
+                "inv.usp_Assembly_Create", p, commandType: CommandType.StoredProcedure);
+        }
+
+        private static List<AssemblyComponentLineDto> ResolveAssemblyComponents(CreateAssemblyOrderRequest req)
+        {
+            if (req.Components is { Count: > 0 })
+                return req.Components;
+
+            var list = new List<AssemblyComponentLineDto>();
+            if (string.IsNullOrWhiteSpace(req.ComponentsJson)) return list;
+            try
+            {
+                using var doc = JsonDocument.Parse(req.ComponentsJson);
+                if (doc.RootElement.ValueKind != JsonValueKind.Array) return list;
+                foreach (var el in doc.RootElement.EnumerateArray())
                 {
-                    OrganizationId = organizationId,
-                    req.WarehouseRef,
-                    req.FinishedVariantRef,
-                    req.FinishedSkuCode,
-                    req.FinishedProductName,
-                    req.QuantityToBuild,
-                    req.ComponentsJson,
-                    req.TotalComponentCost,
-                    req.LaborOverheadCost,
-                    req.Notes,
-                    Actor = actor
-                },
-                commandType: CommandType.StoredProcedure);
+                    if (el.ValueKind != JsonValueKind.Object) continue;
+                    Guid? varRef = null;
+                    if ((el.TryGetProperty("variantRef", out var vr) || el.TryGetProperty("VariantRef", out vr))
+                        && vr.ValueKind == JsonValueKind.String && Guid.TryParse(vr.GetString(), out var g))
+                        varRef = g;
+                    string? sku = null;
+                    if (el.TryGetProperty("skuCode", out var sk) || el.TryGetProperty("SkuCode", out sk) || el.TryGetProperty("sku", out sk))
+                        sku = sk.GetString();
+                    decimal qty = 1m;
+                    if ((el.TryGetProperty("qty", out var q) || el.TryGetProperty("Qty", out q)) && q.TryGetDecimal(out var qv))
+                        qty = qv;
+                    if (qty > 0m && (varRef.HasValue || !string.IsNullOrWhiteSpace(sku)))
+                        list.Add(new AssemblyComponentLineDto { VariantRef = varRef, SkuCode = sku, Qty = qty });
+                }
+            }
+            catch { /* invalid JSON handled by SQL validation */ }
+            return list;
         }
     }
 }

@@ -115,7 +115,11 @@ namespace AccountingService.Repositories
                     evt.OrganizationId,
                     evt.OrderNo,
                     evt.ShipmentNo,
-                    evt.CogsAmount
+                    evt.CogsAmount,
+                    evt.OrderGrandTotal,
+                    evt.OrderTaxAmount,
+                    evt.OrderPaidAmount,
+                    evt.IsFinalShipment
                 },
                 commandType: CommandType.StoredProcedure);
         }

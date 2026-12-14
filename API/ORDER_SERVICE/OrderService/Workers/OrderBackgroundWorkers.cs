@@ -55,7 +55,8 @@ namespace OrderService.Workers
                                 && oDict.TryGetValue("OrganizationId", out var oOrg) && oOrg is Guid gOrg)
                             {
                                 var cust = oDict.TryGetValue("CustomerRef", out var cVal) ? cVal?.ToString() : null;
-                                await antiAbuse.RecordAbusePenaltyAsync(gOrg, null, cust, stoppingToken);
+                                var ipHash = oDict.TryGetValue("ClientIpHash", out var ipVal) ? ipVal?.ToString() : null;
+                                await antiAbuse.RecordAbusePenaltyByIpHashAsync(gOrg, ipHash, cust, stoppingToken);
                             }
                             _logger.LogInformation("Auto-cancelled expired order {OrderNo} ({OrderId}).", orderNo, orderId);
                         }

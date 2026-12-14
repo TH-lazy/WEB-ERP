@@ -70,6 +70,23 @@ namespace OrderService.Repositories
             return res ?? new PromotionEvaluationResult { IsValid = false, Message = "Mã khuyến mãi không hợp lệ." };
         }
 
+        public async Task RecordPromotionUsageAsync(
+            Guid promotionId, Guid organizationId, Guid orderId, string? customerRef, decimal discountApplied)
+        {
+            using var conn = _db.CreateConnection();
+            await conn.ExecuteAsync(
+                "ord.usp_Promotion_RecordUsage",
+                new
+                {
+                    PromotionId = promotionId,
+                    OrganizationId = organizationId,
+                    OrderId = orderId,
+                    CustomerRef = customerRef,
+                    DiscountApplied = discountApplied
+                },
+                commandType: CommandType.StoredProcedure);
+        }
+
         // === ANTI-ABUSE RISK & QUARANTINE ===
         public async Task ApplyRiskMetadataAsync(
             Guid orderId, int riskScore, string? riskFlagsJson, string? clientIpHash,
@@ -122,23 +139,23 @@ namespace OrderService.Repositories
             return rows.ToList();
         }
 
-        // === OUTBOX DLQ ===
-        public async Task<List<dynamic>> GetOutboxDeadLettersAsync(int top = 50)
+        // === OUTBOX DLQ (DEF-V17-003: Cô lập theo OrganizationId trừ Platform SuperAdmin) ===
+        public async Task<List<dynamic>> GetOutboxDeadLettersAsync(Guid? organizationId, bool isPlatformAdmin, int top = 50)
         {
-            using var conn = _db.CreateSystemConnection();
+            using var conn = isPlatformAdmin ? _db.CreateSystemConnection() : _db.CreateConnection();
             var rows = await conn.QueryAsync<dynamic>(
                 "ord.usp_Outbox_GetDeadLetters",
-                new { Top = top },
+                new { OrganizationId = organizationId, IsPlatformAdmin = isPlatformAdmin, Top = top },
                 commandType: CommandType.StoredProcedure);
             return rows.ToList();
         }
 
-        public async Task<dynamic?> ReplayOutboxMessageAsync(long outboxMessageId)
+        public async Task<dynamic?> ReplayOutboxMessageAsync(long outboxMessageId, Guid? organizationId, bool isPlatformAdmin)
         {
-            using var conn = _db.CreateSystemConnection();
+            using var conn = isPlatformAdmin ? _db.CreateSystemConnection() : _db.CreateConnection();
             return await conn.QueryFirstOrDefaultAsync<dynamic>(
                 "ord.usp_Outbox_ReplayMessage",
-                new { OutboxMessageId = outboxMessageId },
+                new { OutboxMessageId = outboxMessageId, OrganizationId = organizationId, IsPlatformAdmin = isPlatformAdmin },
                 commandType: CommandType.StoredProcedure);
         }
 

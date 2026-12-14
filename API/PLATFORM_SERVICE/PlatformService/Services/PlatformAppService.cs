@@ -298,6 +298,7 @@ namespace PlatformService.Services
                 PlanCode = dict["PlanCode"]?.ToString() ?? "STARTER",
                 PlanName = dict["PlanName"]?.ToString() ?? string.Empty,
                 DeploymentModel = dict.TryGetValue("DeploymentModel", out var dm) ? dm?.ToString() ?? "SINGLE_STORE" : "SINGLE_STORE",
+                AdminUxMode = dict.TryGetValue("AdminUxMode", out var ux) && !string.IsNullOrWhiteSpace(ux?.ToString()) ? ux!.ToString()! : "FULL_ERP",
                 EffectiveStatus = dict["EffectiveStatus"]?.ToString() ?? "ACTIVE",
                 AccessMode = dict.TryGetValue("AccessMode", out var am) ? am?.ToString() ?? "FULL" : "FULL",
                 BillingCycle = dict["BillingCycle"]?.ToString() ?? "YEARLY",

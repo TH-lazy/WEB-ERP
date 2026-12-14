@@ -56,34 +56,76 @@ namespace OrderService.Services
         }
 
         /// <summary>
-        /// V17.0 P0 Security: Luôn xác thực & ghi đè đơn giá từ ProductService server-side cho đơn Web/Khách hàng (chống sửa giá JSON client).
+        /// V17.0 P0 Security (DEF-V17-004): Luôn xác thực & ghi đè đơn giá từ ProductService server-side theo cơ chế FAIL-CLOSED
+        /// cho đơn Web/Khách hàng:
+        /// - Cấm tuyệt đối LineType = BUYBACK trên kênh WEB/Customer.
+        /// - Tuyệt đối không tin ConversionFactorSnapshot từ client (dùng hệ số chuẩn từ ValidateAndNormalizeOrderLineUnitsAsync hoặc ép = 1m).
+        /// - Nếu ProductService không phản hồi, lỗi HTTP hoặc không có giá > 0 -> ném lỗi (Fail-Closed), không bao giờ giữ giá client gửi!
         /// </summary>
-        private async Task RepriceCustomerWebLinesFromServerAsync(Guid organizationId, string? branchCode, List<CreateOrderLineRequest> lines)
+        public async Task RepriceCustomerWebLinesFromServerAsync(
+            Guid organizationId,
+            string? branchCode,
+            List<CreateOrderLineRequest> lines,
+            IReadOnlyDictionary<Guid, decimal>? verifiedUnitFactors = null)
         {
+            foreach (var line in lines)
+            {
+                if (string.Equals(line.LineType, "BUYBACK", StringComparison.OrdinalIgnoreCase))
+                    throw new BusinessException("Kênh đặt hàng trực tuyến (WEB/Storefront) không hỗ trợ dòng thu mua (BUYBACK).", ErrorCodes.ValidationError);
+            }
+
             HttpClient productClient;
             try
             {
                 productClient = _httpFactory.CreateClient("ProductInternalApi");
-                if (productClient.BaseAddress == null) return;
             }
-            catch { return; }
+            catch (Exception ex)
+            {
+                throw new ServiceUnavailableException("Dịch vụ định giá sản phẩm (ProductService) hiện không khả dụng để xác thực đơn hàng trực tuyến.", ex);
+            }
+
+            if (productClient.BaseAddress == null)
+                throw new ServiceUnavailableException("Chưa cấu hình kết nối ProductInternalApi để xác thực giá bán phía máy chủ.");
 
             AttachTenantHeaders(productClient, organizationId, branchCode);
             foreach (var line in lines)
             {
-                if (string.Equals(line.LineType, "BUYBACK", StringComparison.OrdinalIgnoreCase)) continue;
+                HttpResponseMessage priceRes;
                 try
                 {
-                    using var priceRes = await productClient.PostAsJsonAsync("/api/pricing/resolve-price", new
+                    priceRes = await productClient.PostAsJsonAsync("/api/pricing/resolve-price", new
                     {
                         variantId = line.VariantRef,
                         branchCode,
                         channel = "WEB"
                     });
-                    if (!priceRes.IsSuccessStatusCode) continue;
+                }
+                catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+                {
+                    _logger?.LogError(ex, "DEF-V17-004 Fail-Closed: Không kết nối được ProductService khi định giá Variant {VariantRef}.", line.VariantRef);
+                    throw new ServiceUnavailableException("Không thể kết nối dịch vụ định giá sản phẩm. Vui lòng thử lại sau.", ex);
+                }
 
-                    var doc = await priceRes.Content.ReadFromJsonAsync<JsonElement>();
-                    if (!doc.TryGetProperty("data", out var dataEl) || dataEl.ValueKind != JsonValueKind.Object) continue;
+                using (priceRes)
+                {
+                    if ((int)priceRes.StatusCode >= 500)
+                        throw new ServiceUnavailableException($"Dịch vụ định giá sản phẩm đang tạm gián đoạn (HTTP {(int)priceRes.StatusCode}).");
+
+                    if (!priceRes.IsSuccessStatusCode)
+                        throw new BusinessException($"Không thể xác thực giá bán hợp lệ cho sản phẩm '{line.SkuCode}' (Variant {line.VariantRef}).", ErrorCodes.ValidationError);
+
+                    JsonElement doc;
+                    try
+                    {
+                        doc = await priceRes.Content.ReadFromJsonAsync<JsonElement>();
+                    }
+                    catch (Exception ex)
+                    {
+                        throw new ServiceUnavailableException("Phản hồi định giá từ ProductService không hợp lệ.", ex);
+                    }
+
+                    if (!doc.TryGetProperty("data", out var dataEl) || dataEl.ValueKind != JsonValueKind.Object)
+                        throw new BusinessException($"Không tìm thấy dữ liệu giá bán phía máy chủ cho SKU '{line.SkuCode}'.", ErrorCodes.ValidationError);
 
                     decimal? serverPrice = null;
                     if (TryReadDecimal(dataEl, "sellingPrice", "SellingPrice", out var sp) && sp > 0m)
@@ -93,18 +135,20 @@ namespace OrderService.Services
                     else if (TryReadDecimal(dataEl, "basePrice", "BasePrice", out var bp) && bp > 0m)
                         serverPrice = bp;
 
-                    if (serverPrice.HasValue)
-                    {
-                        var factor = line.ConversionFactorSnapshot > 0m ? line.ConversionFactorSnapshot : 1m;
-                        var authoritativePrice = Math.Round(serverPrice.Value * factor, 2, MidpointRounding.AwayFromZero);
-                        line.OriginalUnitPrice = authoritativePrice;
-                        line.UnitPrice = authoritativePrice;
-                        line.LineDiscount = 0m; // Khách không tự bơm chiết khấu dòng
-                    }
-                }
-                catch (Exception ex)
-                {
-                    _logger?.LogWarning(ex, "Không thể reprice server-side cho Variant {VariantRef}.", line.VariantRef);
+                    if (!serverPrice.HasValue || serverPrice.Value <= 0m)
+                        throw new BusinessException($"Sản phẩm '{line.SkuCode}' chưa có giá bán trực tuyến hợp lệ.", ErrorCodes.ValidationError);
+
+                    // DEF-V17-004: Tuyệt đối KHÔNG tin ConversionFactorSnapshot do client gửi lên (chống gửi 0.0001 kéo giá về ~0đ)
+                    var authoritativeFactor = (verifiedUnitFactors != null && verifiedUnitFactors.TryGetValue(line.VariantRef, out var vf) && vf > 0m)
+                        ? vf
+                        : 1m;
+                    line.ConversionFactorSnapshot = authoritativeFactor;
+                    line.BaseQtySnapshot = Math.Round(line.Qty * authoritativeFactor, 6, MidpointRounding.AwayFromZero);
+
+                    var authoritativePrice = Math.Round(serverPrice.Value * authoritativeFactor, 2, MidpointRounding.AwayFromZero);
+                    line.OriginalUnitPrice = authoritativePrice;
+                    line.UnitPrice = authoritativePrice;
+                    line.LineDiscount = 0m; // Khách không tự bơm chiết khấu dòng
                 }
             }
         }
@@ -162,16 +206,18 @@ namespace OrderService.Services
             return new ReturnAccountingSummary(netRev, taxAmt, cogsAmt, restockSummary);
         }
 
-        private async Task ValidateAndNormalizeOrderLineUnitsAsync(Guid organizationId, string? branchCode, List<CreateOrderLineRequest> lines)
+        private async Task<Dictionary<Guid, decimal>> ValidateAndNormalizeOrderLineUnitsAsync(
+            Guid organizationId, string? branchCode, List<CreateOrderLineRequest> lines, bool strictWebMode = false)
         {
-            if (organizationId == Guid.Empty || lines.Count == 0) return;
+            var verifiedFactors = new Dictionary<Guid, decimal>();
+            if (organizationId == Guid.Empty || lines.Count == 0) return verifiedFactors;
             HttpClient prodClient;
             try
             {
                 prodClient = _httpFactory.CreateClient("ProductInternalApi");
-                if (prodClient.BaseAddress == null) return;
+                if (prodClient.BaseAddress == null) return verifiedFactors;
             }
-            catch { return; }
+            catch { return verifiedFactors; }
 
             var cache = new Dictionary<Guid, (string BaseUnitCode, Dictionary<string, decimal> FactorMap)>();
             foreach (var l in lines)
@@ -183,7 +229,12 @@ namespace OrderService.Services
                         var url = $"/api/products/{l.ProductRef}/allowed-units?organizationId={organizationId}"
                             + (string.IsNullOrWhiteSpace(branchCode) ? "" : $"&branchCode={Uri.EscapeDataString(branchCode)}");
                         using var res = await prodClient.GetAsync(url);
-                        if (!res.IsSuccessStatusCode) continue;
+                        if (!res.IsSuccessStatusCode)
+                        {
+                            if (strictWebMode && Math.Abs(l.ConversionFactorSnapshot - 1m) > 0.0001m)
+                                throw new BusinessException($"Không thể xác thực hệ số quy đổi đơn vị cho sản phẩm '{l.SkuCode}'.");
+                            continue;
+                        }
                         using var doc = await JsonDocument.ParseAsync(await res.Content.ReadAsStreamAsync());
                         if (!doc.RootElement.TryGetProperty("data", out var data)) continue;
                         var baseCode = data.TryGetProperty("baseUnitCode", out var bu) ? (bu.GetString() ?? "PCS").Trim().ToUpperInvariant() : "PCS";
@@ -201,7 +252,13 @@ namespace OrderService.Services
                         unitInfo = (baseCode, factors);
                         cache[l.ProductRef] = unitInfo;
                     }
-                    catch { continue; }
+                    catch (BusinessException) { throw; }
+                    catch
+                    {
+                        if (strictWebMode && Math.Abs(l.ConversionFactorSnapshot - 1m) > 0.0001m)
+                            throw new BusinessException($"Không thể xác thực hệ số quy đổi đơn vị cho sản phẩm '{l.SkuCode}'.");
+                        continue;
+                    }
                 }
 
                 var reqUnit = string.IsNullOrWhiteSpace(l.UnitCodeSnapshot) ? unitInfo.BaseUnitCode : l.UnitCodeSnapshot.Trim().ToUpperInvariant();
@@ -215,7 +272,37 @@ namespace OrderService.Services
                 l.BaseUnitCodeSnapshot = unitInfo.BaseUnitCode;
                 l.ConversionFactorSnapshot = trueFactor;
                 l.BaseQtySnapshot = Math.Round(l.Qty * trueFactor, 6, MidpointRounding.AwayFromZero);
+                verifiedFactors[l.VariantRef] = trueFactor;
             }
+            return verifiedFactors;
+        }
+
+        private async Task<decimal?> TryResolveAvailableStockAsync(HttpClient invInternalClient, string warehouseRef, Guid variantRef)
+        {
+            if (invInternalClient.BaseAddress == null || string.IsNullOrWhiteSpace(warehouseRef) || variantRef == Guid.Empty)
+                return null;
+            try
+            {
+                var wh = Uri.EscapeDataString(warehouseRef.Trim());
+                using var res = await invInternalClient.GetAsync($"/api/InventoryBalance/warehouse/{wh}/variant/{variantRef}");
+                if (!res.IsSuccessStatusCode) return null;
+                var doc = await res.Content.ReadFromJsonAsync<JsonElement>();
+                if (doc.TryGetProperty("data", out var dataEl) && dataEl.ValueKind == JsonValueKind.Object)
+                {
+                    if (TryReadDecimal(dataEl, "qtyAvailable", "QtyAvailable", out var avail))
+                        return avail;
+                    if (TryReadDecimal(dataEl, "qtyOnHand", "QtyOnHand", out var onHand))
+                    {
+                        TryReadDecimal(dataEl, "qtyReserved", "QtyReserved", out var reserved);
+                        return Math.Max(0m, onHand - reserved);
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger?.LogDebug(ex, "Không tra cứu được tồn kho khả dụng cho Anti-Abuse Layer 6 (Variant={VariantRef}).", variantRef);
+            }
+            return null;
         }
 
         private HttpClient CreateInternalInventoryClient(Guid? organizationId = null, string? branchCode = null)
@@ -551,39 +638,56 @@ namespace OrderService.Services
                 }
             }
 
-            await ValidateAndNormalizeOrderLineUnitsAsync(request.OrganizationId, request.BranchCode, sortedRaw);
-
             var transactionType = OrderDomainRules.ResolveTransactionType(request.TransactionType, sortedRaw);
             var isWebDeferred = OrderDomainRules.IsDeferredReserveChannel(request.Channel, transactionType);
+            var isWebOrCustomer = isWebDeferred || isCustomerRequest;
 
-            // V17.0 P0 Security: Ghi đè giá bán từ ProductService + tính Voucher từ ord.Promotions cho kênh WEB / Customer (chống client tampering!)
-            if (isWebDeferred || isCustomerRequest)
+            var verifiedUnitFactors = await ValidateAndNormalizeOrderLineUnitsAsync(
+                request.OrganizationId, request.BranchCode, sortedRaw, strictWebMode: isWebOrCustomer);
+
+            // V17.0 P0 Security (DEF-V17-004): Ghi đè giá bán từ ProductService (Fail-Closed) + tính Voucher từ ord.Promotions cho kênh WEB / Customer!
+            PromotionEvaluationResult? appliedPromotion = null;
+            if (isWebOrCustomer)
             {
-                await RepriceCustomerWebLinesFromServerAsync(request.OrganizationId, request.BranchCode, sortedRaw);
-                if (_v17Repo != null)
+                await RepriceCustomerWebLinesFromServerAsync(request.OrganizationId, request.BranchCode, sortedRaw, verifiedUnitFactors);
+                if (_v17Repo != null && !string.IsNullOrWhiteSpace(request.PromotionCode))
                 {
-                    if (!string.IsNullOrWhiteSpace(request.PromotionCode))
+                    var prelimSub = sortedRaw.Where(l => !string.Equals(l.LineType, "BUYBACK", StringComparison.OrdinalIgnoreCase))
+                        .Sum(l => l.Qty * l.UnitPrice);
+                    var eval = await _v17Repo.EvaluatePromotionAsync(
+                        request.OrganizationId, request.PromotionCode, prelimSub, request.ShippingFee, request.Channel, request.CustomerRef);
+                    if (eval.IsValid)
                     {
-                        var prelimSub = sortedRaw.Where(l => !string.Equals(l.LineType, "BUYBACK", StringComparison.OrdinalIgnoreCase))
-                            .Sum(l => l.Qty * l.UnitPrice);
-                        var eval = await _v17Repo.EvaluatePromotionAsync(
-                            request.OrganizationId, request.PromotionCode, prelimSub, request.ShippingFee, request.Channel, request.CustomerRef);
-                        request.OrderDiscountAmount = eval.IsValid ? eval.DiscountAmount : 0m;
-                        if (eval.IsValid && eval.ShippingDiscount > 0m)
+                        appliedPromotion = eval;
+                        request.OrderDiscountAmount = eval.DiscountAmount;
+                        if (eval.ShippingDiscount > 0m)
                             request.ShippingFee = Math.Max(0m, request.ShippingFee - eval.ShippingDiscount);
                     }
-                    else if (isCustomerRequest)
+                    else
                     {
-                        request.OrderDiscountAmount = 0m; // Khách không gửi mã khuyến mãi hợp lệ -> không được tự gán giảm giá
+                        request.OrderDiscountAmount = 0m;
                     }
+                }
+                else
+                {
+                    // DEF-V17-004: Cả khách đăng nhập lẫn khách vãng lai/anonymous kênh WEB không có PromotionCode hợp lệ -> ép OrderDiscountAmount = 0!
+                    request.OrderDiscountAmount = 0m;
                 }
             }
 
-            // V17.0 Anti-Abuse 6 Lớp: Chống 1 IP dùng 10 tài khoản spam đặt hết tồn kho / Queue Poisoning
+            // V17.0 Anti-Abuse 6 Lớp (DEF-V17-010): Nạp tồn kho khả dụng thật cho Layer 6 + thực thi RequirePayToLock!
             AntiAbuseDecision? abuseDecision = null;
-            if (_antiAbuse != null && (isWebDeferred || isCustomerRequest))
+            if (_antiAbuse != null && isWebOrCustomer)
             {
-                var abuseLines = sortedRaw.Select(l => (l.VariantRef, l.Qty, (decimal?)null)).ToList();
+                var stockLookupClient = CreateInternalInventoryClient(request.OrganizationId, request.BranchCode);
+                var abuseLines = new List<(Guid VariantRef, decimal Qty, decimal? AvailableStock)>(sortedRaw.Count);
+                foreach (var l in sortedRaw)
+                {
+                    var wh = string.IsNullOrWhiteSpace(l.WarehouseRef) ? request.WarehouseRef : l.WarehouseRef;
+                    var avail = await TryResolveAvailableStockAsync(stockLookupClient, wh, l.VariantRef);
+                    abuseLines.Add((l.VariantRef, l.Qty, avail));
+                }
+
                 abuseDecision = await _antiAbuse.EvaluateOrderAsync(new OrderAbuseContext(
                     request.OrganizationId,
                     clientIp ?? "unknown",
@@ -600,6 +704,14 @@ namespace OrderService.Services
                     throw new BusinessException(
                         abuseDecision.Reason ?? "Phát hiện tần suất đặt hàng bất thường.",
                         abuseDecision.ErrorCode ?? "ERR_ABUSE_ORDER_VELOCITY_EXCEEDED");
+                }
+
+                if (abuseDecision.RequirePayToLock
+                    && string.Equals(request.PreferredPaymentMethod, "COD", StringComparison.OrdinalIgnoreCase))
+                {
+                    throw new BusinessException(
+                        "Đơn hàng thuộc sản phẩm tồn kho giới hạn hoặc có cảnh báo tần suất đặt/hủy — vui lòng chọn thanh toán trước (VietQR/Chuyển khoản/Thẻ) thay vì COD để giữ hàng.",
+                        "ERR_PAY_TO_LOCK_REQUIRED");
                 }
             }
 
@@ -718,6 +830,17 @@ namespace OrderService.Services
                     subTotal, lineDiscountTotal, orderDiscountTotal, taxTotal, grandTotal,
                     buybackTotal, netSettlementAmount,
                     expiresAtUtc, preparedLines, initialStatus);
+
+                // DEF-V17-010: Ghi nhận nguyên tử lượt dùng khuyến mãi vào ord.PromotionUsages & tăng UsedCount (có UPDLOCK chống race condition)
+                if (_v17Repo != null && appliedPromotion is { IsValid: true, PromotionId: not null })
+                {
+                    await _v17Repo.RecordPromotionUsageAsync(
+                        appliedPromotion.PromotionId.Value,
+                        request.OrganizationId,
+                        orderId,
+                        request.CustomerRef,
+                        appliedPromotion.DiscountAmount + appliedPromotion.ShippingDiscount);
+                }
 
                 // V17.0: Lưu RiskScore / Quarantine metadata nếu có (chống Queue Poisoning)
                 if (_v17Repo != null && (abuseDecision != null || isWebDeferred))
@@ -1194,14 +1317,21 @@ namespace OrderService.Services
                     }
                 }
 
-                // V7.0: Với đơn giao hàng tách bạch (WEB / B2B / Manual Ship), phát sự kiện OrderShipped để AccountingService ghi Nợ 632 / Có 156
-                if (emitAccountingShippedEvent && shipmentTotalCogs > 0m)
+                // V7.0 + DEF-V17-006 (VAS 14): Phát sự kiện OrderShipped kèm thông tin doanh thu đơn hàng để AccountingService
+                // vừa ghi Nợ 632 / Có 156 vừa kết chuyển tiền ứng trước Nợ 1311 / Có 511 + Có 3331 khi giao hàng!
+                if (emitAccountingShippedEvent && (shipmentTotalCogs > 0m || string.Equals(nextStatus, "SHIPPED", StringComparison.OrdinalIgnoreCase)))
                 {
                     try
                     {
                         var orderDict = order as IDictionary<string, object>;
                         Guid orgIdVal = orderDict != null && orderDict.TryGetValue("OrganizationId", out var oOrg) && oOrg is Guid gOrg
                             ? gOrg : Guid.Empty;
+                        decimal orderGrandTotal = orderDict != null && orderDict.TryGetValue("GrandTotal", out var oGt) && oGt != null
+                            ? Convert.ToDecimal(oGt) : 0m;
+                        decimal orderTaxAmount = orderDict != null && orderDict.TryGetValue("TaxAmount", out var oTax) && oTax != null
+                            ? Convert.ToDecimal(oTax) : 0m;
+                        decimal orderPaidAmount = orderDict != null && orderDict.TryGetValue("PaidAmount", out var oPaid) && oPaid != null
+                            ? Convert.ToDecimal(oPaid) : 0m;
                         var evtId = Guid.NewGuid();
                         var payload = JsonSerializer.Serialize(new
                         {
@@ -1209,7 +1339,11 @@ namespace OrderService.Services
                             organizationId = orgIdVal,
                             orderNo = (string)order.OrderNo,
                             shipmentNo,
-                            cogsAmount = shipmentTotalCogs
+                            cogsAmount = shipmentTotalCogs,
+                            orderGrandTotal,
+                            orderTaxAmount,
+                            orderPaidAmount,
+                            isFinalShipment = string.Equals(nextStatus, "SHIPPED", StringComparison.OrdinalIgnoreCase)
                         });
                         await _repo.EnqueueOutboxEventAsync(evtId, "Shipment", shipmentId, "OrderShipped", payload);
                     }
