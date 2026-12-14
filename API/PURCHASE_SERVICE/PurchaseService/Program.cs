@@ -18,6 +18,7 @@ builder.Services.AddErpSecurity(builder.Configuration);
 
 builder.Services.AddSingleton<PurchaseDbContext>();
 builder.Services.AddScoped<PurchaseRepository>();
+builder.Services.AddScoped<PurchaseService.Controllers.PurchaseV17Repository>();
 builder.Services.AddScoped<PurchaseAppService>();
 
 var app = builder.Build();

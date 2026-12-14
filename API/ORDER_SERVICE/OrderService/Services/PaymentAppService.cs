@@ -311,6 +311,8 @@ namespace OrderService.Services
                 decimal grandTotal = fallbackGrandTotal;
                 decimal taxAmount = 0m;
 
+                Guid? ecoId = null;
+                string? orderStatusVal = null;
                 if (detail != null)
                 {
                     var orderProp = detail.GetType().GetProperty("order")?.GetValue(detail) as IDictionary<string, object>;
@@ -318,6 +320,8 @@ namespace OrderService.Services
                     {
                         if (orderProp.TryGetValue("OrderNo", out var oNo) && oNo != null) orderNo = oNo.ToString() ?? orderNo;
                         if (orderProp.TryGetValue("OrganizationId", out var oOrg) && oOrg is Guid gOrg) orgId = gOrg;
+                        if (orderProp.TryGetValue("EcosystemId", out var oEco) && oEco is Guid gEco && gEco != Guid.Empty) ecoId = gEco;
+                        if (orderProp.TryGetValue("OrderStatus", out var oSt) && oSt != null) orderStatusVal = oSt.ToString();
                         if (orderProp.TryGetValue("CustomerRef", out var oCust) && oCust != null && !string.IsNullOrWhiteSpace(oCust.ToString()))
                             customerRef = oCust.ToString();
                         if (orderProp.TryGetValue("GrandTotal", out var oGt) && oGt != null) grandTotal = Convert.ToDecimal(oGt);
@@ -328,6 +332,24 @@ namespace OrderService.Services
                 // DEF-V7-004: Tuyệt đối chỉ gộp COGS vào OrderPaid khi chính phiên thanh toán này vừa Auto-Issue POS (không cộng lại OrderLines của đơn PARTIAL_SHIPPED!)
                 var (includeCogs, cogsAmount) = ComputeOrderPaidCogsPolicy(autoIssuedPos, autoIssuedCogs);
 
+                // V17.0 VAS 14: Nếu khách thanh toán trước khi xuất kho giao hàng (chưa SHIPPED/COMPLETED và không Auto-Issue POS) -> phát thêm AdvancePaymentReceived (Nợ 111/112 · Có 1311)
+                var isPreDeliveryAdvance = !autoIssuedPos
+                    && !string.Equals(orderStatusVal, "SHIPPED", StringComparison.OrdinalIgnoreCase)
+                    && !string.Equals(orderStatusVal, "COMPLETED", StringComparison.OrdinalIgnoreCase);
+                if (isPreDeliveryAdvance && paidAmount > 0m)
+                {
+                    var advEvtId = Guid.NewGuid();
+                    var advPayload = JsonSerializer.Serialize(new
+                    {
+                        messageId = advEvtId,
+                        organizationId = orgId,
+                        orderNo,
+                        paidAmount,
+                        paymentMethod = string.IsNullOrWhiteSpace(paymentMethod) ? "BANK_TRANSFER" : paymentMethod
+                    });
+                    await _orderRepo.EnqueueOutboxEventAsync(advEvtId, "SalesOrder", orderId, "AdvancePaymentReceived", advPayload);
+                }
+
                 var evtId = Guid.NewGuid();
                 var payload = JsonSerializer.Serialize(new
                 {
@@ -335,7 +357,7 @@ namespace OrderService.Services
                     orderNo,
                     organizationId = orgId,
                     organizationCode = "STORE",
-                    ecosystemId = Guid.Parse("79000000-0000-0000-0000-000000000001"),
+                    ecosystemId = ecoId ?? Guid.Parse("79000000-0000-0000-0000-000000000001"),
                     customerIdentityRef = customerRef,
                     customerName = customerRef,
                     grandTotal,

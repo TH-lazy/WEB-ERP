@@ -1,0 +1,117 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: erp-elite
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: erp-elite-config
+  namespace: erp-elite
+data:
+  ASPNETCORE_ENVIRONMENT: "Production"
+  Licensing__Enabled: "true"
+  Licensing__FailClosedOnPlatformError: "true"
+  Webhook__EnforceHmac: "true"
+  Redis__InstancePrefix: "erp-prod:"
+  RateLimiting__PermitLimitPerMinute: "180"
+  RateLimiting__RegisterCustomerPermitLimitPerMinute: "5"
+  RateLimiting__OrderCreatePermitLimitPerMinute: "30"
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: api-gateway
+  namespace: erp-elite
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: api-gateway
+  template:
+    metadata:
+      labels:
+        app: api-gateway
+    spec:
+      containers:
+        - name: api-gateway
+          image: ghcr.io/erp-elite/api-gateway:v17.0
+          ports:
+            - containerPort: 5100
+          envFrom:
+            - configMapRef:
+                name: erp-elite-config
+          env:
+            - name: Redis__ConnectionString
+              valueFrom:
+                secretKeyRef:
+                  name: erp-elite-secrets
+                  key: redis-connection
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 5100
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 5100
+            initialDelaySeconds: 15
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: "250m"
+              memory: "256Mi"
+            limits:
+              cpu: "1000m"
+              memory: "512Mi"
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: api-gateway-hpa
+  namespace: erp-elite
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: api-gateway
+  minReplicas: 2
+  maxReplicas: 10
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 70
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: erp-elite-wildcard-ingress
+  namespace: erp-elite
+  annotations:
+    nginx.ingress.kubernetes.io/proxy-body-size: "15m"
+    nginx.ingress.kubernetes.io/use-forwarded-headers: "true"
+spec:
+  ingressClassName: nginx
+  rules:
+    - host: "*.erp-elite.vn"
+      http:
+        paths:
+          - path: /api
+            pathType: Prefix
+            backend:
+              service:
+                name: api-gateway
+                port:
+                  number: 5100
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: frontend-web
+                port:
+                  number: 80

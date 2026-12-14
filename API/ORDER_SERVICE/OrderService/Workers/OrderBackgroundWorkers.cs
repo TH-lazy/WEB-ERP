@@ -32,6 +32,13 @@ namespace OrderService.Workers
                     var orderService = scope.ServiceProvider.GetRequiredService<OrderAppService>();
 
                     var expired = await repo.GetExpiredReservedAsync(20);
+                    var v17Repo = scope.ServiceProvider.GetService<OrderV17Repository>();
+                    var antiAbuse = scope.ServiceProvider.GetService<ERP.BuildingBlocks.Security.AntiAbuseGuardEngine>();
+                    if (v17Repo != null)
+                    {
+                        var expiredWeb = await v17Repo.GetExpiredPendingWebAsync(20);
+                        expired.AddRange(expiredWeb);
+                    }
                     foreach (var o in expired)
                     {
                         if (stoppingToken.IsCancellationRequested) break;
@@ -41,9 +48,15 @@ namespace OrderService.Workers
                         {
                             await orderService.CancelAsync(orderId, new CancelOrderRequest
                             {
-                                Reason = "Tự động hủy đơn quá hạn thanh toán (OrderExpirationWorker)",
+                                Reason = "Tự động hủy đơn quá hạn thanh toán / xác nhận (OrderExpirationWorker)",
                                 Actor = "system-expiration-worker"
                             });
+                            if (antiAbuse != null && o is IDictionary<string, object> oDict
+                                && oDict.TryGetValue("OrganizationId", out var oOrg) && oOrg is Guid gOrg)
+                            {
+                                var cust = oDict.TryGetValue("CustomerRef", out var cVal) ? cVal?.ToString() : null;
+                                await antiAbuse.RecordAbusePenaltyAsync(gOrg, null, cust, stoppingToken);
+                            }
                             _logger.LogInformation("Auto-cancelled expired order {OrderNo} ({OrderId}).", orderNo, orderId);
                         }
                         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
@@ -160,12 +173,39 @@ namespace OrderService.Workers
                                     }
                                 }
                             }
+                            else if (published && (eventName == "SagaReleaseFailed" || eventName == "BuybackReceiveFailed"))
+                            {
+                                var httpFactory = scope.ServiceProvider.GetService<IHttpClientFactory>();
+                                if (httpFactory != null)
+                                {
+                                    var invClient = httpFactory.CreateClient("InventoryInternalApi");
+                                    var targetPath = eventName == "SagaReleaseFailed"
+                                        ? "/api/InventoryBalance/release"
+                                        : "/api/InventoryBalance/buyback-receive";
+                                    using var invContent = new StringContent(payload, Encoding.UTF8, "application/json");
+                                    using var invRes = await invClient.PostAsync(targetPath, invContent, stoppingToken);
+                                    if (!invRes.IsSuccessStatusCode)
+                                        mandatoryErrors.Add($"Compensation {eventName} HTTP {(int)invRes.StatusCode}");
+                                }
+                            }
+                            else if (published && eventName == "AdvancePaymentReceived")
+                            {
+                                var httpFactory = scope.ServiceProvider.GetService<IHttpClientFactory>();
+                                if (httpFactory != null)
+                                {
+                                    var accClient = httpFactory.CreateClient("AccountingApi");
+                                    using var accContent = new StringContent(payload, Encoding.UTF8, "application/json");
+                                    using var accRes = await accClient.PostAsync("/api/accounting/events/advance-payment", accContent, stoppingToken);
+                                    if (!accRes.IsSuccessStatusCode)
+                                        mandatoryErrors.Add($"AccountingService AdvancePayment HTTP {(int)accRes.StatusCode}");
+                                }
+                            }
                             else if (published && (eventName == "OrderPaid" || eventName == "OrderReturned"))
                             {
                                 var httpFactory = scope.ServiceProvider.GetService<IHttpClientFactory>();
                                 if (httpFactory != null)
                                 {
-                                    // 1. CRM Consumer (độc lập — lỗi CRM không được bỏ qua Accounting/Platform)
+                                    // 1. CRM Consumer (V17.0: đưa lỗi CRM vào mandatoryErrors để tự retry, không mất điểm Loyalty / công nợ AR im lặng!)
                                     try
                                     {
                                         var crmClient = httpFactory.CreateClient("CrmApi");
@@ -174,7 +214,9 @@ namespace OrderService.Workers
                                         using var crmRes = await crmClient.PostAsync(targetPath, content, stoppingToken);
                                         if (!crmRes.IsSuccessStatusCode)
                                         {
-                                            _logger.LogWarning("CRM Consumer {Target} returned HTTP {Status} for MessageId={MessageId}", targetPath, (int)crmRes.StatusCode, msgId);
+                                            var err = $"CRM Consumer {targetPath} returned HTTP {(int)crmRes.StatusCode}";
+                                            _logger.LogWarning("{Error} for MessageId={MessageId}", err, msgId);
+                                            mandatoryErrors.Add(err);
                                         }
                                     }
                                     catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
@@ -184,6 +226,7 @@ namespace OrderService.Workers
                                     catch (Exception crmEx)
                                     {
                                         _logger.LogWarning(crmEx, "CRM Consumer bridge failed for {EventName} MessageId={MessageId}", eventName, msgId);
+                                        mandatoryErrors.Add($"CRM {eventName} failed: {crmEx.Message}");
                                     }
 
                                     // 2. Level 4: Tự động hạch toán Sổ cái kế toán kép (AccountingService :5108) — BẮT BUỘC HTTP 2xx để không mất bút toán GL

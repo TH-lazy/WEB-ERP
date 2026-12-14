@@ -68,7 +68,11 @@
     "SQL/Table/28_V16_SuperAdmin_Packages_GraceLifecycle.sql",
     "SQL/Table/29_V16_Catalog_Uom_Pricing_Sync.sql",
     "SQL/Func/15_V16_Platform_Iam_Procedures.sql",
-    "SQL/Func/16_V16_Catalog_Sync_Procedures.sql"
+    "SQL/Func/16_V16_Catalog_Sync_Procedures.sql",
+    "SQL/Table/30_V17_SaaS_Themes_Promotions_AntiAbuse.sql",
+    "SQL/Table/31_V17_CoreErp_VasAccounting_PosShift_Wms_Hrm.sql",
+    "SQL/Func/17_V17_SaaS_Themes_Promotions_Procedures.sql",
+    "SQL/Func/18_V17_CoreErp_Procedures.sql"
   ],
   "services": [
     {

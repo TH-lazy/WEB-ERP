@@ -174,7 +174,7 @@ namespace PlatformService.Services
             var meta = await _repo.GetFileByIdAsync(fileId)
                 ?? throw new NotFoundException($"Không tìm thấy tệp '{fileId}'.");
             meta.ContentType = SanitizeContentType(meta.ContentType);
-            var fullPath = Path.Combine(_storageRoot, meta.StoredPath);
+            var fullPath = ERP.BuildingBlocks.Security.EnvelopeSecretProtector.EnsurePathWithinRoot(_storageRoot, meta.StoredPath);
             if (!File.Exists(fullPath))
                 throw new NotFoundException("Tệp vật lý không còn tồn tại trên máy chủ lưu trữ.");
             return (meta, fullPath);

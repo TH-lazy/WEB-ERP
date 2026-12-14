@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   AlertTriangle,
@@ -9,6 +9,7 @@ import {
   Layers,
   LogOut,
   MapPin,
+  MessageSquare,
   Moon,
   Phone,
   Search,
@@ -29,6 +30,7 @@ import { useAppearance } from '../context/AppearanceContext';
 import { INDUSTRY_CATALOG, ORG_CATALOG_SEED, normalizeVi } from '../data/organizationsConfig';
 import { formatVnd } from '../data/multiIndustrySeed';
 import { getIndustryStorefrontConfig } from '../modules/shop/industryStorefrontConfig';
+import { v17Service } from '../services/v17Service';
 import './StorefrontLayout.css';
 
 const INDUSTRY_ICONS = {
@@ -70,6 +72,66 @@ function StorefrontLayout({ children }) {
 
   const [keyword, setKeyword] = useState('');
   const [showSuggest, setShowSuggest] = useState(false);
+  const [themeProfile, setThemeProfile] = useState(null);
+  const [showInquiryModal, setShowInquiryModal] = useState(false);
+  const [inquiryForm, setInquiryForm] = useState({ customerName: '', customerPhone: '', message: '' });
+  const [inquiryNotice, setInquiryNotice] = useState('');
+
+  // V17.0 Multi-Theme Engine: Tải ThemeCode & Design Tokens riêng theo Tenant (Khách A & B cùng ngành chạy 2 giao diện độc lập!)
+  useEffect(() => {
+    let alive = true;
+    if (!activeOrg?.organizationId) return undefined;
+    v17Service.publicResolveStorefront(activeOrg.organizationId)
+      .then((res) => {
+        if (!alive) return;
+        const sf = res?.data?.storefront;
+        if (sf) {
+          let tokens = {};
+          try {
+            const pubHome = (res?.data?.publishedLayouts || []).find((l) => (l.PageType || l.pageType) === 'HOME');
+            tokens = JSON.parse(pubHome?.DesignTokensJson || pubHome?.designTokensJson || sf.DefaultTokensJson || sf.defaultTokensJson || '{}');
+          } catch {
+            tokens = {};
+          }
+          setThemeProfile({
+            themeCode: sf.ActiveThemeCode || sf.activeThemeCode || '',
+            mode: sf.StorefrontMode || sf.storefrontMode || activeOrg.storefrontMode || 'ECOMMERCE',
+            tokens,
+          });
+        }
+      })
+      .catch(() => { /* Fallback về cấu hình ngành mặc định */ });
+    return () => { alive = false; };
+  }, [activeOrg?.organizationId, activeOrg?.storefrontMode]);
+
+  const effectiveStorefrontMode = themeProfile?.mode || activeOrg?.storefrontMode || 'ECOMMERCE';
+  const isShowcaseMode = effectiveStorefrontMode === 'SHOWCASE_CATALOG';
+  const customThemeStyle = useMemo(() => {
+    const t = themeProfile?.tokens;
+    if (!t || typeof t !== 'object') return undefined;
+    const style = {};
+    if (t.primary) style['--primary'] = t.primary;
+    if (t.bg) style['--bg-body'] = t.bg;
+    if (t.surface) style['--bg-card'] = t.surface;
+    if (t.radius) style['--radius-md'] = t.radius;
+    return Object.keys(style).length > 0 ? style : undefined;
+  }, [themeProfile]);
+
+  const handleSubmitInquiry = async (e) => {
+    e.preventDefault();
+    try {
+      await v17Service.submitPublicInquiry({
+        organizationId: activeOrg.organizationId,
+        customerName: inquiryForm.customerName,
+        customerPhone: inquiryForm.customerPhone,
+        message: inquiryForm.message || 'Yêu cầu báo giá sản phẩm trên Storefront Showcase',
+      });
+      setInquiryNotice('Đã gửi yêu cầu báo giá thành công! Cửa hàng sẽ liên hệ lại sớm.');
+      setInquiryForm({ customerName: '', customerPhone: '', message: '' });
+    } catch (err) {
+      setInquiryNotice(err?.message || 'Gửi yêu cầu báo giá thất bại.');
+    }
+  };
 
   const industryCode = activeOrg.primaryIndustryCode || 'IND-MOBILE';
   const industryCfg = getIndustryStorefrontConfig(industryCode);
@@ -105,10 +167,38 @@ function StorefrontLayout({ children }) {
       className="sf-shell"
       data-shell="storefront"
       data-industry={industryCode}
+      data-storefront-theme={themeProfile?.themeCode || industryCode}
+      data-storefront-mode={effectiveStorefrontMode}
       data-theme={effectiveStorefrontTheme}
       data-accent={resolvedAccent}
       data-density={preferences.density}
+      style={customThemeStyle}
     >
+      {isShowcaseMode && (
+        <div style={{ background: 'var(--primary, #0f766e)', color: '#fff', padding: '0.45rem 1rem', fontSize: '0.84rem' }}>
+          <div className="sf-container" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+            <span>Chế độ <strong>Storefront Trưng bày &amp; Báo giá (Showcase)</strong> — Không cần giỏ hàng, liên hệ trực tiếp cửa hàng.</span>
+            <button type="button" className="btn-secondary btn-sm" onClick={() => setShowInquiryModal(true)} style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+              <MessageSquare size={14} /> Gửi yêu cầu báo giá
+            </button>
+          </div>
+        </div>
+      )}
+      {showInquiryModal && (
+        <div className="modal-overlay" role="dialog" aria-modal="true" onClick={() => setShowInquiryModal(false)}>
+          <form className="card" onClick={(e) => e.stopPropagation()} onSubmit={handleSubmitInquiry} style={{ maxWidth: 440, width: '92%', padding: '1.25rem', display: 'grid', gap: '0.75rem' }}>
+            <h3 style={{ margin: 0 }}>Gửi Yêu Cầu Báo Giá — {activeOrg.organizationName}</h3>
+            {inquiryNotice && <div className="alert alert-info">{inquiryNotice}</div>}
+            <div className="input-field"><label>Họ tên *</label><input required value={inquiryForm.customerName} onChange={(e) => setInquiryForm({ ...inquiryForm, customerName: e.target.value })} /></div>
+            <div className="input-field"><label>Số điện thoại *</label><input required value={inquiryForm.customerPhone} onChange={(e) => setInquiryForm({ ...inquiryForm, customerPhone: e.target.value })} /></div>
+            <div className="input-field"><label>Nội dung sản phẩm / số lượng cần báo giá</label><textarea rows={3} value={inquiryForm.message} onChange={(e) => setInquiryForm({ ...inquiryForm, message: e.target.value })} /></div>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+              <button type="button" className="btn-secondary" onClick={() => setShowInquiryModal(false)}>Đóng</button>
+              <button type="submit" className="btn-primary">Gửi báo giá</button>
+            </div>
+          </form>
+        </div>
+      )}
       {/* Maintenance Banner động từ SETTINGS_SERVICE Feature Flag */}
       {isFeatureEnabled('feature.maintenance_banner') && (
         <div className="sf-maintenance-banner">

@@ -76,6 +76,11 @@ const FnbWasteVariancePage = lazy(() => import('./modules/inventory/pages/FnbWas
 const FnbFloorPosPage = lazy(() => import('./modules/fnb/pages/FnbFloorPosPage'));
 const KdsDisplayPage = lazy(() => import('./modules/fnb/pages/KdsDisplayPage'));
 const QrTableMenuPage = lazy(() => import('./modules/shop/pages/QrTableMenuPage'));
+const QuickStockInPage = lazy(() => import('./modules/masterdata/pages/QuickStockInPage'));
+const PromotionsManagementPage = lazy(() => import('./modules/sales/pages/PromotionsManagementPage'));
+const OrderQuarantinePage = lazy(() => import('./modules/sales/pages/OrderQuarantinePage'));
+const RmaAssemblyPage = lazy(() => import('./modules/inventory/pages/RmaAssemblyPage'));
+const StaffShiftsAttendancePage = lazy(() => import('./modules/system/pages/StaffShiftsAttendancePage'));
 
 // Ánh xạ 1-1 component với Single Source of Truth (ADMIN_ROUTE_DEFINITIONS -> 0 RBAC Drift!)
 const ROUTE_COMPONENT_MAP = {
@@ -88,7 +93,10 @@ const ROUTE_COMPONENT_MAP = {
   'orders/list': <OrderList />,
   'orders/invoices': <InvoicePage />,
   'orders/returns': <ReturnRefund />,
+  'sales/promotions': <PromotionsManagementPage />,
+  'orders/quarantine': <OrderQuarantinePage />,
   'master/products': <ProductManagement />,
+  'master/quick-stock-in': <QuickStockInPage />,
   'master/categories': <CategoryManagement />,
   'pricing/management': <PricingManagementPage />,
   'pricing/daily-schedules': <DailyPriceSchedulePage />,
@@ -121,6 +129,8 @@ const ROUTE_COMPONENT_MAP = {
   'system/roles': <RolePermission />,
   'platform/workflows': <WorkflowFilesPage />,
   'print/center': <PrintCenterPage />,
+  'inventory/rma-assembly': <RmaAssemblyPage />,
+  'system/staff-shifts': <StaffShiftsAttendancePage />,
   'system/settings': <Settings />,
   'settings/terminology': <TerminologyManagementPage />,
   'system/audit-logs': <AuditLogsPage />,
@@ -132,6 +142,7 @@ const adminRoutes = ADMIN_ROUTE_DEFINITIONS.map((def) => ({
   path: def.routePath,
   group: def.legacyGroup,
   permission: def.permission,
+  requiredFeature: def.requiredFeature || null,
   element: ROUTE_COMPONENT_MAP[def.routePath],
 })).filter((r) => Boolean(r.element));
 
@@ -155,12 +166,12 @@ function AdminShell() {
           <Suspense fallback={<RouteFallback />}>
             <Routes>
               <Route index element={<Navigate to="/admin/dashboard" replace />} />
-              {adminRoutes.map(({ path, group, permission, element }) => (
+              {adminRoutes.map(({ path, group, permission, requiredFeature, element }) => (
                 <Route
                   key={path}
                   path={path}
                   element={
-                    <AdminRoute requiredGroup={group} requiredPermission={permission}>
+                    <AdminRoute requiredGroup={group} requiredPermission={permission} requiredFeature={requiredFeature}>
                       <ErrorBoundary>{element}</ErrorBoundary>
                     </AdminRoute>
                   }
@@ -214,9 +225,15 @@ function StorefrontShell() {
             <Route path="/products/:productId" element={<ProductDetailPage />} />
             <Route path="/account/login" element={<CustomerLoginPage />} />
 
-            {/* Các tuyến bắt buộc Khách hàng đăng nhập */}
-            <Route path="/cart" element={<CustomerRoute><CartPage /></CustomerRoute>} />
-            <Route path="/checkout" element={<CustomerRoute><CheckoutPage /></CustomerRoute>} />
+            {/* Các tuyến bắt buộc Khách hàng đăng nhập — tự động khóa khi StorefrontMode = SHOWCASE_CATALOG */}
+            <Route
+              path="/cart"
+              element={storefrontMode === 'SHOWCASE_CATALOG' ? <Navigate to="/" replace /> : <CustomerRoute><CartPage /></CustomerRoute>}
+            />
+            <Route
+              path="/checkout"
+              element={storefrontMode === 'SHOWCASE_CATALOG' ? <Navigate to="/" replace /> : <CustomerRoute><CheckoutPage /></CustomerRoute>}
+            />
             <Route path="/account" element={<CustomerRoute><CustomerPortalPage /></CustomerRoute>} />
 
             {/* Redirect tương thích đường dẫn cũ */}

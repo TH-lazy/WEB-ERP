@@ -168,6 +168,7 @@ namespace PlatformService.Controllers
 
     [ApiController]
     [Route("api/workflows")]
+    [RequireFeature("MODULE_WORKFLOW")]
     public class WorkflowsController : ControllerBase
     {
         private readonly PlatformAppService _service;

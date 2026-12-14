@@ -156,7 +156,17 @@ namespace OrderService.Controllers
                 || _current.Roles.Any(r => string.Equals(r, "ADMIN", StringComparison.OrdinalIgnoreCase) || string.Equals(r, "ORG_ADMIN", StringComparison.OrdinalIgnoreCase));
             var canViewCost = _current.HasPermission("pricing.cost.view") || hasBelowCostOverride;
 
-            var (data, message) = await _service.CreateAsync(request, hasBelowCostOverride, canViewCost);
+            var clientIp = Request.Headers["CF-Connecting-IP"].FirstOrDefault()
+                ?? Request.Headers["X-Forwarded-For"].FirstOrDefault()?.Split(',')[0].Trim()
+                ?? HttpContext.Connection.RemoteIpAddress?.ToString();
+            var deviceFp = Request.Headers["X-Device-Id"].FirstOrDefault()
+                ?? Request.Headers.UserAgent.FirstOrDefault();
+
+            var (data, message) = await _service.CreateAsync(
+                request, hasBelowCostOverride, canViewCost,
+                isCustomerRequest: _current.IsCustomer,
+                clientIp: clientIp,
+                deviceFingerprint: deviceFp);
             return Ok(ApiResponse<object>.Ok(data, message));
         }
 

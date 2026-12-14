@@ -22,6 +22,7 @@ namespace AccountingService.Controllers
 
         [HttpGet("accounts")]
         [Authorize(Policy = "accounting.ledger.view")]
+        [RequireFeature("MODULE_ACCOUNTING")]
         public async Task<IActionResult> GetAccounts()
         {
             var list = await _service.GetChartOfAccountsAsync();
@@ -30,6 +31,7 @@ namespace AccountingService.Controllers
 
         [HttpGet("journals")]
         [Authorize(Policy = "accounting.ledger.view")]
+        [RequireFeature("MODULE_ACCOUNTING")]
         public async Task<IActionResult> GetJournals(
             [FromQuery] Guid? organizationId = null,
             [FromQuery] string? sourceType = null,
@@ -43,6 +45,7 @@ namespace AccountingService.Controllers
 
         [HttpPost("journals")]
         [Authorize(Policy = "accounting.ledger.post")]
+        [RequireFeature("MODULE_ACCOUNTING")]
         public async Task<IActionResult> PostJournal([FromBody] PostJournalRequest req)
         {
             var orgId = _tenant.OrganizationId ?? req.OrganizationId;
@@ -55,6 +58,7 @@ namespace AccountingService.Controllers
 
         [HttpGet("reports/trial-balance")]
         [Authorize(Policy = "accounting.reports.view")]
+        [RequireFeature("MODULE_ACCOUNTING")]
         public async Task<IActionResult> GetTrialBalance(
             [FromQuery] Guid? organizationId = null,
             [FromQuery] int days = 90)
@@ -66,6 +70,7 @@ namespace AccountingService.Controllers
 
         [HttpGet("reports/income-statement")]
         [Authorize(Policy = "accounting.reports.view")]
+        [RequireFeature("MODULE_ACCOUNTING")]
         public async Task<IActionResult> GetIncomeStatement(
             [FromQuery] Guid? organizationId = null,
             [FromQuery] int days = 90)
@@ -77,6 +82,7 @@ namespace AccountingService.Controllers
 
         [HttpGet("reports/dashboard-pnl-trend")]
         [Authorize(Policy = "accounting.reports.view")]
+        [RequireFeature("MODULE_ACCOUNTING")]
         public async Task<IActionResult> GetDashboardPnlTrend(
             [FromQuery] Guid? organizationId = null,
             [FromQuery] int days = 90)

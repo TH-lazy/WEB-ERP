@@ -72,6 +72,7 @@ export const ADMIN_PINNED_ITEMS = [
     icon: LayoutDashboard,
     legacyGroup: 'REPORT',
     permission: 'report.analytics.view',
+    liteCatalogVisible: true,
     keywords: 'dashboard tong quan bieu do bi kpi loi nhuan',
     pinned: true,
   },
@@ -118,6 +119,7 @@ export const ADMIN_DOMAIN_GROUPS = [
         icon: Layers,
         legacyGroup: 'SALES',
         permission: 'order.orders.create',
+        requiredFeature: 'MODULE_POS_TRADING_GRID',
         keywords: 'luoi mua ban thu doi vang cu quyet toan trading grid excel pos',
       },
       {
@@ -128,6 +130,7 @@ export const ADMIN_DOMAIN_GROUPS = [
         icon: UtensilsCrossed,
         legacyGroup: 'SALES',
         permission: 'order.orders.create',
+        requiredFeature: 'MODULE_FNB_TABLE_KDS',
         requiresFnbIndustry: true,
         keywords: 'fnb so do ban nha hang cafe goi mon tach bill gop ban qr menu',
       },
@@ -139,6 +142,7 @@ export const ADMIN_DOMAIN_GROUPS = [
         icon: Flame,
         legacyGroup: 'SALES',
         permission: 'order.orders.view',
+        requiredFeature: 'MODULE_FNB_TABLE_KDS',
         requiresFnbIndustry: true,
         keywords: 'kds bep quay bar pha che kitchen display ticket sla',
       },
@@ -184,6 +188,27 @@ export const ADMIN_DOMAIN_GROUPS = [
         permission: 'order.returns.manage',
         keywords: 'tra hang hoan tien return refund cogs',
       },
+      {
+        id: 'sales-promotions',
+        label: 'Khuyến mãi & Mã giảm giá',
+        path: '/admin/sales/promotions',
+        routePath: 'sales/promotions',
+        icon: Tag,
+        legacyGroup: 'SALES',
+        permission: 'order.orders.view',
+        requiredFeature: 'MODULE_PROMOTIONS',
+        keywords: 'khuyen mai voucher coupon ma giam gia promotion',
+      },
+      {
+        id: 'orders-quarantine',
+        label: 'Kiểm duyệt Spam & Outbox DLQ',
+        path: '/admin/orders/quarantine',
+        routePath: 'orders/quarantine',
+        icon: ShieldCheck,
+        legacyGroup: 'SALES',
+        permission: 'order.orders.view',
+        keywords: 'spam chong spam quarantine anti abuse dlq outbox replay',
+      },
     ],
   },
   {
@@ -201,7 +226,20 @@ export const ADMIN_DOMAIN_GROUPS = [
         icon: Package,
         legacyGroup: 'MANAGE',
         permission: 'product.products.view',
+        liteCatalogVisible: true,
         keywords: 'san pham sku barcode bien the danh muc',
+      },
+      {
+        id: 'master-quick-stock-in',
+        label: 'Nhập hàng nhanh & Báo giá (Lite)',
+        path: '/admin/master/quick-stock-in',
+        routePath: 'master/quick-stock-in',
+        icon: ArrowDownCircle,
+        legacyGroup: 'MANAGE',
+        permission: 'inventory.receipt.create',
+        requiredFeature: 'MODULE_INBOUND_LITE',
+        liteCatalogVisible: true,
+        keywords: 'nhap hang nhanh lite catalog showcase bao gia inquiry',
       },
       {
         id: 'master-categories',
@@ -211,6 +249,7 @@ export const ADMIN_DOMAIN_GROUPS = [
         icon: Layers,
         legacyGroup: 'MANAGE',
         permission: 'product.products.view',
+        liteCatalogVisible: true,
         keywords: 'danh muc nganh hang category tree',
       },
       {
@@ -499,13 +538,14 @@ export const ADMIN_DOMAIN_GROUPS = [
       },
       {
         id: 'accounting-ledger',
-        label: 'Sổ cái Kế toán (GL & P&L)',
+        label: 'Sổ cái Kế toán (GL, Quỹ & P&L)',
         path: '/admin/accounting/ledger',
         routePath: 'accounting/ledger',
         icon: BookOpen,
         legacyGroup: 'REPORT',
         permission: 'accounting.ledger.view',
-        keywords: 'so cai ke toan gl pnl but toan kep tt200',
+        requiredFeature: 'MODULE_ACCOUNTING',
+        keywords: 'so cai ke toan gl pnl but toan kep tt200 phieu thu chi khoa ky',
       },
       {
         id: 'reports-closing',
@@ -564,6 +604,7 @@ export const ADMIN_DOMAIN_GROUPS = [
         icon: GitPullRequest,
         legacyGroup: 'MANAGE',
         permission: 'platform.workflows.view',
+        requiredFeature: 'MODULE_WORKFLOW',
         keywords: 'phe duyet workflow tai lieu file',
       },
       {
@@ -574,7 +615,28 @@ export const ADMIN_DOMAIN_GROUPS = [
         icon: Printer,
         legacyGroup: 'MANAGE',
         permission: 'print.template.view',
+        requiredFeature: 'MODULE_PRINT_DESIGNER',
         keywords: 'in an mau hoa don bao cao bartender tem nhan nhat ky in lai watermark',
+      },
+      {
+        id: 'inventory-rma-assembly',
+        label: 'Bảo hành RMA & Lắp ráp Kitting',
+        path: '/admin/inventory/rma-assembly',
+        routePath: 'inventory/rma-assembly',
+        icon: Package,
+        legacyGroup: 'MANAGE',
+        permission: 'inventory.stock.view',
+        keywords: 'bao hanh rma imei lap rap kitting assembly pc vang',
+      },
+      {
+        id: 'system-staff-shifts',
+        label: 'Xếp ca & Chấm công (HRM Lite)',
+        path: '/admin/system/staff-shifts',
+        routePath: 'system/staff-shifts',
+        icon: Users,
+        legacyGroup: 'MANAGE',
+        permission: 'identity.users.manage',
+        keywords: 'xep ca cham cong hrm check in check out nhan su',
       },
       {
         id: 'system-settings',
@@ -624,6 +686,7 @@ export const ADMIN_DOMAIN_GROUPS = [
         icon: Crown,
         legacyGroup: 'MANAGE',
         permission: 'settings.system.view',
+        liteCatalogVisible: true,
         keywords: 'goi thue bao saas subscription plan',
       },
     ],
@@ -644,9 +707,11 @@ export const ADMIN_ROUTE_DEFINITIONS = [
   ),
 ];
 
-export function canAccessNavItem(item, hasAdminGroup, hasPermission) {
+export function canAccessNavItem(item, hasAdminGroup, hasPermission, hasFeature = null, adminUxMode = 'FULL_ERP') {
   if (item.legacyGroup && !hasAdminGroup(item.legacyGroup)) return false;
   if (item.permission && !hasPermission(item.permission)) return false;
+  if (item.requiredFeature && typeof hasFeature === 'function' && !hasFeature(item.requiredFeature)) return false;
+  if (adminUxMode === 'LITE_CATALOG' && !item.liteCatalogVisible && item.id !== 'master-storefront-display') return false;
   return true;
 }
 

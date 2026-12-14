@@ -61,7 +61,9 @@ builder.Services.AddHttpClient("ProductApi", c =>
 // Dependency Injection (4-layer architecture)
 builder.Services.AddSingleton<InventoryDbContext>();
 builder.Services.AddScoped<InventoryBalanceRepository>();
+builder.Services.AddScoped<InventoryV17Repository>();
 builder.Services.AddScoped<InventoryBalanceService>();
+builder.Services.AddScoped<InventoryV17AppService>();
 builder.Services.AddHostedService<InventoryOutboxRelayWorker>();
 
 var app = builder.Build();

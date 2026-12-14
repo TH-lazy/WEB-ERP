@@ -1,29 +1,47 @@
 using System.Collections.Concurrent;
 using System.Threading.RateLimiting;
+using ERP.BuildingBlocks.Caching;
 using ERP.BuildingBlocks.Middleware;
 using ERP.BuildingBlocks.Observability;
+using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.RateLimiting;
 
 var builder = WebApplication.CreateBuilder(args);
+
+builder.Services.AddErpDistributedCache(builder.Configuration);
+builder.Services.Configure<ForwardedHeadersOptions>(options =>
+{
+    options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+    options.ForwardLimit = 2;
+    options.KnownNetworks.Clear();
+    options.KnownProxies.Clear();
+});
 
 builder.Services.AddHttpClient("Proxy", client =>
 {
     client.Timeout = TimeSpan.FromSeconds(30);
 });
 
+var configuredOrigins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>() ?? Array.Empty<string>();
+var allowedOriginSet = new HashSet<string>(configuredOrigins, StringComparer.OrdinalIgnoreCase);
+
 builder.Services.AddCors(o => o.AddPolicy("AllowFrontend", p =>
     p.SetIsOriginAllowed(origin =>
-        Uri.TryCreate(origin, UriKind.Absolute, out var uri)
-        && (uri.Host.Equals("localhost", StringComparison.OrdinalIgnoreCase)
-            || uri.Host.Equals("127.0.0.1", StringComparison.OrdinalIgnoreCase)
-            || uri.Host.EndsWith(".localhost", StringComparison.OrdinalIgnoreCase)))
+        allowedOriginSet.Contains(origin)
+        || (Uri.TryCreate(origin, UriKind.Absolute, out var uri)
+            && (uri.Host.Equals("localhost", StringComparison.OrdinalIgnoreCase)
+                || uri.Host.Equals("127.0.0.1", StringComparison.OrdinalIgnoreCase)
+                || uri.Host.EndsWith(".localhost", StringComparison.OrdinalIgnoreCase)
+                || uri.Host.EndsWith(".erp-elite.vn", StringComparison.OrdinalIgnoreCase))))
      .AllowAnyHeader()
      .AllowAnyMethod()
-     .WithExposedHeaders("X-Total-Count", "X-Page", "X-Page-Size", "X-Total-Pages", "X-Correlation-Id", "X-Upstream-Node")));
+     .WithExposedHeaders("X-Total-Count", "X-Page", "X-Page-Size", "X-Total-Pages", "X-Correlation-Id", "X-Upstream-Node", "X-License-Status", "X-Admin-Ux-Mode")));
 
-// Rate Limiting (Sliding Window theo IP) bảo vệ toàn cụm Microservices
+// Rate Limiting đa tầng theo IP thực (hỗ trợ CF-Connecting-IP / X-Forwarded-For sau Reverse Proxy)
 var generalLimit = builder.Configuration.GetValue("RateLimiting:PermitLimitPerMinute", 180);
 var authLimit = builder.Configuration.GetValue("RateLimiting:AuthLoginPermitLimitPerMinute", 20);
+var registerLimit = builder.Configuration.GetValue("RateLimiting:RegisterCustomerPermitLimitPerMinute", 5);
+var orderCreateLimit = builder.Configuration.GetValue("RateLimiting:OrderCreatePermitLimitPerMinute", 30);
 var qrMenuLimit = builder.Configuration.GetValue("RateLimiting:QrMenuPermitLimitPerMinute", 30);
 
 builder.Services.AddRateLimiter(options =>
@@ -42,11 +60,25 @@ builder.Services.AddRateLimiter(options =>
 
     options.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(ctx =>
     {
-        var ip = ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+        var ip = ctx.Request.Headers["CF-Connecting-IP"].FirstOrDefault()
+            ?? ctx.Request.Headers["X-Forwarded-For"].FirstOrDefault()?.Split(',')[0].Trim()
+            ?? ctx.Connection.RemoteIpAddress?.ToString()
+            ?? "unknown";
+
         var isAuthLogin = ctx.Request.Path.StartsWithSegments("/api/auth/login", StringComparison.OrdinalIgnoreCase);
+        var isRegister = ctx.Request.Path.StartsWithSegments("/api/auth/register-customer", StringComparison.OrdinalIgnoreCase);
+        var isOrderPost = HttpMethods.IsPost(ctx.Request.Method) && ctx.Request.Path.Equals("/api/orders", StringComparison.OrdinalIgnoreCase);
         var isQrMenu = ctx.Request.Path.StartsWithSegments("/api/public/qr-menu", StringComparison.OrdinalIgnoreCase);
-        var key = isAuthLogin ? $"auth:{ip}" : (isQrMenu ? $"qr:{ip}" : $"api:{ip}");
-        var limit = isAuthLogin ? authLimit : (isQrMenu ? qrMenuLimit : generalLimit);
+
+        var (key, limit) = isRegister
+            ? ($"reg:{ip}", registerLimit)
+            : isAuthLogin
+                ? ($"auth:{ip}", authLimit)
+                : isOrderPost
+                    ? ($"ord:{ip}", orderCreateLimit)
+                    : isQrMenu
+                        ? ($"qr:{ip}", qrMenuLimit)
+                        : ($"api:{ip}", generalLimit);
 
         return RateLimitPartition.GetSlidingWindowLimiter(key, _ => new SlidingWindowRateLimiterOptions
         {
@@ -66,6 +98,7 @@ var roundRobinCounters = new ConcurrentDictionary<string, int>(StringComparer.Or
 var unhealthyNodes = new ConcurrentDictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase);
 
 var app = builder.Build();
+app.UseForwardedHeaders();
 app.UseErpMetrics("api-gateway");
 app.UseMiddleware<CorrelationIdMiddleware>();
 app.UseMiddleware<GlobalExceptionMiddleware>();

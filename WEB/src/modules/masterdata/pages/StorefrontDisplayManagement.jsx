@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { useTenantAuth } from '../../../context/TenantAuthContext';
 import { catalogService } from '../../../services/catalogService';
+import { v17Service } from '../../../services/v17Service';
 import { ORG_CATALOG_SEED } from '../../../data/organizationsConfig';
 import { formatVnd } from '../../../data/multiIndustrySeed';
 import { getIndustryMasterConfig } from '../../../utils/masterDataIndustryConfig';
@@ -85,6 +86,43 @@ function StorefrontDisplayManagement() {
   const [productRichProfile, setProductRichProfile] = useState(() => getRichProfileTemplate(industryCode));
   const [savingProduct, setSavingProduct] = useState(false);
   const [previewViewport, setPreviewViewport] = useState('desktop'); // desktop | mobile
+  // V17.0 Multi-Theme Marketplace & Headless Storefront State
+  const [themeCatalog, setThemeCatalog] = useState([]);
+  const [storefrontMeta, setStorefrontMeta] = useState(null);
+  const [generatedApiKey, setGeneratedApiKey] = useState('');
+
+  const loadThemeStudio = useCallback(async () => {
+    try {
+      const [catRes, sfRes] = await Promise.all([
+        v17Service.getTenantThemeCatalog(),
+        v17Service.getMyStorefront(),
+      ]);
+      setThemeCatalog(Array.isArray(catRes?.data) ? catRes.data : []);
+      setStorefrontMeta(sfRes?.data?.storefront || null);
+    } catch {
+      /* fallback */
+    }
+  }, []);
+
+  useEffect(() => {
+    const t = setTimeout(() => { loadThemeStudio(); }, 0);
+    return () => clearTimeout(t);
+  }, [loadThemeStudio]);
+
+  const handleApplyTheme = async (themeCode, modeOverride = null, rotateKey = false) => {
+    try {
+      const res = await v17Service.updateMyStorefront({
+        activeThemeCode: themeCode || undefined,
+        storefrontMode: modeOverride || undefined,
+        rotateHeadlessApiKey: rotateKey,
+      });
+      if (res?.data?.generatedHeadlessApiKey) setGeneratedApiKey(res.data.generatedHeadlessApiKey);
+      setFeedback({ type: 'success', text: rotateKey ? 'Đã cấp Headless Storefront API Key mới (chỉ hiện 1 lần).' : `Đã kích hoạt giao diện Storefront "${themeCode || modeOverride}" độc lập cho doanh nghiệp.` });
+      await loadThemeStudio();
+    } catch (err) {
+      setFeedback({ type: 'error', text: err?.message || 'Cập nhật Theme Storefront thất bại.' });
+    }
+  };
 
   const loadConfigAndProducts = useCallback(async () => {
     const loaded = await loadStorefrontDisplayConfig(
@@ -320,7 +358,50 @@ function StorefrontDisplayManagement() {
         <button type="button" className={`tab-btn ${activeTab === 'preview' ? 'active' : ''}`} onClick={() => setActiveTab('preview')}>
           <Eye size={15} /> 3. Xem trước trực tiếp Storefront PDP
         </button>
+        <button type="button" className={`tab-btn ${activeTab === 'themes' ? 'active' : ''}`} onClick={() => setActiveTab('themes')}>
+          <Sparkles size={15} /> 4. Kho Multi-Theme &amp; Headless API ({themeCatalog.length})
+        </button>
       </div>
+
+      {activeTab === 'themes' && (
+        <div style={{ display: 'grid', gap: '1rem', marginTop: '0.75rem' }}>
+          <div className="card" style={{ padding: '1rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
+            <div>
+              <strong>Giao diện đang kích hoạt:</strong> <code>{storefrontMeta?.ActiveThemeCode || storefrontMeta?.activeThemeCode || 'Mặc định ngành'}</code>{' '}
+              · <strong>Chế độ:</strong> <span className="badge badge-info">{storefrontMeta?.StorefrontMode || storefrontMeta?.storefrontMode || 'ECOMMERCE'}</span>
+            </div>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              <button type="button" className="btn-secondary btn-sm" onClick={() => handleApplyTheme(null, 'SHOWCASE_CATALOG', false)}>Chế độ Trưng bày (Showcase)</button>
+              <button type="button" className="btn-secondary btn-sm" onClick={() => handleApplyTheme(null, 'ECOMMERCE', false)}>Chế độ E-Commerce (Giỏ hàng)</button>
+              <button type="button" className="btn-primary btn-sm" onClick={() => handleApplyTheme(null, null, true)}>Tạo Headless API Key (Custom Web)</button>
+            </div>
+          </div>
+          {generatedApiKey && (
+            <div className="alert alert-success">
+              <strong>Headless Storefront API Key (sao chép ngay, chỉ hiện 1 lần):</strong> <code>{generatedApiKey}</code>
+            </div>
+          )}
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '0.9rem' }}>
+            {themeCatalog.map((t) => {
+              const code = t.ThemeCode || t.themeCode;
+              const isCurrent = code === (storefrontMeta?.ActiveThemeCode || storefrontMeta?.activeThemeCode);
+              return (
+                <div key={code} className="card" style={{ padding: '1rem', display: 'grid', gap: '0.5rem', border: isCurrent ? '2px solid var(--primary)' : undefined }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                    <strong>{t.ThemeName || t.themeName}</strong>
+                    <span className="badge badge-secondary">{t.PricingTier || t.pricingTier}</span>
+                  </div>
+                  <code style={{ fontSize: '0.76rem' }}>{code}</code>
+                  <p className="text-muted" style={{ fontSize: '0.82rem', margin: 0 }}>{t.Description || t.description}</p>
+                  <button type="button" className={isCurrent ? 'btn-secondary btn-sm' : 'btn-primary btn-sm'} disabled={isCurrent} onClick={() => handleApplyTheme(code, null, false)}>
+                    {isCurrent ? 'Đang sử dụng' : 'Áp dụng giao diện này'}
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       {/* TAB 1: CẤU HÌNH BỐ CỤC & QUY TẮC HIỂN THỊ */}
       {activeTab === 'layout' && (

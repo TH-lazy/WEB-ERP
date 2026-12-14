@@ -4,6 +4,7 @@ import { ArrowLeft, ArrowRight, Minus, Package, Plus, ShoppingCart, Tag, Trash2,
 import { useTenantAuth } from '../../../context/TenantAuthContext';
 import { formatVnd } from '../../../data/multiIndustrySeed';
 import { UNIT_LABELS_VI, getIndustryStorefrontConfig } from '../industryStorefrontConfig';
+import { v17Service } from '../../../services/v17Service';
 import '../StorefrontShop.css';
 
 function CartPage() {
@@ -19,19 +20,35 @@ function CartPage() {
 
   const subtotal = cart.reduce((sum, item) => sum + Number(item.price) * Number(item.qty), 0);
 
-  const applyCode = (rawCode) => {
+  // V17.0: Xác thực & tính toán Voucher 100% từ Server Promotion Engine (xóa hardcode client!)
+  const applyCode = async (rawCode) => {
     const code = rawCode.trim().toUpperCase();
     setCoupon(code);
-    if (code === 'ERP10') {
-      const disc = Math.round(subtotal * 0.1);
-      setVoucherAmount(disc);
-      setVoucherMsg(`Đã áp dụng ERP10 (-10% = ${formatVnd(disc)}) · Phân bổ Proration từng món.`);
-    } else if (code === 'ELITE200K' && subtotal >= 1000000) {
-      setVoucherAmount(200000);
-      setVoucherMsg('Đã áp dụng ELITE200K giảm trực tiếp 200.000 ₫.');
-    } else {
+    if (!code) {
       setVoucherAmount(0);
-      setVoucherMsg('Mã chưa đủ điều kiện (Gợi ý: ERP10 hoặc ELITE200K cho đơn từ 1 triệu ₫).');
+      setVoucherMsg('');
+      return;
+    }
+    try {
+      const res = await v17Service.evaluatePromotion({
+        organizationId: activeOrg.organizationId,
+        promoCode: code,
+        subtotal,
+        shippingFee: freeShipLimit > 0 && subtotal < freeShipLimit ? 25000 : 0,
+        channel: 'WEB',
+      });
+      const data = res?.data || res || {};
+      if (data.isValid || data.IsValid) {
+        const disc = Number(data.discountAmount ?? data.DiscountAmount ?? 0);
+        setVoucherAmount(disc);
+        setVoucherMsg(data.message || data.Message || `Đã áp dụng mã ${code} (-${formatVnd(disc)}).`);
+      } else {
+        setVoucherAmount(0);
+        setVoucherMsg(data.message || data.Message || 'Mã khuyến mãi không hợp lệ hoặc chưa đủ điều kiện.');
+      }
+    } catch (err) {
+      setVoucherAmount(0);
+      setVoucherMsg(err?.message || 'Không thể kiểm tra mã khuyến mãi trên máy chủ.');
     }
   };
 
@@ -49,9 +66,11 @@ function CartPage() {
           <h1 className="sf-display-title">
             {industryCode === 'IND-JEWELRY'
               ? `Túi chọn Chế tác (${cart.length} món)`
-              : industryCode === 'IND-FNB'
+              : industryCode === 'IND-GROCERY'
                 ? `Giỏ đi chợ của bạn (${cart.length} mặt hàng)`
-                : `Giỏ hàng của bạn (${cart.length} mặt hàng)`}
+                : industryCode === 'IND-FNB'
+                  ? `Khay gọi món của bạn (${cart.length} món)`
+                  : `Giỏ hàng của bạn (${cart.length} mặt hàng)`}
           </h1>
           <p>
             Đơn hàng được cô lập tại hệ thống <strong>{activeOrg.organizationName}</strong>.

@@ -26,7 +26,9 @@ builder.Services.AddErpSecurity(builder.Configuration);
 
 builder.Services.AddSingleton<PlatformDbContext>();
 builder.Services.AddScoped<PlatformRepository>();
+builder.Services.AddScoped<StorefrontV17Repository>();
 builder.Services.AddScoped<PlatformAppService>();
+builder.Services.AddScoped<StorefrontV17AppService>();
 builder.Services.AddHostedService<LicenseLifecycleHostedService>();
 
 var app = builder.Build();

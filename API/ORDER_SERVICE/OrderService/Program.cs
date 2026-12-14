@@ -93,10 +93,12 @@ builder.Services.AddScoped<OrderRepository>();
 builder.Services.AddScoped<PaymentRepository>();
 builder.Services.AddScoped<TradingGridRepository>();
 builder.Services.AddScoped<FnbDiningRepository>();
+builder.Services.AddScoped<OrderV17Repository>();
 builder.Services.AddScoped<OrderAppService>();
 builder.Services.AddScoped<PaymentAppService>();
 builder.Services.AddScoped<TradingGridAppService>();
 builder.Services.AddScoped<FnbDiningAppService>();
+builder.Services.AddScoped<OrderV17AppService>();
 
 // Background Workers (Auto-Cancel Expired Orders + Outbox Relay)
 builder.Services.AddHostedService<OrderExpirationWorker>();
