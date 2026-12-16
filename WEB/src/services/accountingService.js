@@ -22,4 +22,9 @@ export const accountingService = {
     apiRequest(`/api/accounting/journals/${journalEntryId}/void`, { method: 'POST', body: JSON.stringify(payload) }),
   autoClosePeriod911: (payload) =>
     apiRequest('/api/accounting/periods/auto-close-911', { method: 'POST', body: JSON.stringify(payload) }),
+  getExchangeRates: (params = {}) => apiRequest(`/api/accounting/fx/rates${qs(params)}`),
+  upsertExchangeRate: (payload) =>
+    apiRequest('/api/accounting/fx/rates', { method: 'POST', body: JSON.stringify(payload) }),
+  runFxRevaluation: (payload) =>
+    apiRequest('/api/accounting/fx/revaluate', { method: 'POST', body: JSON.stringify(payload) }),
 };

@@ -1,6 +1,7 @@
 using System.ComponentModel.DataAnnotations;
 using System.Data;
 using AccountingService.Data;
+using AccountingService.Services;
 using Dapper;
 using ERP.BuildingBlocks.Exceptions;
 using ERP.BuildingBlocks.Tenancy;
@@ -91,11 +92,13 @@ public sealed class AccountingV19AppService
 public sealed class AccountingV19Controller : ControllerBase
 {
     private readonly AccountingV19AppService _service;
+    private readonly FxRevaluationAppService _fxService;
     private readonly TenantContext _tenant;
 
-    public AccountingV19Controller(AccountingV19AppService service, TenantContext tenant)
+    public AccountingV19Controller(AccountingV19AppService service, FxRevaluationAppService fxService, TenantContext tenant)
     {
         _service = service;
+        _fxService = fxService;
         _tenant = tenant;
     }
 
@@ -125,6 +128,30 @@ public sealed class AccountingV19Controller : ControllerBase
     public async Task<IActionResult> GetCashFlowDirect([FromQuery] int days = 90)
     {
         var data = await _service.GetCashFlowDirectAsync(_tenant.OrganizationId, days);
+        return Ok(new { data });
+    }
+
+    [HttpGet("fx/rates")]
+    [Authorize(Policy = "accounting.ledger.view")]
+    public async Task<IActionResult> GetExchangeRates([FromQuery] string? currencyCode = null, [FromQuery] DateTime? asOfDate = null)
+    {
+        var data = await _fxService.GetExchangeRatesAsync(RequireOrgId(), currencyCode, asOfDate);
+        return Ok(new { data });
+    }
+
+    [HttpPost("fx/rates")]
+    [Authorize(Policy = "accounting.ledger.post")]
+    public async Task<IActionResult> UpsertExchangeRate([FromBody] UpsertExchangeRateRequest req)
+    {
+        var data = await _fxService.UpsertExchangeRateAsync(RequireOrgId(), req, CurrentActor());
+        return Ok(new { data });
+    }
+
+    [HttpPost("fx/revaluate")]
+    [Authorize(Policy = "accounting.ledger.post")]
+    public async Task<IActionResult> RunFxRevaluation([FromBody] RunFxRevaluationRequest req)
+    {
+        var data = await _fxService.RunPeriodRevaluationAsync(RequireOrgId(), req, CurrentActor());
         return Ok(new { data });
     }
 }

@@ -24,6 +24,8 @@ function AccountingLedger() {
   const [periods, setPeriods] = useState([]);
   const [balanceSheet, setBalanceSheet] = useState([]);
   const [cashFlow, setCashFlow] = useState([]);
+  const [fxRates, setFxRates] = useState([]);
+  const [fxForm, setFxForm] = useState({ currencyCode: 'USD', buyRate: 25200, sellRate: 25500, midRate: 25350, sourceName: 'VCB' });
   const [voucherForm, setVoucherForm] = useState({ voucherType: 'PAYMENT', paymentChannel: 'CASH', counterAccountCode: '642', categoryCode: 'RENT', amount: 5000000, counterpartyName: '', description: '' });
   const [periodForm, setPeriodForm] = useState({ periodYear: new Date().getFullYear(), periodMonth: new Date().getMonth() + 1, status: 'CLOSED', notes: '' });
 
@@ -40,7 +42,7 @@ function AccountingLedger() {
     setError('');
     try {
       const orgId = activeOrg?.organizationId;
-      const [accRes, jRes, tbRes, pnlRes, cvRes, perRes, bsRes, cfRes] = await Promise.all([
+      const [accRes, jRes, tbRes, pnlRes, cvRes, perRes, bsRes, cfRes, fxRes] = await Promise.all([
         accountingService.getAccounts(),
         accountingService.getJournals({ organizationId: orgId, page: 1, pageSize: 30 }),
         accountingService.getTrialBalance({ organizationId: orgId, days }),
@@ -49,6 +51,7 @@ function AccountingLedger() {
         v17Service.getAccountingPeriods().catch(() => null),
         v17Service.getBalanceSheet().catch(() => null),
         accountingService.getCashFlowDirect({ days }).catch(() => null),
+        accountingService.getExchangeRates().catch(() => null),
       ]);
       setAccounts(toSafeArray(accRes?.data ?? accRes));
       const jData = jRes?.data || jRes || {};
@@ -59,6 +62,7 @@ function AccountingLedger() {
       setPeriods(toSafeArray(perRes?.data));
       setBalanceSheet(toSafeArray(bsRes?.data));
       setCashFlow(toSafeArray(cfRes?.data));
+      setFxRates(toSafeArray(fxRes?.data));
     } catch (err) {
       setError(err?.message || 'Không tải được dữ liệu Sổ cái Kế toán (AccountingService :5108).');
     } finally {
@@ -165,6 +169,42 @@ function AccountingLedger() {
     }
   };
 
+  const handleUpsertFxRate = async (e) => {
+    e.preventDefault();
+    setError('');
+    setNotice('');
+    try {
+      await accountingService.upsertExchangeRate({
+        currencyCode: fxForm.currencyCode,
+        buyRate: Number(fxForm.buyRate),
+        sellRate: Number(fxForm.sellRate),
+        midRate: Number(fxForm.midRate),
+        sourceName: fxForm.sourceName,
+      });
+      setNotice(`Đã cập nhật tỷ giá ${fxForm.currencyCode}/VND.`);
+      loadData();
+    } catch (err) {
+      setError(err?.message || 'Không thể lưu tỷ giá hối đoái.');
+    }
+  };
+
+  const handleRunFxReval = async () => {
+    setError('');
+    setNotice('');
+    try {
+      await accountingService.runFxRevaluation({
+        periodYear: Number(periodForm.periodYear),
+        periodMonth: Number(periodForm.periodMonth),
+        currencyCode: fxForm.currencyCode,
+        closingRate: Number(fxForm.midRate),
+      });
+      setNotice(`Đã đánh giá lại chênh lệch tỷ giá cuối kỳ (TK 413) cho ${fxForm.currencyCode}.`);
+      loadData();
+    } catch (err) {
+      setError(err?.message || 'Không thể đánh giá lại tỷ giá cuối kỳ.');
+    }
+  };
+
   return (
     <div className="page-container">
       <div className="page-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem' }}>
@@ -240,6 +280,9 @@ function AccountingLedger() {
         </button>
         <button type="button" className={activeTab === 'periods' ? 'btn-primary' : 'btn-outline'} onClick={() => setActiveTab('periods')}>
           <Lock size={15} /> Khóa Kỳ &amp; Kết chuyển 911 ({periods.length})
+        </button>
+        <button type="button" className={activeTab === 'fx' ? 'btn-primary' : 'btn-outline'} onClick={() => setActiveTab('fx')}>
+          <Scale size={15} /> Tỷ giá &amp; Đánh giá lại Ngoại tệ ({fxRates.length})
         </button>
       </div>
 
@@ -474,6 +517,39 @@ function AccountingLedger() {
                     <td><span className={`badge ${(p.Status || p.status) === 'OPEN' ? 'badge-success' : 'badge-danger'}`}>{p.Status || p.status}</span></td>
                     <td>{p.ClosedBy || p.closedBy || '—'}</td>
                     <td>{p.Notes || p.notes || '—'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {activeTab === 'fx' && (
+        <div style={{ display: 'grid', gap: '1rem', maxWidth: 860 }}>
+          <form className="card" onSubmit={handleUpsertFxRate} style={{ padding: '1rem', display: 'grid', gridTemplateColumns: '90px 130px 130px 130px 1fr auto auto', gap: 8, alignItems: 'end' }}>
+            <div className="input-field"><label>Ngoại tệ</label><input maxLength={3} value={fxForm.currencyCode} onChange={(e) => setFxForm({ ...fxForm, currencyCode: e.target.value.toUpperCase() })} /></div>
+            <div className="input-field"><label>Tỷ giá Mua</label><input type="number" step="0.01" value={fxForm.buyRate} onChange={(e) => setFxForm({ ...fxForm, buyRate: e.target.value })} /></div>
+            <div className="input-field"><label>Tỷ giá Bán</label><input type="number" step="0.01" value={fxForm.sellRate} onChange={(e) => setFxForm({ ...fxForm, sellRate: e.target.value })} /></div>
+            <div className="input-field"><label>Tỷ giá Trung tâm</label><input type="number" step="0.01" value={fxForm.midRate} onChange={(e) => setFxForm({ ...fxForm, midRate: e.target.value })} /></div>
+            <div className="input-field"><label>Nguồn</label><input value={fxForm.sourceName} onChange={(e) => setFxForm({ ...fxForm, sourceName: e.target.value })} /></div>
+            <button type="submit" className="btn-primary">Lưu tỷ giá</button>
+            <button type="button" className="btn-outline" onClick={handleRunFxReval}>Đánh giá lại 413</button>
+          </form>
+          <div className="card" style={{ padding: '1rem', overflowX: 'auto' }}>
+            <table className="data-table">
+              <thead><tr><th>Ngày</th><th>Mã tiền tệ</th><th className="num-cell">Mua</th><th className="num-cell">Bán</th><th className="num-cell">Trung tâm</th><th>Nguồn</th></tr></thead>
+              <tbody>
+                {fxRates.length === 0 ? (
+                  <tr><td colSpan={6} className="text-muted">Chưa có tỷ giá ngoại tệ nào được cập nhật.</td></tr>
+                ) : fxRates.map((r) => (
+                  <tr key={r.ExchangeRateId || r.exchangeRateId}>
+                    <td>{String(r.RateDate || r.rateDate || '').slice(0, 10)}</td>
+                    <td><strong>{r.CurrencyCode || r.currencyCode}/{r.BaseCurrency || r.baseCurrency || 'VND'}</strong></td>
+                    <td className="num-cell">{Number(r.BuyRate ?? r.buyRate).toLocaleString('vi-VN')}</td>
+                    <td className="num-cell">{Number(r.SellRate ?? r.sellRate).toLocaleString('vi-VN')}</td>
+                    <td className="num-cell"><strong>{Number(r.MidRate ?? r.midRate).toLocaleString('vi-VN')}</strong></td>
+                    <td>{r.SourceName || r.sourceName || '—'}</td>
                   </tr>
                 ))}
               </tbody>
