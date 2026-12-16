@@ -107,6 +107,7 @@ app.Use(async (ctx, next) =>
 
 app.UseCors("AllowFrontend");
 app.UseRateLimiter();
+app.UseMiddleware<RedisTenantRateLimiterMiddleware>();
 
 app.MapGet("/health", () => Results.Ok(new
 {

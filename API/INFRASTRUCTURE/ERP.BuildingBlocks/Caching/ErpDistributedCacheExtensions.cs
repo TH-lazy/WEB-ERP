@@ -404,6 +404,7 @@ return val";
             services.AddSingleton<IDistributedCache>(sp => sp.GetRequiredService<ErpRedisDistributedCache>());
             services.AddSingleton<IAtomicCounterStore>(sp => sp.GetRequiredService<ErpRedisDistributedCache>());
             services.AddSingleton<IDistributedLockProvider, RedisDistributedLockProvider>();
+            services.AddSingleton<ICacheInvalidationBackplane, RedisPubSubCacheInvalidationBackplane>();
             services.AddSingleton<IAppCacheService, HybridCacheService>();
             return services;
         }
