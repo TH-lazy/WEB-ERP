@@ -86,6 +86,7 @@ namespace InventoryService.Models
         public decimal Qty { get; set; }
         public string? CostingMethodOverride { get; set; }
         public string? SerialNo { get; set; }
+        public string? LotNumber { get; set; }
         public bool ConsumeReservation { get; set; } = true;
     }
 

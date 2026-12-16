@@ -508,6 +508,67 @@ namespace OrderService.Services
         private static Exception MapSqlException(SqlException ex) =>
             TryMapSqlException(ex) ?? (Exception)ex;
 
+        public static async Task ExecuteBulkReserveAsync(
+            HttpClient inventoryClient,
+            Guid sagaId,
+            string orderNo,
+            IEnumerable<BulkReserveLinePayload> lines,
+            CancellationToken ct = default)
+        {
+            var orderedLines = lines
+                .OrderBy(l => l.WarehouseRef, StringComparer.OrdinalIgnoreCase)
+                .ThenBy(l => l.VariantRef)
+                .ThenBy(l => l.RefLine)
+                .Select(l => new
+                {
+                    messageId = l.MessageId == Guid.Empty ? Guid.NewGuid() : l.MessageId,
+                    warehouseRef = l.WarehouseRef,
+                    refLine = l.RefLine,
+                    variantRef = l.VariantRef,
+                    skuCode = l.SkuCode,
+                    qty = l.Qty
+                })
+                .ToList();
+
+            if (orderedLines.Count == 0) return;
+
+            using var res = await inventoryClient.PostAsJsonAsync("/api/InventoryBalance/reserve-bulk", new
+            {
+                sagaId,
+                refNo = orderNo,
+                lines = orderedLines
+            }, ct);
+
+            if (!res.IsSuccessStatusCode)
+            {
+                var body = await res.Content.ReadAsStringAsync(ct);
+                throw new BusinessException($"Không thể giữ chỗ hàng loạt cho đơn {orderNo}: {body}", ErrorCodes.NotEnoughStock);
+            }
+        }
+
+        public static IssueOrderLinePayload BuildIssueRequestPayload(
+            Guid issueMsgId,
+            string orderNo,
+            string warehouseRef,
+            int refLine,
+            Guid variantRef,
+            decimal issueBaseQty,
+            string? costingMethodOverride,
+            ShipOrderLineRequest shipLine)
+        {
+            return new IssueOrderLinePayload(
+                MessageId: issueMsgId,
+                RefNo: orderNo,
+                WarehouseRef: warehouseRef,
+                RefLine: refLine,
+                VariantRef: variantRef,
+                Qty: issueBaseQty,
+                CostingMethodOverride: costingMethodOverride,
+                SerialNo: string.IsNullOrWhiteSpace(shipLine.SerialNo) ? null : shipLine.SerialNo.Trim(),
+                LotNumber: string.IsNullOrWhiteSpace(shipLine.LotNumber) ? null : shipLine.LotNumber.Trim(),
+                ConsumeReservation: true);
+        }
+
         public Task<IEnumerable<dynamic>> GetAllAsync(Guid? organizationId = null, int top = 100) => _repo.GetAllAsync(organizationId, top);
 
         public Task<OrderPagedResult> GetPagedAsync(
@@ -738,6 +799,8 @@ namespace OrderService.Services
             saga.Advance("RESERVE_INVENTORY");
             try
             {
+                // GAP-P02: Chẩn bị trước toàn bộ dòng bán cần giữ chỗ và gọi 1 lần duy nhất /api/InventoryBalance/reserve-bulk (sắp xếp xác định chống Deadlock)
+                var pendingBulkReserves = new List<(ComputedOrderLine Line, Guid MsgId, decimal ReserveQty, decimal BaseQty, decimal ConvFactor)>();
                 foreach (var line in computedLines)
                 {
                     var convFactor = line.Raw.ConversionFactorSnapshot > 0 ? line.Raw.ConversionFactorSnapshot : 1m;
@@ -747,14 +810,12 @@ namespace OrderService.Services
 
                     if (isWebDeferred)
                     {
-                        // ERP-SPEC-004 (Deferred Reserve): Kênh WEB tạo ở trạng thái PENDING_CONFIRMATION, CHƯA giữ tồn kho!
                         preparedLines.Add((line, null, null, baseQty));
                         continue;
                     }
 
                     if (line.IsBuyback)
                     {
-                        // Thu mua / Thu đổi theo BuyPrice: giá thu mua chính là giá vốn đầu vào của dòng hàng
                         var buybackUnitCost = line.Raw.UnitCostSnapshot ?? line.Raw.UnitPrice;
                         preparedLines.Add((line, null, buybackUnitCost, baseQty));
                         continue;
@@ -762,60 +823,51 @@ namespace OrderService.Services
 
                     var reserveQty = Math.Round(baseQty, 3, MidpointRounding.AwayFromZero);
                     if (reserveQty <= 0) reserveQty = line.Raw.Qty;
-
                     var msgId = Guid.NewGuid();
-                    var res = await inventoryClient.PostAsJsonAsync("/api/InventoryBalance/reserve", new
-                    {
-                        messageId = msgId,
-                        sagaId = saga.SagaId,
-                        organizationId = request.OrganizationId,
-                        refNo = orderNo,
-                        warehouseRef = line.WarehouseRef,
-                        refLine = line.LineNumber,
-                        variantRef = line.Raw.VariantRef,
-                        skuCode = line.Raw.SkuCode,
-                        qty = reserveQty
-                    });
+                    pendingBulkReserves.Add((line, msgId, reserveQty, baseQty, convFactor));
+                }
 
-                    if (!res.IsSuccessStatusCode)
+                if (pendingBulkReserves.Count > 0)
+                {
+                    var bulkPayloads = pendingBulkReserves.Select(x => new BulkReserveLinePayload(
+                        x.MsgId, x.Line.WarehouseRef, x.Line.LineNumber, x.Line.Raw.VariantRef, x.Line.Raw.SkuCode, x.ReserveQty)).ToList();
+                    await ExecuteBulkReserveAsync(inventoryClient, saga.SagaId, orderNo, bulkPayloads);
+
+                    foreach (var item in pendingBulkReserves)
                     {
-                        var body = await res.Content.ReadAsStringAsync();
-                        throw new BusinessException($"Không thể giữ chỗ SKU {line.Raw.SkuCode} tại kho {line.WarehouseRef}: {body}", ErrorCodes.NotEnoughStock);
+                        reservedSuccess.Add((item.Line, item.MsgId, item.ReserveQty));
+
+                        var (serverUnitCost, serverMinSellingPrice) = await ResolveServerSideLineCostAndFloorAsync(
+                            invInternalClient,
+                            request.OrganizationId,
+                            request.BranchCode,
+                            request.Channel,
+                            item.Line.WarehouseRef,
+                            item.Line.Raw.VariantRef,
+                            tenantPricingPolicy.CostingMethod,
+                            item.ConvFactor);
+
+                        decimal? capturedUnitCost = serverUnitCost ?? item.Line.Raw.UnitCostSnapshot;
+
+                        var guard = CostLayerPricingEngine.EvaluateMarginGuard(
+                            unitPrice: item.Line.Raw.UnitPrice,
+                            qty: item.Line.Raw.Qty,
+                            lineDiscount: item.Line.Raw.LineDiscount,
+                            allocatedOrderDiscount: item.Line.AllocatedOrderDiscount,
+                            estimatedUnitCost: capturedUnitCost,
+                            minSellingPrice: serverMinSellingPrice,
+                            policy: tenantPricingPolicy.BelowCostPolicy,
+                            hasOverridePermission: hasBelowCostOverride,
+                            belowCostReason: request.BelowCostReason,
+                            revealCostInMessage: canViewCost);
+
+                        if (!guard.Allowed)
+                        {
+                            throw new BusinessException(guard.Message ?? "Giá bán vi phạm chính sách biên lợi nhuận.", guard.ErrorCode ?? ErrorCodes.ValidationError);
+                        }
+
+                        preparedLines.Add((item.Line, item.MsgId, capturedUnitCost, item.BaseQty));
                     }
-
-                    reservedSuccess.Add((line, msgId, reserveQty));
-
-                    // DEF-V7-002 & DEF-V7-003: Chốt giá vốn + Giá sàn MinSellingPrice + Chính sách Margin Guard 100% từ Server-Side!
-                    var (serverUnitCost, serverMinSellingPrice) = await ResolveServerSideLineCostAndFloorAsync(
-                        invInternalClient,
-                        request.OrganizationId,
-                        request.BranchCode,
-                        request.Channel,
-                        line.WarehouseRef,
-                        line.Raw.VariantRef,
-                        tenantPricingPolicy.CostingMethod,
-                        convFactor);
-
-                    decimal? capturedUnitCost = serverUnitCost ?? line.Raw.UnitCostSnapshot;
-
-                    var guard = CostLayerPricingEngine.EvaluateMarginGuard(
-                        unitPrice: line.Raw.UnitPrice,
-                        qty: line.Raw.Qty,
-                        lineDiscount: line.Raw.LineDiscount,
-                        allocatedOrderDiscount: line.AllocatedOrderDiscount,
-                        estimatedUnitCost: capturedUnitCost,
-                        minSellingPrice: serverMinSellingPrice,
-                        policy: tenantPricingPolicy.BelowCostPolicy,
-                        hasOverridePermission: hasBelowCostOverride,
-                        belowCostReason: request.BelowCostReason,
-                        revealCostInMessage: canViewCost);
-
-                    if (!guard.Allowed)
-                    {
-                        throw new BusinessException(guard.Message ?? "Giá bán vi phạm chính sách biên lợi nhuận.", guard.ErrorCode ?? ErrorCodes.ValidationError);
-                    }
-
-                    preparedLines.Add((line, msgId, capturedUnitCost, baseQty));
                 }
 
                 var saleLines = computedLines.Where(l => !l.IsBuyback).ToList();
@@ -1269,17 +1321,27 @@ namespace OrderService.Services
                     if (issueBaseQty <= 0m) issueBaseQty = shipLine.ShipQty;
 
                     var issueMsgId = Guid.NewGuid();
+                    var issuePayload = BuildIssueRequestPayload(
+                        issueMsgId,
+                        (string)order.OrderNo,
+                        (string)ordLine.WarehouseRef,
+                        (int)ordLine.LineNumber,
+                        (Guid)ordLine.VariantRef,
+                        issueBaseQty,
+                        request.CostingMethodOverride,
+                        shipLine);
                     var res = await inventoryClient.PostAsJsonAsync("/api/InventoryBalance/issue", new
                     {
-                        messageId = issueMsgId,
-                        refNo = (string)order.OrderNo,
-                        warehouseRef = (string)ordLine.WarehouseRef,
-                        refLine = (int)ordLine.LineNumber,
-                        variantRef = (Guid)ordLine.VariantRef,
-                        qty = issueBaseQty,
-                        costingMethodOverride = request.CostingMethodOverride,
-                        serialNo = shipLine.SerialNo,
-                        consumeReservation = true
+                        messageId = issuePayload.MessageId,
+                        refNo = issuePayload.RefNo,
+                        warehouseRef = issuePayload.WarehouseRef,
+                        refLine = issuePayload.RefLine,
+                        variantRef = issuePayload.VariantRef,
+                        qty = issuePayload.Qty,
+                        costingMethodOverride = issuePayload.CostingMethodOverride,
+                        serialNo = issuePayload.SerialNo,
+                        lotNumber = issuePayload.LotNumber,
+                        consumeReservation = issuePayload.ConsumeReservation
                     });
 
                     if (!res.IsSuccessStatusCode)

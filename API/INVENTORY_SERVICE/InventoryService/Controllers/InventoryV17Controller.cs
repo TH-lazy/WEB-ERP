@@ -79,7 +79,7 @@ namespace InventoryService.Controllers
         }
 
         [HttpPost("api/InventoryBalance/reserve-bulk")]
-        [Authorize(Policy = "inventory.stock.adjust")]
+        [Authorize]
         public async Task<IActionResult> ReserveBulk([FromBody] BulkReserveRequest req)
         {
             // DEF-V17-009: Bắt buộc kiểm tra OrganizationId và Warehouse Data Scope cho từng dòng giữ chỗ

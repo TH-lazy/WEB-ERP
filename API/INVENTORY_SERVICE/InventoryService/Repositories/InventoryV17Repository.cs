@@ -36,6 +36,7 @@ namespace InventoryService.Repositories
             p.Add("@OrganizationId", organizationId, DbType.Guid);
             p.Add("@RefNo", req.RefNo);
             p.Add("@Lines", tvp.AsTableValuedParameter("inv.tt_ReserveLine"));
+            p.Add("@SagaId", req.SagaId, DbType.Guid);
 
             using var conn = _db.CreateConnection();
             return await conn.QueryFirstOrDefaultAsync<dynamic>(

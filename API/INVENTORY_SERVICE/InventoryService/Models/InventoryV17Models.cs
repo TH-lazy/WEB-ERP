@@ -14,6 +14,7 @@ namespace InventoryService.Models
 
     public sealed class BulkReserveRequest
     {
+        public Guid? SagaId { get; set; }
         [Required] public string RefNo { get; set; } = string.Empty;
         [Required, MinLength(1)] public List<BulkReserveLineDto> Lines { get; set; } = new();
     }

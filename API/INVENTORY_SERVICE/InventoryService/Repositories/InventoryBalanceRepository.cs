@@ -114,6 +114,7 @@ namespace InventoryService.Repositories
             parameters.Add("@Qty", request.Qty, DbType.Decimal);
             parameters.Add("@CostingMethodOverride", string.IsNullOrWhiteSpace(request.CostingMethodOverride) ? null : request.CostingMethodOverride.Trim().ToUpperInvariant(), DbType.String);
             parameters.Add("@SerialNo", string.IsNullOrWhiteSpace(request.SerialNo) ? null : request.SerialNo.Trim(), DbType.String);
+            parameters.Add("@LotNumber", string.IsNullOrWhiteSpace(request.LotNumber) ? null : request.LotNumber.Trim(), DbType.String);
             parameters.Add("@ConsumeReservation", request.ConsumeReservation, DbType.Boolean);
 
             using IDbConnection connection = _context.CreateConnection();
