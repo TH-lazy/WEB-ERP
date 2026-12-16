@@ -27,4 +27,9 @@ export const accountingService = {
     apiRequest('/api/accounting/fx/rates', { method: 'POST', body: JSON.stringify(payload) }),
   runFxRevaluation: (payload) =>
     apiRequest('/api/accounting/fx/revaluate', { method: 'POST', body: JSON.stringify(payload) }),
+  getFixedAssets: () => apiRequest('/api/accounting/fixed-assets'),
+  registerFixedAsset: (payload) =>
+    apiRequest('/api/accounting/fixed-assets', { method: 'POST', body: JSON.stringify(payload) }),
+  runMonthlyDepreciation: (payload) =>
+    apiRequest('/api/accounting/fixed-assets/depreciation/run', { method: 'POST', body: JSON.stringify(payload) }),
 };

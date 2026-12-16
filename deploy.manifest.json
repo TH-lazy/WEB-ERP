@@ -89,7 +89,9 @@
     "SQL/Func/25_V19_MultiCurrency_Fx_Procedures.sql",
     "SQL/Table/39_V19_MigrationHistory_And_Cleanup.sql",
     "SQL/Table/40_V19_Partitioning_Archiving_Pii.sql",
-    "SQL/Func/26_V19_DataLifecycle_Pii_Procedures.sql"
+    "SQL/Func/26_V19_DataLifecycle_Pii_Procedures.sql",
+    "SQL/Table/41_V20_FixedAssets.sql",
+    "SQL/Func/27_V20_FixedAssets_Procedures.sql"
   ],
   "services": [
     {

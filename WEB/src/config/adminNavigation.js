@@ -548,6 +548,17 @@ export const ADMIN_DOMAIN_GROUPS = [
         keywords: 'so cai ke toan gl pnl but toan kep tt200 phieu thu chi khoa ky',
       },
       {
+        id: 'accounting-fixed-assets',
+        label: 'Tài sản Cố định & Khấu hao (211/214)',
+        path: '/admin/accounting/fixed-assets',
+        routePath: 'accounting/fixed-assets',
+        icon: Layers,
+        legacyGroup: 'REPORT',
+        permission: 'accounting.ledger.view',
+        requiredFeature: 'MODULE_ACCOUNTING',
+        keywords: 'tai san co dinh khau hao 211 214 thanh ly fixed asset',
+      },
+      {
         id: 'reports-closing',
         label: 'Kết ca ngày',
         path: '/admin/reports/closing',
