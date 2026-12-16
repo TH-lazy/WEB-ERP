@@ -1,6 +1,8 @@
 using CrmService.Data;
 using CrmService.Repositories;
 using CrmService.Services;
+using CrmService.Workers;
+using ERP.BuildingBlocks.Caching;
 using ERP.BuildingBlocks.Middleware;
 using ERP.BuildingBlocks.Security.Authorization;
 using ERP.BuildingBlocks.Tenancy;
@@ -15,10 +17,13 @@ builder.Services.AddCors(o => o.AddPolicy("AllowFrontend", p =>
      .AllowAnyHeader().AllowAnyMethod().WithExposedHeaders("X-Correlation-Id")));
 
 builder.Services.AddErpSecurity(builder.Configuration);
+builder.Services.AddErpDistributedCache(builder.Configuration);
 
 builder.Services.AddSingleton<CrmDbContext>();
 builder.Services.AddScoped<CrmRepository>();
 builder.Services.AddScoped<CrmAppService>();
+builder.Services.AddScoped<CreditAndDunningAppService>();
+builder.Services.AddHostedService<DunningSchedulerWorker>();
 
 var app = builder.Build();
 app.UseMiddleware<CorrelationIdMiddleware>();

@@ -100,4 +100,10 @@ export const purchaseService = {
       body: { approvalNote },
     });
   },
+
+  async getApAging(asOfDate = '') {
+    const q = asOfDate ? `?asOfDate=${encodeURIComponent(asOfDate)}` : '';
+    const res = await apiRequest(`/api/suppliers/reports/ap-aging${q}`);
+    return Array.isArray(res?.data) ? res.data : [];
+  },
 };

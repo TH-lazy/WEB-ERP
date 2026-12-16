@@ -55,6 +55,20 @@ namespace OrderService.Services
             _v17Repo = v17Repo;
         }
 
+        public static void EnsureCreditLimitAllowed(
+            decimal creditLimit,
+            decimal currentOpenDebt,
+            decimal newOrderTotal,
+            bool isCreditFrozen,
+            bool hasManagerOverride = false)
+        {
+            if (hasManagerOverride) return;
+            if (isCreditFrozen)
+                throw new BusinessException("ERR_CREDIT_FROZEN: Khách hàng đang bị tạm khóa tín dụng do quá hạn thanh toán.");
+            if (creditLimit > 0m && currentOpenDebt + newOrderTotal > creditLimit)
+                throw new BusinessException($"ERR_CREDIT_LIMIT_EXCEEDED: Công nợ dự kiến ({currentOpenDebt + newOrderTotal:N0}) vượt hạn mức tín dụng ({creditLimit:N0}).");
+        }
+
         /// <summary>
         /// V17.0 P0 Security (DEF-V17-004): Luôn xác thực & ghi đè đơn giá từ ProductService server-side theo cơ chế FAIL-CLOSED
         /// cho đơn Web/Khách hàng:

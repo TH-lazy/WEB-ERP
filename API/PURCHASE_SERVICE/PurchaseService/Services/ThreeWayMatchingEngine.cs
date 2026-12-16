@@ -228,4 +228,14 @@ public sealed class ThreeWayMatchingAppService
         var total = await multi.ReadFirstOrDefaultAsync<int>();
         return new PagedResult<dynamic> { Items = items, TotalCount = total, Page = p, PageSize = ps };
     }
+
+    public async Task<List<dynamic>> GetApAgingReportAsync(Guid orgId, DateTime? asOfDate)
+    {
+        using var conn = _db.CreateConnection();
+        var rows = await conn.QueryAsync<dynamic>(
+            "pur.usp_Report_ApAging",
+            new { OrganizationId = orgId, AsOfDate = asOfDate?.Date },
+            commandType: CommandType.StoredProcedure);
+        return rows.ToList();
+    }
 }

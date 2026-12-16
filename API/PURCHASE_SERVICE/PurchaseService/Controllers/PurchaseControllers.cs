@@ -113,6 +113,15 @@ namespace PurchaseService.Controllers
             var res = await _threeWay.ApproveVarianceAsync(orgId, vendorInvoiceId, User.Identity?.Name ?? "manager", request?.ApprovalNote);
             return Ok(ApiResponse<object>.Ok(res ?? new { }, "Đã phê duyệt chênh lệch 3-Way Matching và mở công nợ AP."));
         }
+
+        [HttpGet("reports/ap-aging")]
+        [Authorize(Policy = "purchase.ap.view")]
+        public async Task<IActionResult> GetApAging([FromQuery] DateTime? asOfDate = null)
+        {
+            var orgId = _tenant.OrganizationId ?? throw new UnauthorizedAccessException("Thiếu OrganizationId.");
+            var rows = await _threeWay.GetApAgingReportAsync(orgId, asOfDate);
+            return Ok(ApiResponse<object>.Ok(rows, "Lấy báo cáo tuổi nợ phải trả AP thành công."));
+        }
     }
 
     [ApiController]
