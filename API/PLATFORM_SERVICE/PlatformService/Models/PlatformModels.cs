@@ -39,6 +39,7 @@ namespace PlatformService.Models
         public string Decision { get; set; } = "APPROVE";
         public string? Actor { get; set; }
         public string? Comment { get; set; }
+        public string? ApproverRolesCsv { get; set; }
     }
 
     public class StoredFileDto

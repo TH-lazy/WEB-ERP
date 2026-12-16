@@ -117,6 +117,15 @@ namespace PurchaseService.Services
             return res;
         }
 
+        public static void EnsurePoCanReceiveGoods(string? poStatus)
+        {
+            var norm = (poStatus ?? string.Empty).Trim().ToUpperInvariant();
+            if (norm == "PENDING_APPROVAL")
+                throw new ConflictException("Đơn mua hàng (PO) đang chờ phê duyệt ngưỡng giá trị — không thể nhập kho (GRN) trước khi được duyệt.");
+            if (norm is "REJECTED" or "CANCELLED" or "CLOSED")
+                throw new ConflictException($"Đơn mua hàng (PO) ở trạng thái '{norm}' — không thể nhập kho.");
+        }
+
         public Task<dynamic> RecordPoReceiptAsync(RecordPoReceiptRequest req)
         {
             if (req == null) throw new BusinessException("Payload nhập kho PO không được null.");
