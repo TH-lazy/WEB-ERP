@@ -82,6 +82,7 @@ const OrderQuarantinePage = lazy(() => import('./modules/sales/pages/OrderQuaran
 const RmaAssemblyPage = lazy(() => import('./modules/inventory/pages/RmaAssemblyPage'));
 const StaffShiftsAttendancePage = lazy(() => import('./modules/system/pages/StaffShiftsAttendancePage'));
 const FixedAssetsPage = lazy(() => import('./modules/accounting/pages/FixedAssetsPage'));
+const ManufacturingWorkOrdersPage = lazy(() => import('./modules/inventory/pages/ManufacturingWorkOrdersPage'));
 
 // Ánh xạ 1-1 component với Single Source of Truth (ADMIN_ROUTE_DEFINITIONS -> 0 RBAC Drift!)
 const ROUTE_COMPONENT_MAP = {
@@ -132,6 +133,7 @@ const ROUTE_COMPONENT_MAP = {
   'platform/workflows': <WorkflowFilesPage />,
   'print/center': <PrintCenterPage />,
   'inventory/rma-assembly': <RmaAssemblyPage />,
+  'inventory/manufacturing': <ManufacturingWorkOrdersPage />,
   'system/staff-shifts': <StaffShiftsAttendancePage />,
   'system/settings': <Settings />,
   'settings/terminology': <TerminologyManagementPage />,

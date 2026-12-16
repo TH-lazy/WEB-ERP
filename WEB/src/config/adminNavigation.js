@@ -559,6 +559,16 @@ export const ADMIN_DOMAIN_GROUPS = [
         keywords: 'tai san co dinh khau hao 211 214 thanh ly fixed asset',
       },
       {
+        id: 'inventory-manufacturing',
+        label: 'Sản xuất (MRP, Lệnh SX & WIP 154)',
+        path: '/admin/inventory/manufacturing',
+        routePath: 'inventory/manufacturing',
+        icon: Layers,
+        legacyGroup: 'MANAGE',
+        permission: 'inventory.stock.view',
+        keywords: 'san xuat mrp work order wip 154 phe pham thanh pham 155',
+      },
+      {
         id: 'reports-closing',
         label: 'Kết ca ngày',
         path: '/admin/reports/closing',

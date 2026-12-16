@@ -91,7 +91,9 @@
     "SQL/Table/40_V19_Partitioning_Archiving_Pii.sql",
     "SQL/Func/26_V19_DataLifecycle_Pii_Procedures.sql",
     "SQL/Table/41_V20_FixedAssets.sql",
-    "SQL/Func/27_V20_FixedAssets_Procedures.sql"
+    "SQL/Func/27_V20_FixedAssets_Procedures.sql",
+    "SQL/Table/42_V20_Manufacturing_Mrp.sql",
+    "SQL/Func/28_V20_Manufacturing_Procedures.sql"
   ],
   "services": [
     {

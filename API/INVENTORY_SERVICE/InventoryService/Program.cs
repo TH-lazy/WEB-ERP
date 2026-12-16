@@ -64,6 +64,7 @@ builder.Services.AddScoped<InventoryBalanceRepository>();
 builder.Services.AddScoped<InventoryV17Repository>();
 builder.Services.AddScoped<InventoryBalanceService>();
 builder.Services.AddScoped<InventoryV17AppService>();
+builder.Services.AddScoped<ManufacturingAppService>();
 builder.Services.AddHostedService<InventoryOutboxRelayWorker>();
 builder.Services.AddHostedService<OrphanReservationSweeperWorker>();
 
