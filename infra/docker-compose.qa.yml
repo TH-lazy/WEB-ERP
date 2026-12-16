@@ -1,0 +1,84 @@
+# ERP ELITE V18.0 - Isolated QA Infrastructure Stack (SQL Server + Redis + RabbitMQ + k6 + Playwright)
+# Usage:
+#   $env:QA_SQL_SA_PASSWORD = "<strong-ephemeral-qa-password>"
+#   docker compose -f infra/docker-compose.qa.yml up -d
+# Never reuse production or shared ADMIN credentials.
+services:
+  sqlserver-qa:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    container_name: erp-elite-sqlserver-qa
+    environment:
+      ACCEPT_EULA: "Y"
+      MSSQL_PID: "Developer"
+      MSSQL_SA_PASSWORD: "${QA_SQL_SA_PASSWORD:?Set QA_SQL_SA_PASSWORD in environment}"
+    ports:
+      - "14339:1433"
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P \"$${MSSQL_SA_PASSWORD}\" -C -Q \"SELECT 1\" || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    networks:
+      - erp-qa-net
+
+  redis-qa:
+    image: redis:7-alpine
+    container_name: erp-elite-redis-qa
+    ports:
+      - "6389:6379"
+    command: ["redis-server", "--appendonly", "no"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+    networks:
+      - erp-qa-net
+
+  rabbitmq-qa:
+    image: rabbitmq:3.13-management-alpine
+    container_name: erp-elite-rabbitmq-qa
+    environment:
+      RABBITMQ_DEFAULT_USER: "${QA_RABBITMQ_USER:-erp_qa}"
+      RABBITMQ_DEFAULT_PASS: "${QA_RABBITMQ_PASS:?Set QA_RABBITMQ_PASS in environment}"
+    ports:
+      - "5679:5672"
+      - "15679:15672"
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+    networks:
+      - erp-qa-net
+
+  k6-runner:
+    image: grafana/k6:0.54.0
+    container_name: erp-elite-k6-qa
+    profiles: ["perf"]
+    volumes:
+      - ../QA/automation/perf:/scripts:ro
+      - ../QA/reports:/reports
+    environment:
+      ERP_BASE_URL: "${QA_ERP_BASE_URL:-http://host.docker.internal:5100}"
+    entrypoint: ["k6", "run", "/scripts/k6-erp-enterprise-suite.js"]
+    networks:
+      - erp-qa-net
+
+  playwright-runner:
+    image: mcr.microsoft.com/playwright:v1.49.0-noble
+    container_name: erp-elite-playwright-qa
+    profiles: ["e2e"]
+    working_dir: /workspace
+    volumes:
+      - ..:/workspace
+    environment:
+      ERP_BASE_URL: "${QA_ERP_BASE_URL:-http://host.docker.internal:5100}"
+      ERP_WEB_URL: "${QA_ERP_WEB_URL:-http://host.docker.internal:5173}"
+    command: ["node", "QA/automation/playwright-runner/run-playwright-scenario.mjs", "erp-v17-themes-showcase-blindcount"]
+    networks:
+      - erp-qa-net
+
+networks:
+  erp-qa-net:
+    driver: bridge
