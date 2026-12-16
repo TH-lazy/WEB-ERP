@@ -23,6 +23,7 @@ builder.Services.AddSingleton<CrmDbContext>();
 builder.Services.AddScoped<CrmRepository>();
 builder.Services.AddScoped<CrmAppService>();
 builder.Services.AddScoped<CreditAndDunningAppService>();
+builder.Services.AddScoped<PiiComplianceAppService>();
 builder.Services.AddHostedService<DunningSchedulerWorker>();
 
 var app = builder.Build();
