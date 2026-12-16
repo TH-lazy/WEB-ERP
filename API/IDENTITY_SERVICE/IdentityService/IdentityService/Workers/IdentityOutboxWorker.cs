@@ -27,6 +27,15 @@ namespace IdentityService.Workers
                 try
                 {
                     using var scope = _scopeFactory.CreateScope();
+                    var lockProvider = scope.ServiceProvider.GetService<IDistributedLockProvider>();
+                    await using var lease = lockProvider != null
+                        ? await lockProvider.TryAcquireAsync("lock:worker:identity-outbox", TimeSpan.FromSeconds(25), stoppingToken)
+                        : null;
+                    if (lockProvider != null && lease == null)
+                    {
+                        await Task.Delay(TimeSpan.FromSeconds(10), stoppingToken);
+                        continue;
+                    }
                     var repo = scope.ServiceProvider.GetRequiredService<AuthRepository>();
                     var publisher = scope.ServiceProvider.GetRequiredService<IEventBusPublisher>();
                     var cache = scope.ServiceProvider.GetRequiredService<IAppCacheService>();

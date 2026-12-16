@@ -41,6 +41,15 @@ namespace OrderService.Workers
                 try
                 {
                     using var scope = _scopeFactory.CreateScope();
+                    var lockProvider = scope.ServiceProvider.GetService<ERP.BuildingBlocks.Caching.IDistributedLockProvider>();
+                    await using var lease = lockProvider != null
+                        ? await lockProvider.TryAcquireAsync("lock:worker:order-expiration", TimeSpan.FromSeconds(55), stoppingToken)
+                        : null;
+                    if (lockProvider != null && lease == null)
+                    {
+                        await Task.Delay(TimeSpan.FromSeconds(60), stoppingToken);
+                        continue;
+                    }
                     var repo = scope.ServiceProvider.GetRequiredService<OrderRepository>();
                     var orderService = scope.ServiceProvider.GetRequiredService<OrderAppService>();
 
@@ -387,6 +396,15 @@ namespace OrderService.Workers
                 try
                 {
                     using var scope = _scopeFactory.CreateScope();
+                    var lockProvider = scope.ServiceProvider.GetService<ERP.BuildingBlocks.Caching.IDistributedLockProvider>();
+                    await using var lease = lockProvider != null
+                        ? await lockProvider.TryAcquireAsync("lock:worker:order-outbox", TimeSpan.FromSeconds(25), stoppingToken)
+                        : null;
+                    if (lockProvider != null && lease == null)
+                    {
+                        await Task.Delay(TimeSpan.FromSeconds(15), stoppingToken);
+                        continue;
+                    }
                     var repo = scope.ServiceProvider.GetRequiredService<OrderRepository>();
                     var publisher = scope.ServiceProvider.GetRequiredService<IEventBusPublisher>();
                     var httpFactory = scope.ServiceProvider.GetService<IHttpClientFactory>();

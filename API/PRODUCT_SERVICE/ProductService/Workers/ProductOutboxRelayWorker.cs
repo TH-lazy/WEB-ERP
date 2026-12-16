@@ -86,6 +86,15 @@ public sealed class ProductOutboxRelayWorker : BackgroundService
             try
             {
                 using var scope = _scopeFactory.CreateScope();
+                var lockProvider = scope.ServiceProvider.GetService<ERP.BuildingBlocks.Caching.IDistributedLockProvider>();
+                await using var lease = lockProvider != null
+                    ? await lockProvider.TryAcquireAsync("lock:worker:product-outbox", TimeSpan.FromSeconds(25), stoppingToken)
+                    : null;
+                if (lockProvider != null && lease == null)
+                {
+                    await Task.Delay(TimeSpan.FromSeconds(20), stoppingToken);
+                    continue;
+                }
                 var db = scope.ServiceProvider.GetRequiredService<CatalogDbContext>();
                 var publisher = scope.ServiceProvider.GetRequiredService<IEventBusPublisher>();
                 var httpFactory = scope.ServiceProvider.GetService<IHttpClientFactory>();

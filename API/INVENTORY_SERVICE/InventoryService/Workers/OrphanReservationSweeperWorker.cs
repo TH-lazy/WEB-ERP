@@ -55,6 +55,15 @@ public sealed class OrphanReservationSweeperWorker : BackgroundService
             try
             {
                 using var scope = _scopeFactory.CreateScope();
+                var lockProvider = scope.ServiceProvider.GetService<ERP.BuildingBlocks.Caching.IDistributedLockProvider>();
+                await using var lease = lockProvider != null
+                    ? await lockProvider.TryAcquireAsync("lock:worker:orphan-reservation-sweeper", TimeSpan.FromSeconds(55), stoppingToken)
+                    : null;
+                if (lockProvider != null && lease == null)
+                {
+                    await Task.Delay(TimeSpan.FromSeconds(60), stoppingToken);
+                    continue;
+                }
                 var db = scope.ServiceProvider.GetRequiredService<InventoryDbContext>();
                 using var conn = db.CreateConnection();
                 var swept = await conn.QueryFirstOrDefaultAsync<int>(
