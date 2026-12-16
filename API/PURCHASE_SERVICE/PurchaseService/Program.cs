@@ -16,10 +16,22 @@ builder.Services.AddCors(o => o.AddPolicy("AllowFrontend", p =>
 
 builder.Services.AddErpSecurity(builder.Configuration);
 
+builder.Services.AddHttpClient("AccountingApi", c =>
+{
+    c.BaseAddress = new Uri(builder.Configuration["Services:AccountingBaseUrl"] ?? "http://localhost:5108");
+    c.Timeout = TimeSpan.FromSeconds(10);
+});
+builder.Services.AddHttpClient("InventoryApi", c =>
+{
+    c.BaseAddress = new Uri(builder.Configuration["Services:InventoryBaseUrl"] ?? "http://localhost:5165");
+    c.Timeout = TimeSpan.FromSeconds(10);
+});
+
 builder.Services.AddSingleton<PurchaseDbContext>();
 builder.Services.AddScoped<PurchaseRepository>();
 builder.Services.AddScoped<PurchaseService.Controllers.PurchaseV17Repository>();
 builder.Services.AddScoped<PurchaseAppService>();
+builder.Services.AddScoped<PurchaseV17AppService>();
 
 var app = builder.Build();
 app.UseMiddleware<CorrelationIdMiddleware>();

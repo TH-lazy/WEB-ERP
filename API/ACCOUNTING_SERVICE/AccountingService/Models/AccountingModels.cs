@@ -67,4 +67,24 @@ namespace AccountingService.Models
         public string RestockType { get; set; } = "SELLABLE";
         public string RefundMethod { get; set; } = "BANK_TRANSFER";
     }
+
+    public class AccountingPurchaseReturnEvent
+    {
+        public Guid MessageId { get; set; } = Guid.NewGuid();
+        public Guid OrganizationId { get; set; }
+        public string ReturnNo { get; set; } = string.Empty;
+        public decimal InventoryAmount { get; set; }
+        public decimal VatAmount { get; set; }
+        public DateTime? EntryDate { get; set; }
+    }
+
+    public class AccountingLandedCostEvent
+    {
+        public Guid MessageId { get; set; } = Guid.NewGuid();
+        public Guid OrganizationId { get; set; }
+        public string ReferenceNo { get; set; } = string.Empty;
+        public decimal TotalCostAmount { get; set; }
+        public string CreditAccountCode { get; set; } = "331";
+        public DateTime? EntryDate { get; set; }
+    }
 }

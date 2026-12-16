@@ -131,5 +131,25 @@ namespace AccountingService.Controllers
             var res = await _service.HandleOrderReturnedEventAsync(evt);
             return Ok(ApiResponse<object>.Ok(res ?? new { }, "Đã hạch toán giảm trừ doanh thu & đảo giá vốn OrderReturned (Idempotent)."));
         }
+
+        [HttpPost("events/purchase-return")]
+        [Authorize(Policy = "internal.system")]
+        public async Task<IActionResult> OnPurchaseReturn([FromBody] AccountingPurchaseReturnEvent evt)
+        {
+            if (evt.OrganizationId == Guid.Empty && _tenant.OrganizationId.HasValue)
+                evt.OrganizationId = _tenant.OrganizationId.Value;
+            var res = await _service.HandlePurchaseReturnEventAsync(evt);
+            return Ok(ApiResponse<object>.Ok(res ?? new { }, "Đã hạch toán trả hàng NCC Nợ 331 / Có 156 + 1331 (Idempotent)."));
+        }
+
+        [HttpPost("events/landed-cost")]
+        [Authorize(Policy = "internal.system")]
+        public async Task<IActionResult> OnLandedCost([FromBody] AccountingLandedCostEvent evt)
+        {
+            if (evt.OrganizationId == Guid.Empty && _tenant.OrganizationId.HasValue)
+                evt.OrganizationId = _tenant.OrganizationId.Value;
+            var res = await _service.HandleLandedCostEventAsync(evt);
+            return Ok(ApiResponse<object>.Ok(res ?? new { }, "Đã hạch toán chi phí mua hàng Landed Cost Nợ 156 / Có 331 (Idempotent)."));
+        }
     }
 }

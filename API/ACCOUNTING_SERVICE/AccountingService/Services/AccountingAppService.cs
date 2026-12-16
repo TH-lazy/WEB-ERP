@@ -124,6 +124,24 @@ namespace AccountingService.Services
             return ExecSqlAsync(() => _repo.HandleOrderReturnedEventAsync(evt));
         }
 
+        public Task<dynamic?> HandlePurchaseReturnEventAsync(AccountingPurchaseReturnEvent evt)
+        {
+            if (evt == null || evt.OrganizationId == Guid.Empty)
+                throw new BusinessException("OrganizationId của sự kiện PurchaseReturn không hợp lệ.");
+            if (evt.InventoryAmount < 0 || evt.VatAmount < 0)
+                throw new BusinessException("Số tiền trả hàng NCC không hợp lệ.");
+            return ExecSqlAsync(() => _repo.HandlePurchaseReturnEventAsync(evt));
+        }
+
+        public Task<dynamic?> HandleLandedCostEventAsync(AccountingLandedCostEvent evt)
+        {
+            if (evt == null || evt.OrganizationId == Guid.Empty)
+                throw new BusinessException("OrganizationId của sự kiện LandedCost không hợp lệ.");
+            if (evt.TotalCostAmount <= 0)
+                throw new BusinessException("Tổng chi phí Landed Cost phải lớn hơn 0.");
+            return ExecSqlAsync(() => _repo.HandleLandedCostEventAsync(evt));
+        }
+
         public Task<IReadOnlyList<dynamic>> GetTrialBalanceAsync(Guid? organizationId, int days)
         {
             ValidateDaysRange(days);

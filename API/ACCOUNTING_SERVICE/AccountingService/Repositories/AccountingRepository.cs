@@ -161,6 +161,40 @@ namespace AccountingService.Repositories
                 commandType: CommandType.StoredProcedure);
         }
 
+        public async Task<dynamic?> HandlePurchaseReturnEventAsync(AccountingPurchaseReturnEvent evt)
+        {
+            using var conn = _db.CreateConnection();
+            return await conn.QueryFirstOrDefaultAsync<dynamic>(
+                "acc.usp_Event_PostPurchaseReturn",
+                new
+                {
+                    evt.MessageId,
+                    evt.OrganizationId,
+                    evt.ReturnNo,
+                    evt.InventoryAmount,
+                    evt.VatAmount,
+                    evt.EntryDate
+                },
+                commandType: CommandType.StoredProcedure);
+        }
+
+        public async Task<dynamic?> HandleLandedCostEventAsync(AccountingLandedCostEvent evt)
+        {
+            using var conn = _db.CreateConnection();
+            return await conn.QueryFirstOrDefaultAsync<dynamic>(
+                "acc.usp_Event_PostLandedCost",
+                new
+                {
+                    evt.MessageId,
+                    evt.OrganizationId,
+                    evt.ReferenceNo,
+                    evt.TotalCostAmount,
+                    evt.CreditAccountCode,
+                    evt.EntryDate
+                },
+                commandType: CommandType.StoredProcedure);
+        }
+
         public async Task<IReadOnlyList<dynamic>> GetTrialBalanceAsync(Guid? organizationId, int days)
         {
             using var conn = _db.CreateConnection();
