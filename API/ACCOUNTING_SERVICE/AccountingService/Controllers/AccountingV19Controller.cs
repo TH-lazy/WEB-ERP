@@ -94,17 +94,23 @@ public sealed class AccountingV19Controller : ControllerBase
     private readonly AccountingV19AppService _service;
     private readonly FxRevaluationAppService _fxService;
     private readonly BudgetControllingAppService _budgetService;
+    private readonly BankReconciliationAppService _bankService;
+    private readonly ConsolidationAppService _consolidationService;
     private readonly TenantContext _tenant;
 
     public AccountingV19Controller(
         AccountingV19AppService service,
         FxRevaluationAppService fxService,
         BudgetControllingAppService budgetService,
+        BankReconciliationAppService bankService,
+        ConsolidationAppService consolidationService,
         TenantContext tenant)
     {
         _service = service;
         _fxService = fxService;
         _budgetService = budgetService;
+        _bankService = bankService;
+        _consolidationService = consolidationService;
         _tenant = tenant;
     }
 
@@ -182,6 +188,38 @@ public sealed class AccountingV19Controller : ControllerBase
     public async Task<IActionResult> GetPnlByCostCenter([FromQuery] int days = 90)
     {
         var data = await _budgetService.GetPnlByCostCenterAsync(RequireOrgId(), days);
+        return Ok(new { data });
+    }
+
+    [HttpGet("bank-reconciliation/statements")]
+    [Authorize(Policy = "accounting.ledger.view")]
+    public async Task<IActionResult> GetBankStatements()
+    {
+        var data = await _bankService.GetStatementsAsync(RequireOrgId());
+        return Ok(new { data });
+    }
+
+    [HttpPost("bank-reconciliation/import-match")]
+    [Authorize(Policy = "accounting.ledger.post")]
+    public async Task<IActionResult> ImportBankStatement([FromBody] ImportBankStatementRequest req)
+    {
+        var data = await _bankService.ImportAndAutoMatchAsync(RequireOrgId(), req, CurrentActor());
+        return Ok(new { data });
+    }
+
+    [HttpGet("consolidation/trial-balance")]
+    [Authorize(Policy = "accounting.ledger.view")]
+    public async Task<IActionResult> GetConsolidatedTrialBalance([FromQuery] Guid? groupId = null, [FromQuery] int days = 90)
+    {
+        var data = await _consolidationService.GetConsolidatedTrialBalanceAsync(RequireOrgId(), groupId, days);
+        return Ok(new { data });
+    }
+
+    [HttpGet("consolidation/balance-sheet")]
+    [Authorize(Policy = "accounting.ledger.view")]
+    public async Task<IActionResult> GetConsolidatedBalanceSheet([FromQuery] Guid? groupId = null, [FromQuery] DateTime? asOfDate = null)
+    {
+        var data = await _consolidationService.GetConsolidatedBalanceSheetAsync(RequireOrgId(), groupId, asOfDate);
         return Ok(new { data });
     }
 }

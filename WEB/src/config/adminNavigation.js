@@ -570,6 +570,17 @@ export const ADMIN_DOMAIN_GROUPS = [
         keywords: 'ngan sach budget cost center profit center du an controlling',
       },
       {
+        id: 'accounting-bank-reconciliation',
+        label: 'Đối soát Ngân hàng 112 & Hợp nhất',
+        path: '/admin/accounting/bank-reconciliation',
+        routePath: 'accounting/bank-reconciliation',
+        icon: Scale,
+        legacyGroup: 'REPORT',
+        permission: 'accounting.ledger.view',
+        requiredFeature: 'MODULE_ACCOUNTING',
+        keywords: 'doi soat ngan hang sao ke 112 hop nhat tap doan consolidation',
+      },
+      {
         id: 'inventory-manufacturing',
         label: 'Sản xuất (MRP, Lệnh SX & WIP 154)',
         path: '/admin/inventory/manufacturing',

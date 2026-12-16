@@ -34,6 +34,8 @@ builder.Services.AddScoped<AccountingService.Controllers.AccountingV19AppService
 builder.Services.AddScoped<FxRevaluationAppService>();
 builder.Services.AddScoped<FixedAssetsAppService>();
 builder.Services.AddScoped<BudgetControllingAppService>();
+builder.Services.AddScoped<BankReconciliationAppService>();
+builder.Services.AddScoped<ConsolidationAppService>();
 
 var app = builder.Build();
 app.UseErpMetrics("accounting-service");
