@@ -19,10 +19,11 @@ function AccountingLedger() {
   const [journals, setJournals] = useState([]);
   const [trialBalance, setTrialBalance] = useState([]);
   const [pnl, setPnl] = useState(null);
-  // V17.0 VAS Accounting: Sổ quỹ OPEX, Khóa kỳ kế toán & Bảng Cân đối Kế toán
+  // V17.0 & V19.0 VAS Accounting: Sổ quỹ OPEX, Khóa kỳ kế toán, Bảng Cân đối & Lưu chuyển tiền tệ
   const [cashVouchers, setCashVouchers] = useState([]);
   const [periods, setPeriods] = useState([]);
   const [balanceSheet, setBalanceSheet] = useState([]);
+  const [cashFlow, setCashFlow] = useState([]);
   const [voucherForm, setVoucherForm] = useState({ voucherType: 'PAYMENT', paymentChannel: 'CASH', counterAccountCode: '642', categoryCode: 'RENT', amount: 5000000, counterpartyName: '', description: '' });
   const [periodForm, setPeriodForm] = useState({ periodYear: new Date().getFullYear(), periodMonth: new Date().getMonth() + 1, status: 'CLOSED', notes: '' });
 
@@ -39,7 +40,7 @@ function AccountingLedger() {
     setError('');
     try {
       const orgId = activeOrg?.organizationId;
-      const [accRes, jRes, tbRes, pnlRes, cvRes, perRes, bsRes] = await Promise.all([
+      const [accRes, jRes, tbRes, pnlRes, cvRes, perRes, bsRes, cfRes] = await Promise.all([
         accountingService.getAccounts(),
         accountingService.getJournals({ organizationId: orgId, page: 1, pageSize: 30 }),
         accountingService.getTrialBalance({ organizationId: orgId, days }),
@@ -47,6 +48,7 @@ function AccountingLedger() {
         v17Service.getCashVouchers('', 1, 25).catch(() => null),
         v17Service.getAccountingPeriods().catch(() => null),
         v17Service.getBalanceSheet().catch(() => null),
+        accountingService.getCashFlowDirect({ days }).catch(() => null),
       ]);
       setAccounts(toSafeArray(accRes?.data ?? accRes));
       const jData = jRes?.data || jRes || {};
@@ -56,6 +58,7 @@ function AccountingLedger() {
       setCashVouchers(toSafeArray(cvRes?.data?.items || cvRes?.data?.Items));
       setPeriods(toSafeArray(perRes?.data));
       setBalanceSheet(toSafeArray(bsRes?.data));
+      setCashFlow(toSafeArray(cfRes?.data));
     } catch (err) {
       setError(err?.message || 'Không tải được dữ liệu Sổ cái Kế toán (AccountingService :5108).');
     } finally {
@@ -133,6 +136,35 @@ function AccountingLedger() {
     }
   };
 
+  const handleAutoClose911 = async () => {
+    setError('');
+    setNotice('');
+    try {
+      await accountingService.autoClosePeriod911({
+        periodYear: Number(periodForm.periodYear),
+        periodMonth: Number(periodForm.periodMonth),
+      });
+      setNotice(`Đã chạy kết chuyển tự động TK 911 -> 421 cho kỳ ${periodForm.periodMonth}/${periodForm.periodYear}.`);
+      loadData();
+    } catch (err) {
+      setError(err?.message || 'Không thể kết chuyển tự động TK 911.');
+    }
+  };
+
+  const handleVoidJournal = async (je) => {
+    setError('');
+    setNotice('');
+    try {
+      await accountingService.voidJournalReverse(je.journalEntryId, {
+        reason: `Đảo bút toán ${je.entryNo} theo yêu cầu kế toán`,
+      });
+      setNotice(`Đã lập bút toán đảo cho ${je.entryNo}.`);
+      loadData();
+    } catch (err) {
+      setError(err?.message || 'Không thể đảo bút toán (kiểm tra trạng thái kỳ hoặc bút toán đã đảo).');
+    }
+  };
+
   return (
     <div className="page-container">
       <div className="page-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem' }}>
@@ -203,8 +235,11 @@ function AccountingLedger() {
         <button type="button" className={activeTab === 'balance' ? 'btn-primary' : 'btn-outline'} onClick={() => setActiveTab('balance')}>
           <Landmark size={15} /> Bảng Cân đối Kế toán
         </button>
+        <button type="button" className={activeTab === 'cashflow' ? 'btn-primary' : 'btn-outline'} onClick={() => setActiveTab('cashflow')}>
+          <Calculator size={15} /> Lưu chuyển Tiền tệ (Trực tiếp)
+        </button>
         <button type="button" className={activeTab === 'periods' ? 'btn-primary' : 'btn-outline'} onClick={() => setActiveTab('periods')}>
-          <Lock size={15} /> Khóa Kỳ Kế toán ({periods.length})
+          <Lock size={15} /> Khóa Kỳ &amp; Kết chuyển 911 ({periods.length})
         </button>
       </div>
 
@@ -227,6 +262,11 @@ function AccountingLedger() {
                     <div style={{ color: 'var(--success, #16a34a)', fontWeight: 600 }}>
                       <CheckCircle2 size={13} style={{ verticalAlign: 'middle' }} /> Cân đối Nợ/Có: {fmtVnd(je.totalDebit)}
                     </div>
+                    {je.sourceType !== 'VOID_REVERSAL' && (
+                      <button type="button" className="btn-outline" style={{ marginTop: 4, padding: '0.2rem 0.5rem', fontSize: '0.75rem' }} onClick={() => handleVoidJournal(je)}>
+                        Đảo bút toán
+                      </button>
+                    )}
                   </div>
                 </div>
                 <table className="data-table" style={{ width: '100%' }}>
@@ -376,9 +416,41 @@ function AccountingLedger() {
         </div>
       )}
 
+      {activeTab === 'cashflow' && (
+        <div className="card" style={{ padding: '1rem', overflowX: 'auto', maxWidth: 860 }}>
+          <h3 style={{ marginTop: 0 }}>Báo cáo Lưu chuyển Tiền tệ (Phương pháp Trực tiếp — TK 111/112)</h3>
+          <table className="data-table">
+            <thead>
+              <tr>
+                <th>Nhóm dòng tiền</th>
+                <th>Tài khoản tiền</th>
+                <th className="num-cell">Tiền thu vào</th>
+                <th className="num-cell">Tiền chi ra</th>
+                <th className="num-cell">Lưu chuyển thuần</th>
+              </tr>
+            </thead>
+            <tbody>
+              {cashFlow.length === 0 ? (
+                <tr><td colSpan={5} className="text-muted">Chưa có phát sinh dòng tiền trong giai đoạn đã chọn.</td></tr>
+              ) : (
+                cashFlow.map((row, idx) => (
+                  <tr key={`${row.CashFlowSection || row.cashFlowSection}-${row.CashAccountCode || row.cashAccountCode}-${idx}`}>
+                    <td><span className="badge badge-primary">{row.CashFlowSection || row.cashFlowSection}</span></td>
+                    <td><code>{row.CashAccountCode || row.cashAccountCode}</code></td>
+                    <td className="num-cell">{fmtVnd(row.CashInflow ?? row.cashInflow)}</td>
+                    <td className="num-cell">{fmtVnd(row.CashOutflow ?? row.cashOutflow)}</td>
+                    <td className="num-cell"><strong>{fmtVnd(row.NetCashFlow ?? row.netCashFlow)}</strong></td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      )}
+
       {activeTab === 'periods' && (
-        <div style={{ display: 'grid', gap: '1rem', maxWidth: 780 }}>
-          <form className="card" onSubmit={handleSetPeriodStatus} style={{ padding: '1rem', display: 'grid', gridTemplateColumns: '110px 110px 150px 1fr auto', gap: 8, alignItems: 'end' }}>
+        <div style={{ display: 'grid', gap: '1rem', maxWidth: 820 }}>
+          <form className="card" onSubmit={handleSetPeriodStatus} style={{ padding: '1rem', display: 'grid', gridTemplateColumns: '100px 100px 140px 1fr auto auto', gap: 8, alignItems: 'end' }}>
             <div className="input-field"><label>Năm</label><input type="number" value={periodForm.periodYear} onChange={(e) => setPeriodForm({ ...periodForm, periodYear: e.target.value })} /></div>
             <div className="input-field"><label>Tháng</label><input type="number" min="1" max="12" value={periodForm.periodMonth} onChange={(e) => setPeriodForm({ ...periodForm, periodMonth: e.target.value })} /></div>
             <div className="input-field"><label>Trạng thái</label>
@@ -390,6 +462,7 @@ function AccountingLedger() {
             </div>
             <div className="input-field"><label>Ghi chú</label><input value={periodForm.notes} onChange={(e) => setPeriodForm({ ...periodForm, notes: e.target.value })} placeholder="Chốt sổ báo cáo thuế tháng" /></div>
             <button type="submit" className="btn-primary"><Lock size={14} /> Cập nhật kỳ</button>
+            <button type="button" className="btn-outline" onClick={handleAutoClose911}><Calculator size={14} /> Kết chuyển 911</button>
           </form>
           <div className="card" style={{ padding: '1rem', overflowX: 'auto' }}>
             <table className="data-table">

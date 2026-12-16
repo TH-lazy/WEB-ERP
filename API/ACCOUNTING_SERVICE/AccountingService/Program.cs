@@ -27,8 +27,10 @@ builder.Services.AddErpSecurity(builder.Configuration);
 builder.Services.AddSingleton<AccountingDbContext>();
 builder.Services.AddScoped<AccountingRepository>();
 builder.Services.AddScoped<AccountingV17Repository>();
+builder.Services.AddScoped<AccountingService.Controllers.AccountingV19Repository>();
 builder.Services.AddScoped<AccountingAppService>();
 builder.Services.AddScoped<AccountingV17AppService>();
+builder.Services.AddScoped<AccountingService.Controllers.AccountingV19AppService>();
 
 var app = builder.Build();
 app.UseErpMetrics("accounting-service");

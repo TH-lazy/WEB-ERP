@@ -78,7 +78,9 @@
     "SQL/Table/33_V17_2_CustomerAddresses.sql",
     "SQL/Func/20_V17_2_Crm_Address_Procedures.sql",
     "SQL/Table/34_V18_EInvoice_And_Payments.sql",
-    "SQL/Func/21_V18_EInvoice_Procedures.sql"
+    "SQL/Func/21_V18_EInvoice_Procedures.sql",
+    "SQL/Table/35_V19_VasAccounting_Full.sql",
+    "SQL/Func/22_V19_VasAccounting_Procedures.sql"
   ],
   "services": [
     {

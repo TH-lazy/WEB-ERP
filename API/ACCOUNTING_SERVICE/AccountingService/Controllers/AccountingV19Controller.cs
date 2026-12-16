@@ -1,0 +1,130 @@
+using System.ComponentModel.DataAnnotations;
+using System.Data;
+using AccountingService.Data;
+using Dapper;
+using ERP.BuildingBlocks.Exceptions;
+using ERP.BuildingBlocks.Tenancy;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.Data.SqlClient;
+
+namespace AccountingService.Controllers;
+
+public sealed class VoidJournalRequest
+{
+    public DateTime? VoidDate { get; set; }
+    [Required, StringLength(300, MinimumLength = 3)] public string Reason { get; set; } = string.Empty;
+}
+
+public sealed class AutoClose911Request
+{
+    [Range(2020, 2100)] public int PeriodYear { get; set; }
+    [Range(1, 12)] public int PeriodMonth { get; set; }
+}
+
+public sealed class AccountingV19Repository
+{
+    private readonly AccountingDbContext _db;
+    public AccountingV19Repository(AccountingDbContext db) => _db = db;
+
+    public async Task<dynamic?> VoidJournalReverseAsync(Guid orgId, Guid journalEntryId, VoidJournalRequest req, string actor)
+    {
+        using var conn = _db.CreateConnection();
+        return await conn.QueryFirstOrDefaultAsync<dynamic>(
+            "acc.usp_Journal_VoidReverse",
+            new { OrganizationId = orgId, JournalEntryId = journalEntryId, VoidDate = req.VoidDate?.Date, req.Reason, Actor = actor },
+            commandType: CommandType.StoredProcedure);
+    }
+
+    public async Task<dynamic?> AutoClosePeriod911Async(Guid orgId, AutoClose911Request req, string actor)
+    {
+        using var conn = _db.CreateConnection();
+        return await conn.QueryFirstOrDefaultAsync<dynamic>(
+            "acc.usp_Period_AutoCloseTo911",
+            new { OrganizationId = orgId, req.PeriodYear, req.PeriodMonth, Actor = actor },
+            commandType: CommandType.StoredProcedure);
+    }
+
+    public async Task<List<dynamic>> GetCashFlowDirectAsync(Guid? orgId, int days)
+    {
+        using var conn = _db.CreateConnection();
+        var rows = await conn.QueryAsync<dynamic>(
+            "acc.usp_Report_CashFlowDirect",
+            new { OrganizationId = orgId, Days = Math.Clamp(days, 1, 3650) },
+            commandType: CommandType.StoredProcedure);
+        return rows.ToList();
+    }
+}
+
+public sealed class AccountingV19AppService
+{
+    private readonly AccountingV19Repository _repo;
+    public AccountingV19AppService(AccountingV19Repository repo) => _repo = repo;
+
+    private static Exception MapSql(SqlException ex)
+    {
+        if (ex.Number == 50012 || ex.Number == 50009) return new ConflictException(ex.Message, ex);
+        return SqlErrorMapper.TryMap(ex.Number, ex.Message, ex) ?? (Exception)ex;
+    }
+
+    public async Task<dynamic?> VoidJournalReverseAsync(Guid orgId, Guid journalEntryId, VoidJournalRequest req, string actor)
+    {
+        if (string.IsNullOrWhiteSpace(req.Reason))
+            throw new BusinessException("Lý do đảo bút toán là bắt buộc.");
+        try { return await _repo.VoidJournalReverseAsync(orgId, journalEntryId, req, actor); }
+        catch (SqlException ex) { throw MapSql(ex); }
+    }
+
+    public async Task<dynamic?> AutoClosePeriod911Async(Guid orgId, AutoClose911Request req, string actor)
+    {
+        try { return await _repo.AutoClosePeriod911Async(orgId, req, actor); }
+        catch (SqlException ex) { throw MapSql(ex); }
+    }
+
+    public Task<List<dynamic>> GetCashFlowDirectAsync(Guid? orgId, int days) =>
+        _repo.GetCashFlowDirectAsync(orgId, days);
+}
+
+[ApiController]
+[Route("api/accounting")]
+[Authorize]
+public sealed class AccountingV19Controller : ControllerBase
+{
+    private readonly AccountingV19AppService _service;
+    private readonly TenantContext _tenant;
+
+    public AccountingV19Controller(AccountingV19AppService service, TenantContext tenant)
+    {
+        _service = service;
+        _tenant = tenant;
+    }
+
+    private Guid RequireOrgId() =>
+        _tenant.OrganizationId ?? throw new UnauthorizedAccessException("Thiếu ngữ cảnh OrganizationId.");
+
+    private string CurrentActor() => User?.Identity?.Name ?? "ketoan";
+
+    [HttpPost("journals/{journalEntryId:guid}/void")]
+    [Authorize(Policy = "accounting.ledger.post")]
+    public async Task<IActionResult> VoidJournal(Guid journalEntryId, [FromBody] VoidJournalRequest req)
+    {
+        var data = await _service.VoidJournalReverseAsync(RequireOrgId(), journalEntryId, req, CurrentActor());
+        return Ok(new { data });
+    }
+
+    [HttpPost("periods/auto-close-911")]
+    [Authorize(Policy = "accounting.ledger.post")]
+    public async Task<IActionResult> AutoClosePeriod911([FromBody] AutoClose911Request req)
+    {
+        var data = await _service.AutoClosePeriod911Async(RequireOrgId(), req, CurrentActor());
+        return Ok(new { data });
+    }
+
+    [HttpGet("reports/cash-flow-direct")]
+    [Authorize(Policy = "accounting.ledger.view")]
+    public async Task<IActionResult> GetCashFlowDirect([FromQuery] int days = 90)
+    {
+        var data = await _service.GetCashFlowDirectAsync(_tenant.OrganizationId, days);
+        return Ok(new { data });
+    }
+}

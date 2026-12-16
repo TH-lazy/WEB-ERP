@@ -17,4 +17,9 @@ export const accountingService = {
   getTrialBalance: (params = {}) => apiRequest(`/api/accounting/reports/trial-balance${qs(params)}`),
   getIncomeStatement: (params = {}) => apiRequest(`/api/accounting/reports/income-statement${qs(params)}`),
   getDashboardPnlTrend: (params = {}) => apiRequest(`/api/accounting/reports/dashboard-pnl-trend${qs(params)}`),
+  getCashFlowDirect: (params = {}) => apiRequest(`/api/accounting/reports/cash-flow-direct${qs(params)}`),
+  voidJournalReverse: (journalEntryId, payload) =>
+    apiRequest(`/api/accounting/journals/${journalEntryId}/void`, { method: 'POST', body: JSON.stringify(payload) }),
+  autoClosePeriod911: (payload) =>
+    apiRequest('/api/accounting/periods/auto-close-911', { method: 'POST', body: JSON.stringify(payload) }),
 };
