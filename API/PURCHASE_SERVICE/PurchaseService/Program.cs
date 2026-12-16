@@ -32,6 +32,7 @@ builder.Services.AddScoped<PurchaseRepository>();
 builder.Services.AddScoped<PurchaseService.Controllers.PurchaseV17Repository>();
 builder.Services.AddScoped<PurchaseAppService>();
 builder.Services.AddScoped<PurchaseV17AppService>();
+builder.Services.AddScoped<ThreeWayMatchingAppService>();
 
 var app = builder.Build();
 app.UseMiddleware<CorrelationIdMiddleware>();

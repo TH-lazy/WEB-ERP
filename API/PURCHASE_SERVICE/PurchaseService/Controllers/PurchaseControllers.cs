@@ -12,11 +12,13 @@ namespace PurchaseService.Controllers
     public class SuppliersController : ControllerBase
     {
         private readonly PurchaseAppService _service;
+        private readonly ThreeWayMatchingAppService _threeWay;
         private readonly TenantContext _tenant;
 
-        public SuppliersController(PurchaseAppService service, TenantContext tenant)
+        public SuppliersController(PurchaseAppService service, ThreeWayMatchingAppService threeWay, TenantContext tenant)
         {
             _service = service;
+            _threeWay = threeWay;
             _tenant = tenant;
         }
 
@@ -83,6 +85,33 @@ namespace PurchaseService.Controllers
         {
             var res = await _service.PaySupplierDebtAsync(supplierDebtId, request);
             return Ok(ApiResponse<object>.Ok(res, "Thanh toán công nợ phải trả NCC thành công."));
+        }
+
+        [HttpGet("vendor-invoices")]
+        [Authorize(Policy = "purchase.ap.view")]
+        public async Task<IActionResult> GetVendorInvoices([FromQuery] string? matchStatus = null, [FromQuery] int page = 1, [FromQuery] int pageSize = 25)
+        {
+            var orgId = _tenant.OrganizationId ?? throw new UnauthorizedAccessException("Thiếu OrganizationId.");
+            var paged = await _threeWay.GetVendorInvoicesPagedAsync(orgId, matchStatus, page, pageSize);
+            return Ok(ApiResponse<PagedResult<dynamic>>.Ok(paged, "Lấy danh sách hóa đơn NCC (3-Way Matching) thành công."));
+        }
+
+        [HttpPost("vendor-invoices")]
+        [Authorize(Policy = "purchase.orders.create")]
+        public async Task<IActionResult> CreateVendorInvoice([FromBody] CreateVendorInvoiceRequest request)
+        {
+            var orgId = _tenant.OrganizationId ?? throw new UnauthorizedAccessException("Thiếu OrganizationId.");
+            var res = await _threeWay.CreateAndMatchVendorInvoiceAsync(orgId, request, User.Identity?.Name ?? "buyer");
+            return Ok(ApiResponse<object>.Ok(res, "Đã thực hiện đối chiếu 3 chiều PO - GRN - Hóa đơn NCC."));
+        }
+
+        [HttpPost("vendor-invoices/{vendorInvoiceId:guid}/approve-variance")]
+        [Authorize(Policy = "purchase.ap.pay")]
+        public async Task<IActionResult> ApproveVendorInvoiceVariance(Guid vendorInvoiceId, [FromBody] ApproveVendorInvoiceVarianceRequest? request)
+        {
+            var orgId = _tenant.OrganizationId ?? throw new UnauthorizedAccessException("Thiếu OrganizationId.");
+            var res = await _threeWay.ApproveVarianceAsync(orgId, vendorInvoiceId, User.Identity?.Name ?? "manager", request?.ApprovalNote);
+            return Ok(ApiResponse<object>.Ok(res ?? new { }, "Đã phê duyệt chênh lệch 3-Way Matching và mở công nợ AP."));
         }
     }
 

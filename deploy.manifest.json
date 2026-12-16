@@ -80,7 +80,9 @@
     "SQL/Table/34_V18_EInvoice_And_Payments.sql",
     "SQL/Func/21_V18_EInvoice_Procedures.sql",
     "SQL/Table/35_V19_VasAccounting_Full.sql",
-    "SQL/Func/22_V19_VasAccounting_Procedures.sql"
+    "SQL/Func/22_V19_VasAccounting_Procedures.sql",
+    "SQL/Table/36_V19_ThreeWayMatching.sql",
+    "SQL/Func/23_V19_ThreeWayMatching_Procedures.sql"
   ],
   "services": [
     {

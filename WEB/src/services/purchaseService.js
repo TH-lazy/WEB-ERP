@@ -82,4 +82,22 @@ export const purchaseService = {
       body: { payAmount, paymentMethod, referenceNo },
     });
   },
+
+  async getVendorInvoices(matchStatus = '', page = 1, pageSize = 25) {
+    const p = new URLSearchParams({ page: String(page), pageSize: String(pageSize) });
+    if (matchStatus) p.set('matchStatus', matchStatus);
+    const res = await apiRequest(`/api/suppliers/vendor-invoices?${p.toString()}`);
+    return res?.data ?? { items: [], page: 1, pageSize, totalCount: 0, totalPages: 0 };
+  },
+
+  createVendorInvoice(payload) {
+    return apiRequest('/api/suppliers/vendor-invoices', { method: 'POST', body: payload });
+  },
+
+  approveVendorInvoiceVariance(vendorInvoiceId, approvalNote = '') {
+    return apiRequest(`/api/suppliers/vendor-invoices/${encodeURIComponent(vendorInvoiceId)}/approve-variance`, {
+      method: 'POST',
+      body: { approvalNote },
+    });
+  },
 };
