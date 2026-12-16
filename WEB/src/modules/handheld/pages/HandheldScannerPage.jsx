@@ -4,6 +4,7 @@ import { useTenantAuth } from '../../../context/TenantAuthContext';
 import { catalogService } from '../../../services/catalogService';
 import { inventoryService } from '../../../services/inventoryService';
 import { safeStorageGetJson, safeStorageSet } from '../../../utils/safeStorage';
+import { syncHandheldQueue } from './handheldSyncQueue';
 
 const OFFLINE_QUEUE_KEY = 'erp_elite_handheld_offline_queue_v1';
 
@@ -121,26 +122,16 @@ function HandheldScannerPage() {
     if (pending.length === 0 || syncing) return;
     setSyncing(true);
     setStatusMsg('');
-    let syncedCount = 0;
-    let lastError = '';
-    const updated = [...queue];
     try {
-      for (let i = 0; i < updated.length; i++) {
-        if (updated[i].synced) continue;
-        try {
-          await inventoryService.getBalancesPaged({ page: 1, pageSize: 1 });
-          updated[i] = { ...updated[i], synced: true, syncedAt: new Date().toISOString() };
-          syncedCount++;
-        } catch (err) {
-          lastError = err?.message || 'Lỗi kết nối máy chủ kho';
-          break;
-        }
-      }
+      const { queue: updated, syncedCount, lastError } = await syncHandheldQueue(
+        queue,
+        (payload) => inventoryService.submitHandheldCounts(payload)
+      );
       persistQueue(updated);
       setStatusMsg(
         syncedCount > 0
-          ? `Đã đồng bộ thành công ${syncedCount} phiếu từ hàng đợi Offline lên hệ thống.${lastError ? ` (Dừng sớm do: ${lastError})` : ''}`
-          : `Chưa thể đồng bộ (${lastError || 'máy chủ không phản hồi'}). Dữ liệu vẫn an toàn trong bộ nhớ thiết bị.`
+          ? `Đã đồng bộ thành công ${syncedCount} phiếu từ hàng đợi Offline lên máy chủ kho (POST idempotent).${lastError ? ` (Dừng sớm do: ${lastError})` : ''}`
+          : `Chưa thể đồng bộ (${lastError || 'máy chủ không phản hồi'}). Toàn bộ phiếu chưa đồng bộ vẫn được giữ an toàn trên thiết bị.`
       );
     } finally {
       setSyncing(false);

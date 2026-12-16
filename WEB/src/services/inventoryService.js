@@ -111,6 +111,29 @@ export const inventoryService = {
     return apiRequest('/api/InventoryBalance/adjustments', { method: 'POST', body: payload });
   },
 
+  submitHandheldCounts(payload) {
+    return apiRequest('/api/InventoryBalance/adjustments', {
+      method: 'POST',
+      body: {
+        idempotencyKey: payload.idempotencyKey || generateMessageId(),
+        warehouseRef: payload.warehouseRef || 'HCM-MAIN',
+        variantRef: payload.variantRef,
+        skuCode: payload.skuCode,
+        qtyDelta: 0,
+        countedQty: Number(payload.countedQty || 0),
+        reason: payload.reason || 'Kiểm đếm Handheld PWA',
+      },
+    });
+  },
+
+  async getCustomerSerialWarranties(customerRef = '', page = 1, pageSize = 25) {
+    const p = new URLSearchParams({ page: String(page), pageSize: String(pageSize) });
+    if (customerRef) p.set('search', customerRef);
+    p.set('status', 'SOLD');
+    const res = await apiRequest(`/api/InventoryBalance/serials?${p.toString()}`);
+    return res?.data?.items || res?.data?.Items || (Array.isArray(res?.data) ? res.data : []);
+  },
+
   async getSerials(search = '', status = '', page = 1, pageSize = 20) {
     const p = new URLSearchParams({ page: String(page), pageSize: String(pageSize) });
     if (search) p.set('search', search);

@@ -88,4 +88,17 @@ export const crmService = {
     const res = await apiRequest(`/api/customers/${encodeURIComponent(customerId)}/trading-summary`);
     return res?.data ?? null;
   },
+
+  async getMyAddresses() {
+    const res = await apiRequest('/api/customers/me/addresses');
+    return Array.isArray(res?.data) ? res.data : [];
+  },
+
+  upsertMyAddress(payload) {
+    return apiRequest('/api/customers/me/addresses', { method: 'POST', body: payload });
+  },
+
+  deleteMyAddress(addressId) {
+    return apiRequest(`/api/customers/me/addresses/${encodeURIComponent(addressId)}`, { method: 'DELETE' });
+  },
 };
