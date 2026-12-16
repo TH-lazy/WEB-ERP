@@ -17,6 +17,32 @@ data:
   RateLimiting__PermitLimitPerMinute: "180"
   RateLimiting__RegisterCustomerPermitLimitPerMinute: "5"
   RateLimiting__OrderCreatePermitLimitPerMinute: "30"
+  OpenTelemetry__OtlpEndpoint: "http://otel-collector.observability.svc.cluster.local:4317"
+---
+# NOTE: Secret values MUST be provisioned via SealedSecrets, External Secrets Operator, or CI secret store.
+# Never commit real credentials, JWT keys, encryption keys, or connection strings into Git.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: erp-elite-secrets-template
+  namespace: erp-elite
+  annotations:
+    erp-elite.vn/placeholder-only: "true"
+type: Opaque
+stringData:
+  jwt-secret-key: "<REPLACE_VIA_EXTERNAL_SECRETS_OPERATOR>"
+  data-encryption-key: "<REPLACE_VIA_EXTERNAL_SECRETS_OPERATOR>"
+  redis-connection: "<REPLACE_VIA_EXTERNAL_SECRETS_OPERATOR>"
+  sql-connection-identity: "<REPLACE_VIA_EXTERNAL_SECRETS_OPERATOR>"
+  sql-connection-catalog: "<REPLACE_VIA_EXTERNAL_SECRETS_OPERATOR>"
+  sql-connection-order: "<REPLACE_VIA_EXTERNAL_SECRETS_OPERATOR>"
+  sql-connection-purchase: "<REPLACE_VIA_EXTERNAL_SECRETS_OPERATOR>"
+  sql-connection-crm: "<REPLACE_VIA_EXTERNAL_SECRETS_OPERATOR>"
+  sql-connection-settings: "<REPLACE_VIA_EXTERNAL_SECRETS_OPERATOR>"
+  sql-connection-platform: "<REPLACE_VIA_EXTERNAL_SECRETS_OPERATOR>"
+  sql-connection-accounting: "<REPLACE_VIA_EXTERNAL_SECRETS_OPERATOR>"
+  sql-connection-print: "<REPLACE_VIA_EXTERNAL_SECRETS_OPERATOR>"
+  sql-connection-inventory: "<REPLACE_VIA_EXTERNAL_SECRETS_OPERATOR>"
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -35,13 +61,23 @@ spec:
     spec:
       containers:
         - name: api-gateway
-          image: ghcr.io/erp-elite/api-gateway:v17.0
+          image: ghcr.io/erp-elite/api-gateway:v18.0
           ports:
             - containerPort: 5100
           envFrom:
             - configMapRef:
                 name: erp-elite-config
           env:
+            - name: Jwt__SecretKey
+              valueFrom:
+                secretKeyRef:
+                  name: erp-elite-secrets
+                  key: jwt-secret-key
+            - name: Security__DataEncryptionKey
+              valueFrom:
+                secretKeyRef:
+                  name: erp-elite-secrets
+                  key: data-encryption-key
             - name: Redis__ConnectionString
               valueFrom:
                 secretKeyRef:
@@ -67,6 +103,19 @@ spec:
               cpu: "1000m"
               memory: "512Mi"
 ---
+apiVersion: v1
+kind: Service
+metadata:
+  name: api-gateway
+  namespace: erp-elite
+spec:
+  selector:
+    app: api-gateway
+  ports:
+    - name: http
+      port: 5100
+      targetPort: 5100
+---
 apiVersion: autoscaling/v2
 kind: HorizontalPodAutoscaler
 metadata:
@@ -87,16 +136,826 @@ spec:
           type: Utilization
           averageUtilization: 70
 ---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: identity-service
+  namespace: erp-elite
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: identity-service
+  template:
+    metadata:
+      labels:
+        app: identity-service
+    spec:
+      containers:
+        - name: identity-service
+          image: ghcr.io/erp-elite/identity-service:v18.0
+          ports:
+            - containerPort: 5101
+          envFrom:
+            - configMapRef:
+                name: erp-elite-config
+          env:
+            - name: Jwt__SecretKey
+              valueFrom:
+                secretKeyRef:
+                  name: erp-elite-secrets
+                  key: jwt-secret-key
+            - name: Security__DataEncryptionKey
+              valueFrom:
+                secretKeyRef:
+                  name: erp-elite-secrets
+                  key: data-encryption-key
+            - name: Redis__ConnectionString
+              valueFrom:
+                secretKeyRef:
+                  name: erp-elite-secrets
+                  key: redis-connection
+            - name: ConnectionStrings__DefaultConnection
+              valueFrom:
+                secretKeyRef:
+                  name: erp-elite-secrets
+                  key: sql-connection-identity
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 5101
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 5101
+            initialDelaySeconds: 15
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: "200m"
+              memory: "256Mi"
+            limits:
+              cpu: "800m"
+              memory: "512Mi"
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: identity-service
+  namespace: erp-elite
+spec:
+  selector:
+    app: identity-service
+  ports:
+    - name: http
+      port: 5101
+      targetPort: 5101
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: product-service
+  namespace: erp-elite
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: product-service
+  template:
+    metadata:
+      labels:
+        app: product-service
+    spec:
+      containers:
+        - name: product-service
+          image: ghcr.io/erp-elite/product-service:v18.0
+          ports:
+            - containerPort: 5102
+          envFrom:
+            - configMapRef:
+                name: erp-elite-config
+          env:
+            - name: Jwt__SecretKey
+              valueFrom:
+                secretKeyRef:
+                  name: erp-elite-secrets
+                  key: jwt-secret-key
+            - name: Redis__ConnectionString
+              valueFrom:
+                secretKeyRef:
+                  name: erp-elite-secrets
+                  key: redis-connection
+            - name: ConnectionStrings__DefaultConnection
+              valueFrom:
+                secretKeyRef:
+                  name: erp-elite-secrets
+                  key: sql-connection-catalog
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 5102
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 5102
+            initialDelaySeconds: 15
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: "200m"
+              memory: "256Mi"
+            limits:
+              cpu: "800m"
+              memory: "512Mi"
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: product-service
+  namespace: erp-elite
+spec:
+  selector:
+    app: product-service
+  ports:
+    - name: http
+      port: 5102
+      targetPort: 5102
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: order-service
+  namespace: erp-elite
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: order-service
+  template:
+    metadata:
+      labels:
+        app: order-service
+    spec:
+      containers:
+        - name: order-service
+          image: ghcr.io/erp-elite/order-service:v18.0
+          ports:
+            - containerPort: 5103
+          envFrom:
+            - configMapRef:
+                name: erp-elite-config
+          env:
+            - name: Jwt__SecretKey
+              valueFrom:
+                secretKeyRef:
+                  name: erp-elite-secrets
+                  key: jwt-secret-key
+            - name: Security__DataEncryptionKey
+              valueFrom:
+                secretKeyRef:
+                  name: erp-elite-secrets
+                  key: data-encryption-key
+            - name: Redis__ConnectionString
+              valueFrom:
+                secretKeyRef:
+                  name: erp-elite-secrets
+                  key: redis-connection
+            - name: ConnectionStrings__DefaultConnection
+              valueFrom:
+                secretKeyRef:
+                  name: erp-elite-secrets
+                  key: sql-connection-order
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 5103
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 5103
+            initialDelaySeconds: 15
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: "250m"
+              memory: "384Mi"
+            limits:
+              cpu: "1000m"
+              memory: "768Mi"
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: order-service
+  namespace: erp-elite
+spec:
+  selector:
+    app: order-service
+  ports:
+    - name: http
+      port: 5103
+      targetPort: 5103
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: order-service-hpa
+  namespace: erp-elite
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: order-service
+  minReplicas: 2
+  maxReplicas: 8
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 70
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: purchase-service
+  namespace: erp-elite
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: purchase-service
+  template:
+    metadata:
+      labels:
+        app: purchase-service
+    spec:
+      containers:
+        - name: purchase-service
+          image: ghcr.io/erp-elite/purchase-service:v18.0
+          ports:
+            - containerPort: 5104
+          envFrom:
+            - configMapRef:
+                name: erp-elite-config
+          env:
+            - name: Jwt__SecretKey
+              valueFrom:
+                secretKeyRef:
+                  name: erp-elite-secrets
+                  key: jwt-secret-key
+            - name: Redis__ConnectionString
+              valueFrom:
+                secretKeyRef:
+                  name: erp-elite-secrets
+                  key: redis-connection
+            - name: ConnectionStrings__DefaultConnection
+              valueFrom:
+                secretKeyRef:
+                  name: erp-elite-secrets
+                  key: sql-connection-purchase
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 5104
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 5104
+            initialDelaySeconds: 15
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: "200m"
+              memory: "256Mi"
+            limits:
+              cpu: "800m"
+              memory: "512Mi"
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: purchase-service
+  namespace: erp-elite
+spec:
+  selector:
+    app: purchase-service
+  ports:
+    - name: http
+      port: 5104
+      targetPort: 5104
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: crm-service
+  namespace: erp-elite
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: crm-service
+  template:
+    metadata:
+      labels:
+        app: crm-service
+    spec:
+      containers:
+        - name: crm-service
+          image: ghcr.io/erp-elite/crm-service:v18.0
+          ports:
+            - containerPort: 5105
+          envFrom:
+            - configMapRef:
+                name: erp-elite-config
+          env:
+            - name: Jwt__SecretKey
+              valueFrom:
+                secretKeyRef:
+                  name: erp-elite-secrets
+                  key: jwt-secret-key
+            - name: Redis__ConnectionString
+              valueFrom:
+                secretKeyRef:
+                  name: erp-elite-secrets
+                  key: redis-connection
+            - name: ConnectionStrings__DefaultConnection
+              valueFrom:
+                secretKeyRef:
+                  name: erp-elite-secrets
+                  key: sql-connection-crm
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 5105
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 5105
+            initialDelaySeconds: 15
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: "200m"
+              memory: "256Mi"
+            limits:
+              cpu: "800m"
+              memory: "512Mi"
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: crm-service
+  namespace: erp-elite
+spec:
+  selector:
+    app: crm-service
+  ports:
+    - name: http
+      port: 5105
+      targetPort: 5105
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: settings-service
+  namespace: erp-elite
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: settings-service
+  template:
+    metadata:
+      labels:
+        app: settings-service
+    spec:
+      containers:
+        - name: settings-service
+          image: ghcr.io/erp-elite/settings-service:v18.0
+          ports:
+            - containerPort: 5106
+          envFrom:
+            - configMapRef:
+                name: erp-elite-config
+          env:
+            - name: Jwt__SecretKey
+              valueFrom:
+                secretKeyRef:
+                  name: erp-elite-secrets
+                  key: jwt-secret-key
+            - name: Redis__ConnectionString
+              valueFrom:
+                secretKeyRef:
+                  name: erp-elite-secrets
+                  key: redis-connection
+            - name: ConnectionStrings__DefaultConnection
+              valueFrom:
+                secretKeyRef:
+                  name: erp-elite-secrets
+                  key: sql-connection-settings
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 5106
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 5106
+            initialDelaySeconds: 15
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: "150m"
+              memory: "192Mi"
+            limits:
+              cpu: "500m"
+              memory: "384Mi"
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: settings-service
+  namespace: erp-elite
+spec:
+  selector:
+    app: settings-service
+  ports:
+    - name: http
+      port: 5106
+      targetPort: 5106
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: platform-service
+  namespace: erp-elite
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: platform-service
+  template:
+    metadata:
+      labels:
+        app: platform-service
+    spec:
+      containers:
+        - name: platform-service
+          image: ghcr.io/erp-elite/platform-service:v18.0
+          ports:
+            - containerPort: 5107
+          envFrom:
+            - configMapRef:
+                name: erp-elite-config
+          env:
+            - name: Jwt__SecretKey
+              valueFrom:
+                secretKeyRef:
+                  name: erp-elite-secrets
+                  key: jwt-secret-key
+            - name: Redis__ConnectionString
+              valueFrom:
+                secretKeyRef:
+                  name: erp-elite-secrets
+                  key: redis-connection
+            - name: ConnectionStrings__DefaultConnection
+              valueFrom:
+                secretKeyRef:
+                  name: erp-elite-secrets
+                  key: sql-connection-platform
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 5107
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 5107
+            initialDelaySeconds: 15
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: "200m"
+              memory: "256Mi"
+            limits:
+              cpu: "800m"
+              memory: "512Mi"
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: platform-service
+  namespace: erp-elite
+spec:
+  selector:
+    app: platform-service
+  ports:
+    - name: http
+      port: 5107
+      targetPort: 5107
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: accounting-service
+  namespace: erp-elite
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: accounting-service
+  template:
+    metadata:
+      labels:
+        app: accounting-service
+    spec:
+      containers:
+        - name: accounting-service
+          image: ghcr.io/erp-elite/accounting-service:v18.0
+          ports:
+            - containerPort: 5108
+          envFrom:
+            - configMapRef:
+                name: erp-elite-config
+          env:
+            - name: Jwt__SecretKey
+              valueFrom:
+                secretKeyRef:
+                  name: erp-elite-secrets
+                  key: jwt-secret-key
+            - name: Redis__ConnectionString
+              valueFrom:
+                secretKeyRef:
+                  name: erp-elite-secrets
+                  key: redis-connection
+            - name: ConnectionStrings__DefaultConnection
+              valueFrom:
+                secretKeyRef:
+                  name: erp-elite-secrets
+                  key: sql-connection-accounting
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 5108
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 5108
+            initialDelaySeconds: 15
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: "200m"
+              memory: "256Mi"
+            limits:
+              cpu: "800m"
+              memory: "512Mi"
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: accounting-service
+  namespace: erp-elite
+spec:
+  selector:
+    app: accounting-service
+  ports:
+    - name: http
+      port: 5108
+      targetPort: 5108
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: print-service
+  namespace: erp-elite
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: print-service
+  template:
+    metadata:
+      labels:
+        app: print-service
+    spec:
+      containers:
+        - name: print-service
+          image: ghcr.io/erp-elite/print-service:v18.0
+          ports:
+            - containerPort: 5109
+          envFrom:
+            - configMapRef:
+                name: erp-elite-config
+          env:
+            - name: Jwt__SecretKey
+              valueFrom:
+                secretKeyRef:
+                  name: erp-elite-secrets
+                  key: jwt-secret-key
+            - name: Redis__ConnectionString
+              valueFrom:
+                secretKeyRef:
+                  name: erp-elite-secrets
+                  key: redis-connection
+            - name: ConnectionStrings__DefaultConnection
+              valueFrom:
+                secretKeyRef:
+                  name: erp-elite-secrets
+                  key: sql-connection-print
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 5109
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 5109
+            initialDelaySeconds: 15
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: "150m"
+              memory: "256Mi"
+            limits:
+              cpu: "600m"
+              memory: "512Mi"
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: print-service
+  namespace: erp-elite
+spec:
+  selector:
+    app: print-service
+  ports:
+    - name: http
+      port: 5109
+      targetPort: 5109
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: inventory-service
+  namespace: erp-elite
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: inventory-service
+  template:
+    metadata:
+      labels:
+        app: inventory-service
+    spec:
+      containers:
+        - name: inventory-service
+          image: ghcr.io/erp-elite/inventory-service:v18.0
+          ports:
+            - containerPort: 5165
+          envFrom:
+            - configMapRef:
+                name: erp-elite-config
+          env:
+            - name: Jwt__SecretKey
+              valueFrom:
+                secretKeyRef:
+                  name: erp-elite-secrets
+                  key: jwt-secret-key
+            - name: Redis__ConnectionString
+              valueFrom:
+                secretKeyRef:
+                  name: erp-elite-secrets
+                  key: redis-connection
+            - name: ConnectionStrings__DefaultConnection
+              valueFrom:
+                secretKeyRef:
+                  name: erp-elite-secrets
+                  key: sql-connection-inventory
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 5165
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 5165
+            initialDelaySeconds: 15
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: "250m"
+              memory: "384Mi"
+            limits:
+              cpu: "1000m"
+              memory: "768Mi"
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: inventory-service
+  namespace: erp-elite
+spec:
+  selector:
+    app: inventory-service
+  ports:
+    - name: http
+      port: 5165
+      targetPort: 5165
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: frontend-web
+  namespace: erp-elite
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: frontend-web
+  template:
+    metadata:
+      labels:
+        app: frontend-web
+    spec:
+      containers:
+        - name: frontend-web
+          image: ghcr.io/erp-elite/frontend-web:v18.0
+          ports:
+            - containerPort: 80
+          readinessProbe:
+            httpGet:
+              path: /
+              port: 80
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /
+              port: 80
+            initialDelaySeconds: 15
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: "100m"
+              memory: "128Mi"
+            limits:
+              cpu: "400m"
+              memory: "256Mi"
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: frontend-web
+  namespace: erp-elite
+spec:
+  selector:
+    app: frontend-web
+  ports:
+    - name: http
+      port: 80
+      targetPort: 80
+---
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
   name: erp-elite-wildcard-ingress
   namespace: erp-elite
   annotations:
+    cert-manager.io/cluster-issuer: "letsencrypt-prod"
+    nginx.ingress.kubernetes.io/force-ssl-redirect: "true"
     nginx.ingress.kubernetes.io/proxy-body-size: "15m"
     nginx.ingress.kubernetes.io/use-forwarded-headers: "true"
 spec:
   ingressClassName: nginx
+  tls:
+    - hosts:
+        - "erp-elite.vn"
+        - "*.erp-elite.vn"
+      secretName: erp-elite-tls-cert
   rules:
     - host: "*.erp-elite.vn"
       http:
