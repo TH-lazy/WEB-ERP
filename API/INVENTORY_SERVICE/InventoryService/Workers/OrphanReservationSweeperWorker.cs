@@ -65,7 +65,8 @@ public sealed class OrphanReservationSweeperWorker : BackgroundService
                     continue;
                 }
                 var db = scope.ServiceProvider.GetRequiredService<InventoryDbContext>();
-                using var conn = db.CreateConnection();
+                // DEF-V20-006: Background worker chạy ngoài HTTP context nên dùng CreateSystemConnection (IsSystemBypass = 1)
+                using var conn = db.CreateSystemConnection();
                 var swept = await conn.QueryFirstOrDefaultAsync<int>(
                     "inv.usp_Reservation_SweepExpired",
                     new { BatchSize = 50 },

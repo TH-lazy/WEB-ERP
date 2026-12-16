@@ -21,6 +21,8 @@ builder.Services.AddErpDistributedCache(builder.Configuration);
 
 builder.Services.AddSingleton<CrmDbContext>();
 builder.Services.AddScoped<CrmRepository>();
+builder.Services.AddScoped<CreditAndDunningRepository>();
+builder.Services.AddScoped<PiiComplianceRepository>();
 builder.Services.AddScoped<CrmAppService>();
 builder.Services.AddScoped<CreditAndDunningAppService>();
 builder.Services.AddScoped<PiiComplianceAppService>();

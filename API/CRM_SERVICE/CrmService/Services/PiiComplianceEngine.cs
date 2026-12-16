@@ -1,9 +1,7 @@
 using System.ComponentModel.DataAnnotations;
-using System.Data;
 using System.Security.Cryptography;
 using System.Text;
-using CrmService.Data;
-using Dapper;
+using CrmService.Repositories;
 using ERP.BuildingBlocks.Exceptions;
 using Microsoft.Data.SqlClient;
 
@@ -96,21 +94,14 @@ public sealed class AnonymizeCustomerRequest
 
 public sealed class PiiComplianceAppService
 {
-    private readonly CrmDbContext _db;
-    public PiiComplianceAppService(CrmDbContext db) => _db = db;
+    private readonly PiiComplianceRepository _repo;
+    public PiiComplianceAppService(PiiComplianceRepository repo) => _repo = repo;
 
     public async Task<object> ExportCustomerPiiAsync(Guid orgId, Guid customerId, string actor)
     {
-        using var conn = _db.CreateConnection();
         try
         {
-            using var multi = await conn.QueryMultipleAsync(
-                "crm.usp_Customer_ExportPiiJson",
-                new { OrganizationId = orgId, CustomerId = customerId, Actor = actor },
-                commandType: CommandType.StoredProcedure);
-            var profile = await multi.ReadFirstOrDefaultAsync<dynamic>();
-            var addresses = (await multi.ReadAsync<dynamic>()).ToList();
-            var financial = await multi.ReadFirstOrDefaultAsync<dynamic>();
+            var (profile, addresses, financial) = await _repo.ExportCustomerPiiAsync(orgId, customerId, actor);
             return new
             {
                 schemaVersion = "ND13_GDPR_DSAR_V1",
@@ -132,20 +123,9 @@ public sealed class PiiComplianceAppService
         var proofInput = $"{orgId:N}|{customerId:N}|{DateTime.UtcNow:O}|{actor}";
         var proofSha256 = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(proofInput))).ToLowerInvariant();
 
-        using var conn = _db.CreateConnection();
         try
         {
-            return await conn.QueryFirstOrDefaultAsync<dynamic>(
-                "crm.usp_Customer_AnonymizePii",
-                new
-                {
-                    OrganizationId = orgId,
-                    CustomerId = customerId,
-                    Reason = reason,
-                    ProofSha256 = proofSha256,
-                    Actor = actor
-                },
-                commandType: CommandType.StoredProcedure);
+            return await _repo.AnonymizeCustomerPiiAsync(orgId, customerId, reason, proofSha256, actor);
         }
         catch (SqlException ex)
         {

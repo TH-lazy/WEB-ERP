@@ -1,11 +1,9 @@
 using System.ComponentModel.DataAnnotations;
-using System.Data;
 using System.Text.Json;
-using Dapper;
 using ERP.BuildingBlocks.Common;
 using ERP.BuildingBlocks.Exceptions;
 using Microsoft.Data.SqlClient;
-using PurchaseService.Data;
+using PurchaseService.Repositories;
 
 namespace PurchaseService.Services;
 
@@ -141,56 +139,49 @@ public sealed class ApproveVendorInvoiceVarianceRequest
 
 public sealed class ThreeWayMatchingAppService
 {
-    private readonly PurchaseDbContext _db;
-    public ThreeWayMatchingAppService(PurchaseDbContext db) => _db = db;
+    private readonly ThreeWayMatchingRepository _repo;
+    public ThreeWayMatchingAppService(ThreeWayMatchingRepository repo) => _repo = repo;
 
+    /// <summary>
+    /// DEF-V20-003 (Zero Client Trust): Không tin PoOrderedQty / PoUnitPrice / GrnReceivedQty / MatchStatus từ client.
+    /// Chỉ gửi variantId, invoicedQty, invoicedUnitPrice vào SP pur.usp_VendorInvoice_CreateAndMatch để SQL đối chiếu
+    /// 100% server-side với pur.PurchaseOrderLines & pur.MatchingTolerancePolicies.
+    /// </summary>
     public async Task<object> CreateAndMatchVendorInvoiceAsync(Guid orgId, CreateVendorInvoiceRequest req, string actor)
     {
-        var poLines = req.Lines.Select(l => new ThreeWayPoLine(l.VariantId, l.PoOrderedQty, l.PoUnitPrice)).ToList();
-        var grnLines = req.Lines.Select(l => new ThreeWayGrnLine(l.VariantId, l.GrnReceivedQty, l.PoUnitPrice)).ToList();
-        var invLines = req.Lines.Select(l => new ThreeWayInvoiceLine(l.VariantId, l.InvoicedQty, l.InvoicedUnitPrice)).ToList();
+        if (req.Lines == null || req.Lines.Count == 0)
+            throw new BusinessException("Hóa đơn nhà cung cấp phải có ít nhất 1 dòng hàng hóa.");
 
-        var match = ThreeWayMatchingEngine.Evaluate(poLines, grnLines, invLines, req.TolerancePercent);
-        var varianceMap = match.Variances.GroupBy(v => v.VariantId).ToDictionary(g => g.Key, g => string.Join("; ", g.Select(x => x.Detail)));
-
-        var linesPayload = req.Lines.Select(l => new
+        decimal subTotal = 0m;
+        var safeLines = new List<object>(req.Lines.Count);
+        foreach (var l in req.Lines)
         {
-            variantId = l.VariantId,
-            invoicedQty = l.InvoicedQty,
-            invoicedUnitPrice = l.InvoicedUnitPrice,
-            poUnitPrice = l.PoUnitPrice,
-            grnReceivedQty = l.GrnReceivedQty,
-            lineStatus = varianceMap.ContainsKey(l.VariantId) ? "VARIANCE_HOLD" : "MATCHED",
-            varianceReason = varianceMap.TryGetValue(l.VariantId, out var reason) ? reason : null
-        });
+            if (l.VariantId == Guid.Empty || l.InvoicedQty <= 0m || l.InvoicedUnitPrice < 0m)
+                throw new BusinessException($"Dòng hóa đơn SKU {l.VariantId} có số lượng/đơn giá không hợp lệ.");
+            subTotal += Math.Round(l.InvoicedQty * l.InvoicedUnitPrice, 2, MidpointRounding.AwayFromZero);
+            safeLines.Add(new
+            {
+                variantId = l.VariantId,
+                invoicedQty = l.InvoicedQty,
+                invoicedUnitPrice = l.InvoicedUnitPrice
+            });
+        }
 
-        var varianceSummary = match.Variances.Count == 0
-            ? null
-            : string.Join(" | ", match.Variances.Select(v => $"{v.ReasonCode}: {v.Detail}"));
-
-        using var conn = _db.CreateConnection();
         try
         {
-            var saved = await conn.QueryFirstOrDefaultAsync<dynamic>(
-                "pur.usp_VendorInvoice_CreateAndMatch",
-                new
-                {
-                    OrganizationId = orgId,
-                    req.SupplierId,
-                    req.PurchaseOrderId,
-                    req.InvoiceNo,
-                    InvoiceDate = (req.InvoiceDate ?? DateTime.UtcNow).Date,
-                    SubTotalAmount = match.InvoiceTotalAmount,
-                    req.TaxAmount,
-                    TotalAmount = match.InvoiceTotalAmount + req.TaxAmount,
-                    MatchStatus = match.StatusCode,
-                    VarianceSummary = varianceSummary,
-                    LinesJson = JsonSerializer.Serialize(linesPayload),
-                    CreatedBy = actor
-                },
-                commandType: CommandType.StoredProcedure);
+            var saved = await _repo.CreateAndMatchVendorInvoiceAsync(
+                orgId,
+                req.SupplierId,
+                req.PurchaseOrderId,
+                req.InvoiceNo,
+                (req.InvoiceDate ?? DateTime.UtcNow).Date,
+                subTotal,
+                req.TaxAmount,
+                subTotal + req.TaxAmount,
+                JsonSerializer.Serialize(safeLines),
+                actor);
 
-            return new { invoice = saved, match };
+            return new { invoice = saved };
         }
         catch (SqlException ex)
         {
@@ -201,13 +192,9 @@ public sealed class ThreeWayMatchingAppService
 
     public async Task<dynamic?> ApproveVarianceAsync(Guid orgId, Guid vendorInvoiceId, string actor, string? note)
     {
-        using var conn = _db.CreateConnection();
         try
         {
-            return await conn.QueryFirstOrDefaultAsync<dynamic>(
-                "pur.usp_VendorInvoice_ApproveVariance",
-                new { OrganizationId = orgId, VendorInvoiceId = vendorInvoiceId, ApprovedBy = actor, ApprovalNote = note },
-                commandType: CommandType.StoredProcedure);
+            return await _repo.ApproveVarianceAsync(orgId, vendorInvoiceId, actor, note);
         }
         catch (SqlException ex)
         {
@@ -216,26 +203,12 @@ public sealed class ThreeWayMatchingAppService
         }
     }
 
-    public async Task<PagedResult<dynamic>> GetVendorInvoicesPagedAsync(Guid orgId, string? matchStatus, int page, int pageSize)
+    public Task<PagedResult<dynamic>> GetVendorInvoicesPagedAsync(Guid orgId, string? matchStatus, int page, int pageSize)
     {
         var (p, ps) = PaginationGuard.ValidateAndClamp(page, pageSize, 100);
-        using var conn = _db.CreateConnection();
-        using var multi = await conn.QueryMultipleAsync(
-            "pur.usp_VendorInvoice_GetPaged",
-            new { OrganizationId = orgId, MatchStatus = matchStatus, Page = p, PageSize = ps },
-            commandType: CommandType.StoredProcedure);
-        var items = (await multi.ReadAsync<dynamic>()).ToList();
-        var total = await multi.ReadFirstOrDefaultAsync<int>();
-        return new PagedResult<dynamic> { Items = items, TotalCount = total, Page = p, PageSize = ps };
+        return _repo.GetVendorInvoicesPagedAsync(orgId, matchStatus, p, ps);
     }
 
-    public async Task<List<dynamic>> GetApAgingReportAsync(Guid orgId, DateTime? asOfDate)
-    {
-        using var conn = _db.CreateConnection();
-        var rows = await conn.QueryAsync<dynamic>(
-            "pur.usp_Report_ApAging",
-            new { OrganizationId = orgId, AsOfDate = asOfDate?.Date },
-            commandType: CommandType.StoredProcedure);
-        return rows.ToList();
-    }
+    public Task<List<dynamic>> GetApAgingReportAsync(Guid orgId, DateTime? asOfDate) =>
+        _repo.GetApAgingReportAsync(orgId, asOfDate);
 }

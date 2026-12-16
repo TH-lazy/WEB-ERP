@@ -1,6 +1,4 @@
-using System.Data;
-using CrmService.Data;
-using Dapper;
+using CrmService.Repositories;
 using ERP.BuildingBlocks.Exceptions;
 
 namespace CrmService.Services;
@@ -83,36 +81,19 @@ public static class CreditAndDunningEngine
 
 public sealed class CreditAndDunningAppService
 {
-    private readonly CrmDbContext _db;
-    public CreditAndDunningAppService(CrmDbContext db) => _db = db;
+    private readonly CreditAndDunningRepository _repo;
+    public CreditAndDunningAppService(CreditAndDunningRepository repo) => _repo = repo;
 
-    public async Task<dynamic?> CheckCreditExposureAsync(Guid orgId, Guid customerId, decimal newOrderTotal)
+    public Task<dynamic?> CheckCreditExposureAsync(Guid orgId, Guid customerId, decimal newOrderTotal)
     {
         if (newOrderTotal < 0m)
             throw new BusinessException("Giá trị đơn hàng kiểm tra hạn mức không hợp lệ.");
-        using var conn = _db.CreateConnection();
-        return await conn.QueryFirstOrDefaultAsync<dynamic>(
-            "crm.usp_Customer_CheckCreditExposure",
-            new { OrganizationId = orgId, CustomerId = customerId, NewOrderTotal = newOrderTotal },
-            commandType: CommandType.StoredProcedure);
+        return _repo.CheckCreditExposureAsync(orgId, customerId, newOrderTotal);
     }
 
-    public async Task<List<dynamic>> GetArAgingReportAsync(Guid orgId, DateTime? asOfDate)
-    {
-        using var conn = _db.CreateConnection();
-        var rows = await conn.QueryAsync<dynamic>(
-            "crm.usp_Report_ArAging",
-            new { OrganizationId = orgId, AsOfDate = asOfDate?.Date },
-            commandType: CommandType.StoredProcedure);
-        return rows.ToList();
-    }
+    public Task<List<dynamic>> GetArAgingReportAsync(Guid orgId, DateTime? asOfDate) =>
+        _repo.GetArAgingReportAsync(orgId, asOfDate);
 
-    public async Task<dynamic?> RunDunningBatchAsync(Guid? orgId)
-    {
-        using var conn = _db.CreateConnection();
-        return await conn.QueryFirstOrDefaultAsync<dynamic>(
-            "crm.usp_Dunning_RunBatch",
-            new { OrganizationId = orgId },
-            commandType: CommandType.StoredProcedure);
-    }
+    public Task<dynamic?> RunDunningBatchAsync(Guid? orgId) =>
+        _repo.RunDunningBatchAsync(orgId);
 }

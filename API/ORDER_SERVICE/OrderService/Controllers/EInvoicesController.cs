@@ -51,7 +51,25 @@ public sealed class EInvoiceRepository
         return new PagedResult<dynamic> { Items = items, TotalCount = total, Page = page, PageSize = pageSize };
     }
 
-    public async Task<dynamic?> CreateDraftAsync(Guid orgId, IssueEInvoiceRequest req, string invNumber, string providerCode, string actor)
+    public async Task<dynamic?> GetOrderSummaryAsync(Guid orgId, Guid orderId)
+    {
+        using var conn = _db.CreateConnection();
+        return await conn.QueryFirstOrDefaultAsync<dynamic>(
+            "ord.usp_Order_GetSummaryForFinancialDoc",
+            new { OrganizationId = orgId, OrderId = orderId },
+            commandType: CommandType.StoredProcedure);
+    }
+
+    public async Task<dynamic?> CreateDraftAsync(
+        Guid orgId,
+        IssueEInvoiceRequest req,
+        string invNumber,
+        string providerCode,
+        decimal totalBeforeTax,
+        decimal totalTax,
+        decimal grandTotal,
+        string buyerName,
+        string actor)
     {
         using var conn = _db.CreateConnection();
         return await conn.QueryFirstOrDefaultAsync<dynamic>(
@@ -65,10 +83,10 @@ public sealed class EInvoiceRepository
                 req.InvoiceSeries,
                 InvoiceNumber = invNumber,
                 req.BuyerTaxCode,
-                req.BuyerName,
-                req.TotalBeforeTax,
-                req.TotalTax,
-                req.GrandTotal,
+                BuyerName = buyerName,
+                TotalBeforeTax = totalBeforeTax,
+                TotalTax = totalTax,
+                GrandTotal = grandTotal,
                 Actor = actor
             },
             commandType: CommandType.StoredProcedure);
@@ -107,12 +125,14 @@ public sealed class EInvoiceAppService
     private readonly EInvoiceRepository _repo;
     private readonly IEInvoiceProvider _provider;
     private readonly IConfiguration _config;
+    private readonly IWebHostEnvironment _env;
 
-    public EInvoiceAppService(EInvoiceRepository repo, IEInvoiceProvider provider, IConfiguration config)
+    public EInvoiceAppService(EInvoiceRepository repo, IEInvoiceProvider provider, IConfiguration config, IWebHostEnvironment env)
     {
         _repo = repo;
         _provider = provider;
         _config = config;
+        _env = env;
     }
 
     public Task<PagedResult<dynamic>> GetPagedAsync(Guid orgId, string? status, int page, int pageSize)
@@ -123,13 +143,33 @@ public sealed class EInvoiceAppService
 
     public async Task<dynamic?> IssueSignedInvoiceAsync(Guid orgId, IssueEInvoiceRequest req, string actor, CancellationToken ct)
     {
+        if (req.OrderId == Guid.Empty)
+            throw new BusinessException("Bắt buộc cung cấp OrderId hợp lệ để phát hành hóa đơn điện tử.");
+
         var invNo = string.IsNullOrWhiteSpace(req.InvoiceNumber)
             ? DateTime.UtcNow.ToString("HHmmssff")
             : req.InvoiceNumber.Trim();
 
         try
         {
-            var draft = await _repo.CreateDraftAsync(orgId, req, invNo, _provider.ProviderCode, actor);
+            // DEF-V20-004 (Zero Client Trust): Đọc giá trị đơn hàng thật từ ord.SalesOrders theo OrganizationId
+            var order = await _repo.GetOrderSummaryAsync(orgId, req.OrderId);
+            if (order == null)
+                throw new NotFoundException($"Không tìm thấy đơn hàng {req.OrderId} thuộc doanh nghiệp hiện tại để xuất hóa đơn điện tử.");
+
+            string orderStatus = (string?)order.OrderStatus ?? string.Empty;
+            if (string.Equals(orderStatus, "CANCELLED", StringComparison.OrdinalIgnoreCase))
+                throw new BusinessException("Không thể phát hành hóa đơn điện tử cho đơn hàng đã hủy.");
+
+            decimal grandTotal = Convert.ToDecimal(order.GrandTotal);
+            decimal totalTax = Convert.ToDecimal(order.TaxAmount);
+            decimal totalBeforeTax = Math.Max(0m, grandTotal - totalTax);
+            string orderNo = (string?)order.OrderNo ?? req.OrderId.ToString("N");
+            string buyerName = !string.IsNullOrWhiteSpace(req.BuyerName)
+                ? req.BuyerName.Trim()
+                : ((string?)order.CustomerName ?? "Khách lẻ");
+
+            var draft = await _repo.CreateDraftAsync(orgId, req, invNo, _provider.ProviderCode, totalBeforeTax, totalTax, grandTotal, buyerName, actor);
             Guid eInvoiceId = draft!.EInvoiceId;
 
             var xml = VietnamEInvoiceXmlBuilder.BuildNd123Xml(new EInvoiceXmlInput(
@@ -138,10 +178,10 @@ public sealed class EInvoiceAppService
                 _config["EInvoice:SellerName"] ?? "ERP ELITE Enterprise",
                 _config["EInvoice:SellerAddress"] ?? "TP. Hồ Chí Minh",
                 req.BuyerTaxCode ?? string.Empty,
-                req.BuyerName ?? "Khách lẻ",
+                buyerName,
                 req.BuyerAddress ?? string.Empty,
-                "TM/CK", req.TotalBeforeTax, req.TotalTax, req.GrandTotal,
-                new[] { new EInvoiceXmlLine(1, "ORDER", $"Đơn hàng {req.OrderId:N}", "Gói", 1m, req.TotalBeforeTax, 10m, req.TotalBeforeTax) }));
+                "TM/CK", totalBeforeTax, totalTax, grandTotal,
+                new[] { new EInvoiceXmlLine(1, orderNo, $"Đơn hàng {orderNo}", "Gói", 1m, totalBeforeTax, totalBeforeTax > 0 ? Math.Round((totalTax / totalBeforeTax) * 100m, 2) : 0m, totalBeforeTax) }));
 
             using var cert = ResolveSigningCertificate();
             var signed = XmlDsigEInvoiceSigner.SignNd123Xml(xml, cert);
@@ -174,13 +214,18 @@ public sealed class EInvoiceAppService
     private X509Certificate2 ResolveSigningCertificate()
     {
         var certPath = _config["EInvoice:SigningCertPath"];
-        var certPassword = _config["EInvoice:SigningCertPassword"];
+        var certPassword = _config["EInvoice:SigningCertPassword"] ?? Environment.GetEnvironmentVariable("ERP_EINVOICE_CERT_PASSWORD");
         if (!string.IsNullOrWhiteSpace(certPath) && File.Exists(certPath))
         {
             return new X509Certificate2(certPath, certPassword, X509KeyStorageFlags.Exportable);
         }
 
-        // Sandbox self-signed ephemeral cert when no HSM/PFX configured
+        // DEF-V20-004: Fail-Closed ở Production — không bao giờ tự ký chứng thư giả ngoài môi trường Development/Testing
+        if (!_env.IsDevelopment() && !_env.IsEnvironment("Testing"))
+        {
+            throw new ServiceUnavailableException("Chưa cấu hình chứng thư số ký hóa đơn điện tử (EInvoice:SigningCertPath) trong môi trường Production (Fail-Closed).");
+        }
+
         using var rsa = RSA.Create(2048);
         var csr = new CertificateRequest("CN=ERP-ELITE-SANDBOX-EINVOICE, C=VN", rsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
         var self = csr.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddYears(1));
@@ -190,6 +235,7 @@ public sealed class EInvoiceAppService
 
 [ApiController]
 [Route("api/einvoices")]
+[RequireFeature("MODULE_ACCOUNTING")]
 public sealed class EInvoicesController : ControllerBase
 {
     private readonly EInvoiceAppService _service;

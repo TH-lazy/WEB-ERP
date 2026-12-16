@@ -125,6 +125,9 @@ namespace OrderService.Services
             return Math.Abs(nowSec - unixSec) <= toleranceSeconds;
         }
 
+        public Task<dynamic?> GetAuthoritativeOrderSummaryAsync(Guid organizationId, Guid orderId)
+            => _repo.GetOrderSummaryForFinancialDocAsync(organizationId, orderId);
+
         public async Task<(object Data, string Message)> RecordPaymentAsync(RecordPaymentRequest request)
         {
             if (request.ExpectedAmount <= 0 || request.ActualReceivedAmount < 0)

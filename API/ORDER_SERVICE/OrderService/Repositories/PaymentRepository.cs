@@ -14,6 +14,15 @@ namespace OrderService.Repositories
             _db = db;
         }
 
+        public async Task<dynamic?> GetOrderSummaryForFinancialDocAsync(Guid organizationId, Guid orderId)
+        {
+            using var conn = _db.CreateConnection();
+            return await conn.QueryFirstOrDefaultAsync<dynamic>(
+                "ord.usp_Order_GetSummaryForFinancialDoc",
+                new { OrganizationId = organizationId, OrderId = orderId },
+                commandType: CommandType.StoredProcedure);
+        }
+
         public async Task<dynamic> RecordPaymentAsync(Guid paymentId, RecordPaymentRequest request)
         {
             using var conn = _db.CreateConnection();

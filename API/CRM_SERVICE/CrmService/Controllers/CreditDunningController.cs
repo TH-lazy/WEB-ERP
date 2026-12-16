@@ -9,6 +9,7 @@ namespace CrmService.Controllers;
 [ApiController]
 [Route("api/customers")]
 [Authorize]
+[RequireFeature("MODULE_ACCOUNTING")]
 public sealed class CreditDunningController : ControllerBase
 {
     private readonly CreditAndDunningAppService _service;

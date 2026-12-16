@@ -21,8 +21,12 @@ public sealed class RedisTenantRateLimiterMiddleware
 
     public async Task InvokeAsync(HttpContext context, IAtomicCounterStore counterStore)
     {
-        var orgId = context.User?.FindFirst("org_id")?.Value
-            ?? context.Request.Headers["X-Organization-Id"].FirstOrDefault();
+        // DEF-V20-002: Khi đã xác thực JWT, CHỈ tin claim org_id (cấm giả mạo header X-Organization-Id).
+        var isAuthenticated = context.User?.Identity?.IsAuthenticated == true;
+        var jwtOrgId = context.User?.FindFirst("org_id")?.Value;
+        var orgId = isAuthenticated
+            ? jwtOrgId
+            : context.Request.Headers["X-Organization-Id"].FirstOrDefault();
 
         if (string.IsNullOrWhiteSpace(orgId))
         {
@@ -30,14 +34,15 @@ public sealed class RedisTenantRateLimiterMiddleware
             return;
         }
 
+        // DEF-V20-002: TUYỆT ĐỐI KHÔNG đọc X-Tenant-Rate-Limit-Rpm từ header client.
+        // Hạn mức RPM chỉ được lấy từ cấu hình server-side theo gói thuê bao / cấu hình tenant.
+        var normalizedOrg = orgId.Trim().ToLowerInvariant();
         var defaultRpm = _config.GetValue("RateLimiting:DefaultTenantRpm", 600);
-        var planRpmHeader = context.Request.Headers["X-Tenant-Rate-Limit-Rpm"].FirstOrDefault();
-        var effectiveRpm = int.TryParse(planRpmHeader, out var customRpm) && customRpm > 0
-            ? Math.Min(customRpm, 10000)
-            : Math.Max(1, defaultRpm);
+        var configuredTenantRpm = _config.GetValue<int?>($"RateLimiting:TenantRpm:{normalizedOrg}");
+        var effectiveRpm = Math.Clamp(configuredTenantRpm ?? defaultRpm, 1, 10000);
 
         var minuteBucket = DateTimeOffset.UtcNow.ToUnixTimeSeconds() / 60;
-        var key = $"rl:tenant:{orgId.Trim().ToLowerInvariant()}:{minuteBucket}";
+        var key = $"rl:tenant:{normalizedOrg}:{minuteBucket}";
         var currentCount = await counterStore.IncrementAsync(key, TimeSpan.FromMinutes(1), 1, context.RequestAborted);
 
         context.Response.Headers["X-Tenant-RateLimit-Limit"] = effectiveRpm.ToString();

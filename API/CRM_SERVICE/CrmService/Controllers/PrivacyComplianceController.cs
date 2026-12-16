@@ -9,6 +9,7 @@ namespace CrmService.Controllers;
 [ApiController]
 [Route("api/privacy")]
 [Authorize]
+[RequireFeature("MODULE_WORKFLOW")]
 public sealed class PrivacyComplianceController : ControllerBase
 {
     private readonly PiiComplianceAppService _service;
