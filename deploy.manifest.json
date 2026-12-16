@@ -72,7 +72,9 @@
     "SQL/Table/30_V17_SaaS_Themes_Promotions_AntiAbuse.sql",
     "SQL/Table/31_V17_CoreErp_VasAccounting_PosShift_Wms_Hrm.sql",
     "SQL/Func/17_V17_SaaS_Themes_Promotions_Procedures.sql",
-    "SQL/Func/18_V17_CoreErp_Procedures.sql"
+    "SQL/Func/18_V17_CoreErp_Procedures.sql",
+    "SQL/Table/32_V17_2_SagaState_And_OrphanReservation.sql",
+    "SQL/Func/19_V17_2_Saga_And_Purchase_Procedures.sql"
   ],
   "services": [
     {

@@ -48,12 +48,22 @@ namespace InventoryService.Models
     public class ReserveRequest
     {
         public Guid MessageId { get; set; }
+        public Guid? SagaId { get; set; }
+        public Guid? OrganizationId { get; set; }
         public string RefNo { get; set; } = string.Empty;
         public string WarehouseRef { get; set; } = string.Empty;
         public int RefLine { get; set; }
         public Guid VariantRef { get; set; }
         public string SkuCode { get; set; } = string.Empty;
         public decimal Qty { get; set; }
+        public int LeaseTtlMinutes { get; set; } = 5;
+    }
+
+    public class CommitReservationLeaseRequest
+    {
+        public Guid OrganizationId { get; set; }
+        public Guid SagaId { get; set; }
+        public Guid OrderId { get; set; }
     }
 
     public class ReleaseRequest

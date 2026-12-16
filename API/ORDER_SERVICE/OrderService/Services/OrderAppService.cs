@@ -734,6 +734,8 @@ namespace OrderService.Services
             var reservedSuccess = new List<(ComputedOrderLine Line, Guid MsgId, decimal ReserveQty)>();
             var preparedLines = new List<(ComputedOrderLine Line, Guid? MsgId, decimal? UnitCostSnapshot, decimal BaseQtySnapshot)>();
 
+            var saga = ERP.BuildingBlocks.Messaging.OrderSagaStateMachine.Start(request.OrganizationId, "CREATE_ORDER", orderNo);
+            saga.Advance("RESERVE_INVENTORY");
             try
             {
                 foreach (var line in computedLines)
@@ -765,6 +767,8 @@ namespace OrderService.Services
                     var res = await inventoryClient.PostAsJsonAsync("/api/InventoryBalance/reserve", new
                     {
                         messageId = msgId,
+                        sagaId = saga.SagaId,
+                        organizationId = request.OrganizationId,
                         refNo = orderNo,
                         warehouseRef = line.WarehouseRef,
                         refLine = line.LineNumber,
@@ -830,6 +834,25 @@ namespace OrderService.Services
                     subTotal, lineDiscountTotal, orderDiscountTotal, taxTotal, grandTotal,
                     buybackTotal, netSettlementAmount,
                     expiresAtUtc, preparedLines, initialStatus);
+
+                if (reservedSuccess.Count > 0)
+                {
+                    saga.Advance("COMMIT_RESERVATION_LEASE");
+                    try
+                    {
+                        await invInternalClient.PostAsJsonAsync("/api/InventoryBalance/reservations/commit", new
+                        {
+                            organizationId = request.OrganizationId,
+                            sagaId = saga.SagaId,
+                            orderId
+                        });
+                    }
+                    catch (Exception commitEx)
+                    {
+                        _logger?.LogWarning(commitEx, "Không thể commit reservation lease cho SagaId={SagaId} OrderId={OrderId}", saga.SagaId, orderId);
+                    }
+                }
+                saga.Complete();
 
                 // DEF-V17-010: Ghi nhận nguyên tử lượt dùng khuyến mãi vào ord.PromotionUsages & tăng UsedCount (có UPDLOCK chống race condition)
                 if (_v17Repo != null && appliedPromotion is { IsValid: true, PromotionId: not null })

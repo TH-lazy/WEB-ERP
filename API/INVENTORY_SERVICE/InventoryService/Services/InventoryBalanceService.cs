@@ -92,6 +92,13 @@ namespace InventoryService.Services
             }
         }
 
+        public async Task<int> CommitReservationLeaseAsync(CommitReservationLeaseRequest request)
+        {
+            if (request.OrganizationId == Guid.Empty || request.SagaId == Guid.Empty || request.OrderId == Guid.Empty)
+                throw new BusinessException("OrganizationId, SagaId và OrderId là bắt buộc khi chốt Reservation Lease.");
+            return await _repository.CommitReservationLeaseAsync(request.OrganizationId, request.SagaId, request.OrderId);
+        }
+
         public async Task ReleaseAsync(ReleaseRequest request)
         {
             ValidateCommon(request.MessageId, request.RefNo, request.WarehouseRef, request.RefLine, request.VariantRef, request.Qty);

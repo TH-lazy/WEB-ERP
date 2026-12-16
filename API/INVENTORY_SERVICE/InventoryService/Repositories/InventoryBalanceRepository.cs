@@ -57,6 +57,33 @@ namespace InventoryService.Repositories
                 "inv.usp_Reserve",
                 parameters,
                 commandType: CommandType.StoredProcedure);
+
+            if (request.SagaId.HasValue && request.SagaId.Value != Guid.Empty && request.OrganizationId.HasValue && request.OrganizationId.Value != Guid.Empty)
+            {
+                await connection.ExecuteAsync(
+                    "inv.usp_Reservation_CreateLease",
+                    new
+                    {
+                        OrganizationId = request.OrganizationId.Value,
+                        SagaId = request.SagaId.Value,
+                        request.MessageId,
+                        request.WarehouseRef,
+                        request.VariantRef,
+                        request.Qty,
+                        request.RefNo,
+                        TtlMinutes = request.LeaseTtlMinutes > 0 ? request.LeaseTtlMinutes : 5
+                    },
+                    commandType: CommandType.StoredProcedure);
+            }
+        }
+
+        public async Task<int> CommitReservationLeaseAsync(Guid organizationId, Guid sagaId, Guid orderId)
+        {
+            using IDbConnection connection = _context.CreateConnection();
+            return await connection.QueryFirstOrDefaultAsync<int>(
+                "inv.usp_Reservation_CommitOrder",
+                new { OrganizationId = organizationId, SagaId = sagaId, OrderId = orderId },
+                commandType: CommandType.StoredProcedure);
         }
 
         public async Task ReleaseAsync(ReleaseRequest request)
