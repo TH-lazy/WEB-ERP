@@ -54,6 +54,7 @@ builder.Services.AddScoped<IdentityService.Controllers.HrmShiftRepository>();
 builder.Services.AddScoped<AuthService>();
 builder.Services.AddScoped<IamAdminService>();
 builder.Services.AddScoped<SaaSAppService>();
+builder.Services.AddScoped<HrmShiftsAppService>();
 builder.Services.AddHostedService<IdentityOutboxWorker>();
 
 var app = builder.Build();

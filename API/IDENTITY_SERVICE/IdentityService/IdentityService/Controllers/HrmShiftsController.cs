@@ -1,15 +1,15 @@
 using System.ComponentModel.DataAnnotations;
 using System.Data;
+using System.Security.Claims;
 using Dapper;
 using ERP.BuildingBlocks.Common;
-using ERP.BuildingBlocks.Exceptions;
 using ERP.BuildingBlocks.Security;
 using ERP.BuildingBlocks.Security.Authorization;
 using ERP.BuildingBlocks.Tenancy;
 using IdentityService.Data;
+using IdentityService.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.Data.SqlClient;
 
 namespace IdentityService.Controllers
 {
@@ -74,12 +74,12 @@ namespace IdentityService.Controllers
                 commandType: CommandType.StoredProcedure);
         }
 
-        public async Task<PagedResult<dynamic>> GetAttendancePagedAsync(Guid organizationId, int page, int pageSize)
+        public async Task<PagedResult<dynamic>> GetAttendancePagedAsync(Guid organizationId, Guid? filterUserId, int page, int pageSize)
         {
             using var conn = _db.CreateConnection();
             using var multi = await conn.QueryMultipleAsync(
                 "iam.usp_Attendance_GetPaged",
-                new { OrganizationId = organizationId, Page = page, PageSize = pageSize },
+                new { OrganizationId = organizationId, Page = page, PageSize = pageSize, FilterUserId = filterUserId },
                 commandType: CommandType.StoredProcedure);
             var items = (await multi.ReadAsync<dynamic>()).ToList();
             var total = await multi.ReadFirstOrDefaultAsync<int>();
@@ -91,13 +91,13 @@ namespace IdentityService.Controllers
     [Route("api/hrm")]
     public sealed class HrmShiftsController : ControllerBase
     {
-        private readonly HrmShiftRepository _repo;
+        private readonly HrmShiftsAppService _service;
         private readonly TenantContext _tenant;
         private readonly CurrentUserContext _current;
 
-        public HrmShiftsController(HrmShiftRepository repo, TenantContext tenant, CurrentUserContext current)
+        public HrmShiftsController(HrmShiftsAppService service, TenantContext tenant, CurrentUserContext current)
         {
-            _repo = repo;
+            _service = service;
             _tenant = tenant;
             _current = current;
         }
@@ -108,7 +108,7 @@ namespace IdentityService.Controllers
         {
             if (!_tenant.OrganizationId.HasValue || _tenant.OrganizationId.Value == Guid.Empty)
                 return BadRequest(ApiResponse<object>.Fail("Thiếu OrganizationId.", ErrorCodes.ValidationError));
-            var rows = await _repo.GetShiftsAsync(_tenant.OrganizationId.Value, fromDate, toDate);
+            var rows = await _service.GetShiftsAsync(_tenant.OrganizationId.Value, fromDate, toDate);
             return Ok(ApiResponse<object>.Ok(rows));
         }
 
@@ -118,7 +118,7 @@ namespace IdentityService.Controllers
         {
             if (!_tenant.OrganizationId.HasValue || _tenant.OrganizationId.Value == Guid.Empty)
                 return BadRequest(ApiResponse<object>.Fail("Thiếu OrganizationId.", ErrorCodes.ValidationError));
-            var saved = await _repo.UpsertShiftAsync(_tenant.OrganizationId.Value, req, _current.Username ?? "admin");
+            var saved = await _service.UpsertShiftAsync(_tenant.OrganizationId.Value, req, _current.Username ?? "admin");
             return Ok(ApiResponse<object>.Ok(saved ?? new { }, "Đã xếp ca làm việc cho nhân viên."));
         }
 
@@ -128,17 +128,9 @@ namespace IdentityService.Controllers
         {
             if (!_tenant.OrganizationId.HasValue || !_current.UserId.HasValue)
                 return Forbid();
-            try
-            {
-                var ip = ClientIpResolver.Resolve(HttpContext);
-                var saved = await _repo.CheckInAsync(_tenant.OrganizationId.Value, _current.UserId.Value, _current.Username ?? "staff", req, ip);
-                return Ok(ApiResponse<object>.Ok(saved ?? new { }, "Chấm công vào ca thành công."));
-            }
-            catch (SqlException ex)
-            {
-                if (SqlErrorMapper.TryMap(ex.Number, ex.Message, ex) is { } mapped) throw mapped;
-                throw;
-            }
+            var ip = ClientIpResolver.Resolve(HttpContext);
+            var saved = await _service.CheckInAsync(_tenant.OrganizationId.Value, _current.UserId.Value, _current.Username ?? "staff", req, ip);
+            return Ok(ApiResponse<object>.Ok(saved ?? new { }, "Chấm công vào ca thành công."));
         }
 
         [HttpPost("attendance/check-out")]
@@ -147,16 +139,8 @@ namespace IdentityService.Controllers
         {
             if (!_tenant.OrganizationId.HasValue || !_current.UserId.HasValue)
                 return Forbid();
-            try
-            {
-                var saved = await _repo.CheckOutAsync(_tenant.OrganizationId.Value, _current.UserId.Value, req?.Notes);
-                return Ok(ApiResponse<object>.Ok(saved ?? new { }, "Chấm công ra ca thành công."));
-            }
-            catch (SqlException ex)
-            {
-                if (SqlErrorMapper.TryMap(ex.Number, ex.Message, ex) is { } mapped) throw mapped;
-                throw;
-            }
+            var saved = await _service.CheckOutAsync(_tenant.OrganizationId.Value, _current.UserId.Value, req?.Notes);
+            return Ok(ApiResponse<object>.Ok(saved ?? new { }, "Chấm công ra ca thành công."));
         }
 
         [HttpGet("attendance")]
@@ -165,8 +149,17 @@ namespace IdentityService.Controllers
         {
             if (!_tenant.OrganizationId.HasValue || _tenant.OrganizationId.Value == Guid.Empty)
                 return BadRequest(ApiResponse<object>.Fail("Thiếu OrganizationId.", ErrorCodes.ValidationError));
-            var (p, ps) = PaginationGuard.ValidateAndClamp(page, pageSize, 100);
-            var paged = await _repo.GetAttendancePagedAsync(_tenant.OrganizationId.Value, p, ps);
+
+            var roles = User.Claims
+                .Where(c => c.Type == ClaimTypes.Role || string.Equals(c.Type, "role", StringComparison.OrdinalIgnoreCase))
+                .Select(c => c.Value)
+                .ToList();
+            var perms = User.Claims
+                .Where(c => string.Equals(c.Type, "permission", StringComparison.OrdinalIgnoreCase) || string.Equals(c.Type, "perm", StringComparison.OrdinalIgnoreCase))
+                .Select(c => c.Value)
+                .ToList();
+
+            var paged = await _service.GetAttendancePagedAsync(_tenant.OrganizationId.Value, _current.UserId, roles, perms, page, pageSize);
             return Ok(ApiResponse<object>.Ok(paged));
         }
     }

@@ -1,13 +1,16 @@
 import { useCallback, useEffect, useState } from 'react';
 import { CalendarClock, CheckCircle2, LogIn, LogOut, Plus, RefreshCw, ShieldAlert } from 'lucide-react';
 import { v17Service } from '../../../services/v17Service';
+import { iamAdminService } from '../../../services/iamAdminService';
 import { useTenantAuth } from '../../../context/TenantAuthContext';
 
 export default function StaffShiftsAttendancePage() {
   const { adminUser } = useTenantAuth();
   const [shifts, setShifts] = useState([]);
   const [logs, setLogs] = useState([]);
+  const [employees, setEmployees] = useState([]);
   const [form, setForm] = useState({
+    targetUserId: adminUser?.userId || '',
     username: adminUser?.username || '',
     shiftDate: new Date().toISOString().slice(0, 10),
     shiftCode: 'MORNING',
@@ -21,26 +24,53 @@ export default function StaffShiftsAttendancePage() {
   const loadAll = useCallback(async () => {
     setError('');
     try {
-      const [sRes, aRes] = await Promise.all([v17Service.getStaffShifts(), v17Service.getAttendanceLogs(1, 25)]);
+      const [sRes, aRes, usersRes] = await Promise.all([
+        v17Service.getStaffShifts(),
+        v17Service.getAttendanceLogs(1, 25),
+        iamAdminService.getUsers().catch(() => []),
+      ]);
       setShifts(Array.isArray(sRes?.data) ? sRes.data : []);
       setLogs(aRes?.data?.items || aRes?.data?.Items || []);
+      const userList = Array.isArray(usersRes) ? usersRes : (usersRes?.items || usersRes?.Items || []);
+      setEmployees(userList);
+      if (userList.length > 0 && !form.targetUserId) {
+        const first = userList[0];
+        setForm((prev) => ({
+          ...prev,
+          targetUserId: first.userId || first.UserId || '',
+          username: first.username || first.Username || '',
+        }));
+      }
     } catch (err) {
       setError(err?.message || 'Không thể tải lịch xếp ca & chấm công.');
     }
-  }, []);
+  }, [form.targetUserId]);
 
   useEffect(() => {
     const t = setTimeout(() => { loadAll(); }, 0);
     return () => clearTimeout(t);
   }, [loadAll]);
 
+  const handleEmployeeChange = (selectedId) => {
+    const emp = employees.find((u) => String(u.userId || u.UserId) === String(selectedId));
+    setForm((prev) => ({
+      ...prev,
+      targetUserId: selectedId,
+      username: emp ? (emp.username || emp.Username || prev.username) : prev.username,
+    }));
+  };
+
   const handleSchedule = async (e) => {
     e.preventDefault();
     setError('');
     setNotice('');
+    if (!form.targetUserId) {
+      setError('Vui lòng chọn nhân viên để xếp ca.');
+      return;
+    }
     try {
       await v17Service.upsertStaffShift({
-        userId: adminUser?.userId || crypto.randomUUID(),
+        userId: form.targetUserId,
         username: form.username,
         shiftDate: form.shiftDate,
         shiftCode: form.shiftCode,
@@ -101,7 +131,26 @@ export default function StaffShiftsAttendancePage() {
       {notice && <div className="alert alert-success"><CheckCircle2 size={16} /> {notice}</div>}
 
       <form className="card" onSubmit={handleSchedule} style={{ padding: '1rem', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: '0.75rem', alignItems: 'end' }}>
-        <div className="input-field"><label>Tài khoản NV *</label><input required value={form.username} onChange={(e) => setForm({ ...form, username: e.target.value })} /></div>
+        <div className="input-field">
+          <label>Nhân viên *</label>
+          {employees.length > 0 ? (
+            <select required value={form.targetUserId} onChange={(e) => handleEmployeeChange(e.target.value)}>
+              <option value="">-- Chọn nhân viên --</option>
+              {employees.map((u) => {
+                const uid = u.userId || u.UserId;
+                const uname = u.username || u.Username;
+                const fullName = u.fullName || u.FullName;
+                return (
+                  <option key={uid} value={uid}>
+                    {fullName ? `${fullName} (${uname})` : uname}
+                  </option>
+                );
+              })}
+            </select>
+          ) : (
+            <input required value={form.username} onChange={(e) => setForm({ ...form, username: e.target.value })} />
+          )}
+        </div>
         <div className="input-field"><label>Ngày trực *</label><input type="date" required value={form.shiftDate} onChange={(e) => setForm({ ...form, shiftDate: e.target.value })} /></div>
         <div className="input-field"><label>Ca làm việc</label>
           <select value={form.shiftCode} onChange={(e) => setForm({ ...form, shiftCode: e.target.value })}>
