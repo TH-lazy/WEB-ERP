@@ -84,6 +84,7 @@ const StaffShiftsAttendancePage = lazy(() => import('./modules/system/pages/Staf
 const FixedAssetsPage = lazy(() => import('./modules/accounting/pages/FixedAssetsPage'));
 const ManufacturingWorkOrdersPage = lazy(() => import('./modules/inventory/pages/ManufacturingWorkOrdersPage'));
 const PayrollManagementPage = lazy(() => import('./modules/system/pages/PayrollManagementPage'));
+const BudgetControllingPage = lazy(() => import('./modules/accounting/pages/BudgetControllingPage'));
 
 // Ánh xạ 1-1 component với Single Source of Truth (ADMIN_ROUTE_DEFINITIONS -> 0 RBAC Drift!)
 const ROUTE_COMPONENT_MAP = {
@@ -127,6 +128,7 @@ const ROUTE_COMPONENT_MAP = {
   'reports/inventory': <InventoryReport />,
   'accounting/ledger': <AccountingLedger />,
   'accounting/fixed-assets': <FixedAssetsPage />,
+  'accounting/budget-controlling': <BudgetControllingPage />,
   'reports/closing': <DailyClosing />,
   'system/departments': <DepartmentManagementPage />,
   'system/users': <UserManagement />,

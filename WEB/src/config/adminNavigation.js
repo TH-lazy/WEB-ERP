@@ -559,6 +559,17 @@ export const ADMIN_DOMAIN_GROUPS = [
         keywords: 'tai san co dinh khau hao 211 214 thanh ly fixed asset',
       },
       {
+        id: 'accounting-budget-controlling',
+        label: 'Ngân sách & Cost Center (Controlling)',
+        path: '/admin/accounting/budget-controlling',
+        routePath: 'accounting/budget-controlling',
+        icon: BarChart3,
+        legacyGroup: 'REPORT',
+        permission: 'accounting.ledger.view',
+        requiredFeature: 'MODULE_ACCOUNTING',
+        keywords: 'ngan sach budget cost center profit center du an controlling',
+      },
+      {
         id: 'inventory-manufacturing',
         label: 'Sản xuất (MRP, Lệnh SX & WIP 154)',
         path: '/admin/inventory/manufacturing',

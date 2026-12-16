@@ -93,12 +93,18 @@ public sealed class AccountingV19Controller : ControllerBase
 {
     private readonly AccountingV19AppService _service;
     private readonly FxRevaluationAppService _fxService;
+    private readonly BudgetControllingAppService _budgetService;
     private readonly TenantContext _tenant;
 
-    public AccountingV19Controller(AccountingV19AppService service, FxRevaluationAppService fxService, TenantContext tenant)
+    public AccountingV19Controller(
+        AccountingV19AppService service,
+        FxRevaluationAppService fxService,
+        BudgetControllingAppService budgetService,
+        TenantContext tenant)
     {
         _service = service;
         _fxService = fxService;
+        _budgetService = budgetService;
         _tenant = tenant;
     }
 
@@ -152,6 +158,30 @@ public sealed class AccountingV19Controller : ControllerBase
     public async Task<IActionResult> RunFxRevaluation([FromBody] RunFxRevaluationRequest req)
     {
         var data = await _fxService.RunPeriodRevaluationAsync(RequireOrgId(), req, CurrentActor());
+        return Ok(new { data });
+    }
+
+    [HttpPost("controlling/budget-check")]
+    [Authorize(Policy = "accounting.ledger.view")]
+    public async Task<IActionResult> CheckBudget([FromBody] CheckBudgetRequest req)
+    {
+        var data = await _budgetService.CheckBudgetAvailabilityAsync(RequireOrgId(), req);
+        return Ok(new { data });
+    }
+
+    [HttpGet("controlling/budget-vs-actual")]
+    [Authorize(Policy = "accounting.ledger.view")]
+    public async Task<IActionResult> GetBudgetVsActual([FromQuery] int fiscalYear = 2026)
+    {
+        var data = await _budgetService.GetBudgetVsActualAsync(RequireOrgId(), fiscalYear);
+        return Ok(new { data });
+    }
+
+    [HttpGet("controlling/pnl-by-cost-center")]
+    [Authorize(Policy = "accounting.ledger.view")]
+    public async Task<IActionResult> GetPnlByCostCenter([FromQuery] int days = 90)
+    {
+        var data = await _budgetService.GetPnlByCostCenterAsync(RequireOrgId(), days);
         return Ok(new { data });
     }
 }
