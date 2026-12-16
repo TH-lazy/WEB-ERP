@@ -93,7 +93,9 @@
     "SQL/Table/41_V20_FixedAssets.sql",
     "SQL/Func/27_V20_FixedAssets_Procedures.sql",
     "SQL/Table/42_V20_Manufacturing_Mrp.sql",
-    "SQL/Func/28_V20_Manufacturing_Procedures.sql"
+    "SQL/Func/28_V20_Manufacturing_Procedures.sql",
+    "SQL/Table/43_V20_Hrm_Payroll.sql",
+    "SQL/Func/29_V20_Hrm_Payroll_Procedures.sql"
   ],
   "services": [
     {

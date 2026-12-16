@@ -608,6 +608,16 @@ export const ADMIN_DOMAIN_GROUPS = [
         keywords: 'nguoi dung tai khoan nhan vien pham vi user',
       },
       {
+        id: 'system-payroll',
+        label: 'Bảng lương & Bảo hiểm (VN Payroll)',
+        path: '/admin/system/payroll',
+        routePath: 'system/payroll',
+        icon: Wallet,
+        legacyGroup: 'MANAGE',
+        permission: 'identity.users.manage',
+        keywords: 'bang luong bhxh bhyt bhtn thue tncn pit payroll 334 338',
+      },
+      {
         id: 'system-roles',
         label: 'Vai trò & Ma trận quyền',
         path: '/admin/system/roles',

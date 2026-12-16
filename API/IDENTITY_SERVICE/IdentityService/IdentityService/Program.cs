@@ -55,6 +55,7 @@ builder.Services.AddScoped<AuthService>();
 builder.Services.AddScoped<IamAdminService>();
 builder.Services.AddScoped<SaaSAppService>();
 builder.Services.AddScoped<HrmShiftsAppService>();
+builder.Services.AddScoped<PayrollAppService>();
 builder.Services.AddHostedService<IdentityOutboxWorker>();
 
 var app = builder.Build();
