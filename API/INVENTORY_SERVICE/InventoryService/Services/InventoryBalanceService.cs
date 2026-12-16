@@ -296,9 +296,39 @@ namespace InventoryService.Services
 
         public async Task<dynamic> CreateAdjustmentAsync(CreateStockAdjustmentRequest req)
         {
-            var adjNo = $"ADJ-{DateTime.UtcNow:yyyyMMddHHmmss}-{Random.Shared.Next(100, 999)}";
-            try { return await _repository.CreateAdjustmentAsync(Guid.NewGuid(), adjNo, req); }
-            catch (SqlException ex) { throw MapV4SqlException(ex); }
+            if (req.VariantRef == Guid.Empty)
+                throw new BusinessException("VariantRef không hợp lệ khi kiểm kê/điều chỉnh tồn kho.");
+
+            // DEF-V20-010: Hỗ trợ Handheld PWA gửi WarehouseRef (mã kho) nếu chưa có WarehouseId Guid
+            if (req.WarehouseId == Guid.Empty && !string.IsNullOrWhiteSpace(req.WarehouseRef))
+            {
+                var warehouses = await _repository.GetWarehousesAsync(req.OrganizationId == Guid.Empty ? null : req.OrganizationId);
+                var matched = warehouses.FirstOrDefault(w =>
+                    string.Equals((string?)w.WarehouseCode, req.WarehouseRef.Trim(), StringComparison.OrdinalIgnoreCase));
+                if (matched != null)
+                {
+                    req.WarehouseId = (Guid)matched.WarehouseId;
+                }
+            }
+
+            if (req.WarehouseId == Guid.Empty)
+                throw new BusinessException("WarehouseId không hợp lệ hoặc không tìm thấy mã kho tương ứng.");
+
+            // IdempotencyKey chống trùng lặp khi Handheld PWA đồng bộ lại (retry offline queue)
+            var adjId = req.IdempotencyKey.HasValue && req.IdempotencyKey.Value != Guid.Empty
+                ? req.IdempotencyKey.Value
+                : Guid.NewGuid();
+            var adjNo = req.IdempotencyKey.HasValue && req.IdempotencyKey.Value != Guid.Empty
+                ? $"ADJ-{req.IdempotencyKey.Value.ToString("N")[..12].ToUpperInvariant()}"
+                : $"ADJ-{DateTime.UtcNow:yyyyMMddHHmmss}-{Random.Shared.Next(100, 999)}";
+            try { return await _repository.CreateAdjustmentAsync(adjId, adjNo, req); }
+            catch (SqlException ex)
+            {
+                // Duplicate PK / Unique AdjNo on IdempotencyKey retry -> idempotent replay
+                if (req.IdempotencyKey.HasValue && (ex.Number == 2627 || ex.Number == 2601))
+                    return new { adjustmentId = adjId, adjustmentNo = adjNo, idempotentReplay = true };
+                throw MapV4SqlException(ex);
+            }
         }
 
         public Task<PagedResult<dynamic>> GetSerialsPagedAsync(Guid? organizationId, string? search, string? status, int page = 1, int pageSize = 20) =>

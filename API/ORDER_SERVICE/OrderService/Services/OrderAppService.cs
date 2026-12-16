@@ -809,8 +809,20 @@ namespace OrderService.Services
             var reservedSuccess = new List<(ComputedOrderLine Line, Guid MsgId, decimal ReserveQty)>();
             var preparedLines = new List<(ComputedOrderLine Line, Guid? MsgId, decimal? UnitCostSnapshot, decimal BaseQtySnapshot)>();
 
+            // DEF-V20-007: Kiểm soát hạn mức tín dụng B2B (Credit Limit Enforcement) trước khi giữ chỗ kho
+            var isCreditOrder = string.Equals(request.PreferredPaymentMethod, "CREDIT", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(request.PreferredPaymentMethod, "DEBT", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(request.PreferredPaymentMethod, "B2B_CREDIT", StringComparison.OrdinalIgnoreCase);
+            if (isCreditOrder && Guid.TryParse(request.CustomerRef, out var b2bCustomerId) && b2bCustomerId != Guid.Empty)
+            {
+                var projectedOrderTotal = computedLines.Where(l => !l.IsBuyback).Sum(l => l.NetLineTotal) + Math.Max(0m, request.ShippingFee);
+                await EnforceB2bCreditLimitAsync(request.OrganizationId, b2bCustomerId, projectedOrderTotal);
+            }
+
             var saga = ERP.BuildingBlocks.Messaging.OrderSagaStateMachine.Start(request.OrganizationId, "CREATE_ORDER", orderNo);
+            await TryPersistSagaAsync(() => _repo.SagaStartAsync(saga.SagaId, request.OrganizationId, "CREATE_ORDER", orderNo));
             saga.Advance("RESERVE_INVENTORY");
+            await TryPersistSagaAsync(() => _repo.SagaAdvanceAsync(saga.SagaId, "RESERVE_INVENTORY"));
             try
             {
                 // GAP-P02: Chẩn bị trước toàn bộ dòng bán cần giữ chỗ và gọi 1 lần duy nhất /api/InventoryBalance/reserve-bulk (sắp xếp xác định chống Deadlock)
@@ -904,6 +916,7 @@ namespace OrderService.Services
                 if (reservedSuccess.Count > 0)
                 {
                     saga.Advance("COMMIT_RESERVATION_LEASE");
+                    await TryPersistSagaAsync(() => _repo.SagaAdvanceAsync(saga.SagaId, "COMMIT_RESERVATION_LEASE"));
                     try
                     {
                         await invInternalClient.PostAsJsonAsync("/api/InventoryBalance/reservations/commit", new
@@ -919,6 +932,7 @@ namespace OrderService.Services
                     }
                 }
                 saga.Complete();
+                await TryPersistSagaAsync(() => _repo.SagaCompleteAsync(saga.SagaId, "COMPLETED"));
 
                 // DEF-V17-010: Ghi nhận nguyên tử lượt dùng khuyến mãi vào ord.PromotionUsages & tăng UsedCount (có UPDLOCK chống race condition)
                 if (_v17Repo != null && appliedPromotion is { IsValid: true, PromotionId: not null })
@@ -1017,21 +1031,52 @@ namespace OrderService.Services
             }
             catch (SqlException ex)
             {
+                await TryPersistSagaAsync(() => _repo.SagaMarkCompensatingAsync(saga.SagaId, ex.Message));
                 await ReleaseReservedLinesAsync(inventoryClient, orderNo, reservedSuccess);
+                await TryPersistSagaAsync(() => _repo.SagaCompleteAsync(saga.SagaId, "ABORTED", ex.Message));
                 if (TryMapSqlException(ex) is { } mapped) throw mapped;
                 throw;
             }
             catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
             {
+                await TryPersistSagaAsync(() => _repo.SagaMarkCompensatingAsync(saga.SagaId, ex.Message));
                 await ReleaseReservedLinesAsync(inventoryClient, orderNo, reservedSuccess);
+                await TryPersistSagaAsync(() => _repo.SagaCompleteAsync(saga.SagaId, "ABORTED", ex.Message));
                 _logger?.LogError(ex, "Lỗi kết nối InventoryService khi tạo đơn {OrderNo}", orderNo);
                 throw new ServiceUnavailableException("Dịch vụ Tồn kho tạm thời không phản hồi khi giữ chỗ đơn hàng. Vui lòng thử lại.", ex);
             }
-            catch
+            catch (Exception ex)
             {
+                await TryPersistSagaAsync(() => _repo.SagaMarkCompensatingAsync(saga.SagaId, ex.Message));
                 await ReleaseReservedLinesAsync(inventoryClient, orderNo, reservedSuccess);
+                await TryPersistSagaAsync(() => _repo.SagaCompleteAsync(saga.SagaId, "ABORTED", ex.Message));
                 throw;
             }
+        }
+
+        private async Task TryPersistSagaAsync(Func<Task> action)
+        {
+            try { await action(); }
+            catch (Exception ex) { _logger?.LogDebug(ex, "Saga state persistence skipped."); }
+        }
+
+        private async Task EnforceB2bCreditLimitAsync(Guid organizationId, Guid customerId, decimal newOrderTotal)
+        {
+            var crmClient = _httpFactory.CreateClient("CrmApi");
+            using var req = new HttpRequestMessage(HttpMethod.Get, $"/api/customers/{customerId}/credit-check?orderTotal={newOrderTotal.ToString(System.Globalization.CultureInfo.InvariantCulture)}");
+            req.Headers.TryAddWithoutValidation("X-Organization-Id", organizationId.ToString());
+            using var res = await crmClient.SendAsync(req);
+            if (!res.IsSuccessStatusCode) return;
+
+            var json = await res.Content.ReadAsStringAsync();
+            using var doc = JsonDocument.Parse(string.IsNullOrWhiteSpace(json) ? "{}" : json);
+            var root = doc.RootElement.TryGetProperty("data", out var dataEl) ? dataEl : doc.RootElement;
+            if (root.ValueKind != JsonValueKind.Object) return;
+
+            decimal creditLimit = root.TryGetProperty("CreditLimit", out var cl) || root.TryGetProperty("creditLimit", out cl) ? cl.GetDecimal() : 0m;
+            decimal openDebt = root.TryGetProperty("OpenDebt", out var od) || root.TryGetProperty("openDebt", out od) ? od.GetDecimal() : 0m;
+            bool isFrozen = (root.TryGetProperty("IsCreditFrozen", out var fr) || root.TryGetProperty("isCreditFrozen", out fr)) && fr.GetBoolean();
+            EnsureCreditLimitAllowed(creditLimit, openDebt, newOrderTotal, isFrozen);
         }
 
         public async Task<object> ConfirmAsync(Guid orderId, ConfirmOrderRequest request, string confirmedBy)

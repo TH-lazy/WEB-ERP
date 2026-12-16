@@ -1,8 +1,6 @@
 using System.ComponentModel.DataAnnotations;
-using System.Data;
-using AccountingService.Data;
 using AccountingService.Models;
-using Dapper;
+using AccountingService.Repositories;
 using ERP.BuildingBlocks.Exceptions;
 using Microsoft.Data.SqlClient;
 
@@ -96,41 +94,16 @@ public sealed class DisposeFixedAssetRequest
 
 public sealed class FixedAssetsAppService
 {
-    private readonly AccountingDbContext _db;
-    public FixedAssetsAppService(AccountingDbContext db) => _db = db;
+    private readonly FixedAssetsRepository _repo;
+    public FixedAssetsAppService(FixedAssetsRepository repo) => _repo = repo;
 
-    public async Task<List<dynamic>> GetAllAsync(Guid orgId)
-    {
-        using var conn = _db.CreateConnection();
-        var rows = await conn.QueryAsync<dynamic>(
-            "acc.usp_FixedAsset_GetAll",
-            new { OrganizationId = orgId },
-            commandType: CommandType.StoredProcedure);
-        return rows.ToList();
-    }
+    public Task<List<dynamic>> GetAllAsync(Guid orgId) => _repo.GetAllAsync(orgId);
 
     public async Task<dynamic?> RegisterAsync(Guid orgId, RegisterFixedAssetRequest req, string actor)
     {
-        using var conn = _db.CreateConnection();
         try
         {
-            return await conn.QueryFirstOrDefaultAsync<dynamic>(
-                "acc.usp_FixedAsset_Register",
-                new
-                {
-                    OrganizationId = orgId,
-                    req.AssetCode,
-                    req.AssetName,
-                    req.AssetCategory,
-                    AcquisitionDate = (req.AcquisitionDate ?? DateTime.UtcNow).Date,
-                    req.AcquisitionCost,
-                    req.SalvageValue,
-                    req.UsefulLifeMonths,
-                    req.DepreciationMethod,
-                    req.ExpenseAccountCode,
-                    Actor = actor
-                },
-                commandType: CommandType.StoredProcedure);
+            return await _repo.RegisterAsync(orgId, req, actor);
         }
         catch (SqlException ex)
         {
@@ -141,13 +114,9 @@ public sealed class FixedAssetsAppService
 
     public async Task<dynamic?> RunMonthlyDepreciationAsync(Guid orgId, RunDepreciationBatchRequest req, string actor)
     {
-        using var conn = _db.CreateConnection();
         try
         {
-            return await conn.QueryFirstOrDefaultAsync<dynamic>(
-                "acc.usp_FixedAsset_RunMonthlyDepreciation",
-                new { OrganizationId = orgId, req.PeriodYear, req.PeriodMonth, Actor = actor },
-                commandType: CommandType.StoredProcedure);
+            return await _repo.RunMonthlyDepreciationAsync(orgId, req, actor);
         }
         catch (SqlException ex)
         {
@@ -159,21 +128,9 @@ public sealed class FixedAssetsAppService
 
     public async Task<dynamic?> DisposeAsync(Guid orgId, Guid assetId, DisposeFixedAssetRequest req, string actor)
     {
-        using var conn = _db.CreateConnection();
         try
         {
-            return await conn.QueryFirstOrDefaultAsync<dynamic>(
-                "acc.usp_FixedAsset_Dispose",
-                new
-                {
-                    OrganizationId = orgId,
-                    AssetId = assetId,
-                    DisposalDate = (req.DisposalDate ?? DateTime.UtcNow).Date,
-                    req.ProceedsAmount,
-                    req.Reason,
-                    Actor = actor
-                },
-                commandType: CommandType.StoredProcedure);
+            return await _repo.DisposeAsync(orgId, assetId, req, actor);
         }
         catch (SqlException ex)
         {

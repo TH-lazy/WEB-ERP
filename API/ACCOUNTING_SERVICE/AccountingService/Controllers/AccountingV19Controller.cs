@@ -1,6 +1,7 @@
 using System.ComponentModel.DataAnnotations;
 using System.Data;
 using AccountingService.Data;
+using AccountingService.Repositories;
 using AccountingService.Services;
 using Dapper;
 using ERP.BuildingBlocks.Exceptions;
@@ -86,9 +87,45 @@ public sealed class AccountingV19AppService
         _repo.GetCashFlowDirectAsync(orgId, days);
 }
 
+public sealed class LogPpvRequest
+{
+    [Required] public string SourceRefNo { get; set; } = string.Empty;
+    [Required] public Guid ProductVariantId { get; set; }
+    public Guid? SupplierId { get; set; }
+    [Range(0.0001, 10_000_000)] public decimal ReceivedQty { get; set; }
+    [Range(0, 100_000_000_000)] public decimal StandardUnitCost { get; set; }
+    [Range(0, 100_000_000_000)] public decimal ActualUnitCost { get; set; }
+    public DateTime? EntryDate { get; set; }
+}
+
+public sealed class PayrollApprovedEventRequest
+{
+    public Guid MessageId { get; set; }
+    public Guid OrganizationId { get; set; }
+    public int PeriodYear { get; set; }
+    public int PeriodMonth { get; set; }
+    public decimal TotalGrossSalary { get; set; }
+    public decimal TotalEmpInsurance { get; set; }
+    public decimal TotalErInsurance { get; set; }
+    public decimal TotalPitTax { get; set; }
+    public decimal TotalNetSalary { get; set; }
+    public string ExpenseAccount { get; set; } = "642";
+}
+
+public sealed class ManufacturingWipEventRequest
+{
+    public Guid MessageId { get; set; }
+    public Guid OrganizationId { get; set; }
+    [Required] public string WorkOrderNo { get; set; } = string.Empty;
+    [Required] public string EventKind { get; set; } = "FG_COMPLETED";
+    [Range(0.01, 100_000_000_000)] public decimal Amount { get; set; }
+    public DateTime? EntryDate { get; set; }
+}
+
 [ApiController]
 [Route("api/accounting")]
 [Authorize]
+[RequireFeature("MODULE_ACCOUNTING")]
 public sealed class AccountingV19Controller : ControllerBase
 {
     private readonly AccountingV19AppService _service;
@@ -96,6 +133,8 @@ public sealed class AccountingV19Controller : ControllerBase
     private readonly BudgetControllingAppService _budgetService;
     private readonly BankReconciliationAppService _bankService;
     private readonly ConsolidationAppService _consolidationService;
+    private readonly StandardCostPpvRepository _ppvRepo;
+    private readonly AccountingV20EventsRepository _eventsRepo;
     private readonly TenantContext _tenant;
 
     public AccountingV19Controller(
@@ -104,6 +143,8 @@ public sealed class AccountingV19Controller : ControllerBase
         BudgetControllingAppService budgetService,
         BankReconciliationAppService bankService,
         ConsolidationAppService consolidationService,
+        StandardCostPpvRepository ppvRepo,
+        AccountingV20EventsRepository eventsRepo,
         TenantContext tenant)
     {
         _service = service;
@@ -111,6 +152,8 @@ public sealed class AccountingV19Controller : ControllerBase
         _budgetService = budgetService;
         _bankService = bankService;
         _consolidationService = consolidationService;
+        _ppvRepo = ppvRepo;
+        _eventsRepo = eventsRepo;
         _tenant = tenant;
     }
 
@@ -139,7 +182,7 @@ public sealed class AccountingV19Controller : ControllerBase
     [Authorize(Policy = "accounting.ledger.view")]
     public async Task<IActionResult> GetCashFlowDirect([FromQuery] int days = 90)
     {
-        var data = await _service.GetCashFlowDirectAsync(_tenant.OrganizationId, days);
+        var data = await _service.GetCashFlowDirectAsync(RequireOrgId(), days);
         return Ok(new { data });
     }
 
@@ -220,6 +263,55 @@ public sealed class AccountingV19Controller : ControllerBase
     public async Task<IActionResult> GetConsolidatedBalanceSheet([FromQuery] Guid? groupId = null, [FromQuery] DateTime? asOfDate = null)
     {
         var data = await _consolidationService.GetConsolidatedBalanceSheetAsync(RequireOrgId(), groupId, asOfDate);
+        return Ok(new { data });
+    }
+
+    [HttpGet("standard-costing/ppv")]
+    [Authorize(Policy = "accounting.ledger.view")]
+    public async Task<IActionResult> GetCostVariances()
+    {
+        var data = await _ppvRepo.GetAllAsync(RequireOrgId());
+        return Ok(new { data });
+    }
+
+    [HttpPost("standard-costing/ppv")]
+    [Authorize(Policy = "accounting.ledger.post")]
+    public async Task<IActionResult> LogCostVariancePpv([FromBody] LogPpvRequest req)
+    {
+        try
+        {
+            var data = await _ppvRepo.LogPpvAsync(
+                RequireOrgId(), req.SourceRefNo, req.ProductVariantId, req.SupplierId,
+                req.ReceivedQty, req.StandardUnitCost, req.ActualUnitCost, req.EntryDate, CurrentActor());
+            return Ok(new { data });
+        }
+        catch (SqlException ex)
+        {
+            if (ex.Number == 50012) throw new ConflictException(ex.Message, ex);
+            if (SqlErrorMapper.TryMap(ex.Number, ex.Message, ex) is { } mapped) throw mapped;
+            throw;
+        }
+    }
+
+    [HttpPost("events/payroll-approved")]
+    [Authorize(Policy = "internal.system")]
+    public async Task<IActionResult> HandlePayrollApproved([FromBody] PayrollApprovedEventRequest req)
+    {
+        var msgId = req.MessageId == Guid.Empty ? Guid.NewGuid() : req.MessageId;
+        var data = await _eventsRepo.PostPayrollAsync(
+            msgId, req.OrganizationId, req.PeriodYear, req.PeriodMonth,
+            req.TotalGrossSalary, req.TotalEmpInsurance, req.TotalErInsurance,
+            req.TotalPitTax, req.TotalNetSalary, req.ExpenseAccount);
+        return Ok(new { data });
+    }
+
+    [HttpPost("events/manufacturing-wip")]
+    [Authorize(Policy = "internal.system")]
+    public async Task<IActionResult> HandleManufacturingWip([FromBody] ManufacturingWipEventRequest req)
+    {
+        var msgId = req.MessageId == Guid.Empty ? Guid.NewGuid() : req.MessageId;
+        var data = await _eventsRepo.PostManufacturingWipAsync(
+            msgId, req.OrganizationId, req.WorkOrderNo, req.EventKind, req.Amount, req.EntryDate);
         return Ok(new { data });
     }
 }

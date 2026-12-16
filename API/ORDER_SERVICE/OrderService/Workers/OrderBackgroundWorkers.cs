@@ -473,4 +473,47 @@ namespace OrderService.Workers
             }
         }
     }
+
+    /// <summary>
+    /// V20.0 (DEF-V20-007): Background worker định kỳ (mỗi 24 giờ) chuyển các bản ghi OutboxMessages
+    /// đã xử lý quá 90 ngày sang bảng phân vùng msg.OutboxMessagesArchive (ps_ErpYearlyDate).
+    /// </summary>
+    public sealed class OutboxArchiveWorker : BackgroundService
+    {
+        private readonly IServiceScopeFactory _scopeFactory;
+        private readonly ILogger<OutboxArchiveWorker> _logger;
+
+        public OutboxArchiveWorker(IServiceScopeFactory scopeFactory, ILogger<OutboxArchiveWorker> logger)
+        {
+            _scopeFactory = scopeFactory;
+            _logger = logger;
+        }
+
+        protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+        {
+            while (!stoppingToken.IsCancellationRequested)
+            {
+                try
+                {
+                    using var scope = _scopeFactory.CreateScope();
+                    var lockProvider = scope.ServiceProvider.GetService<ERP.BuildingBlocks.Caching.IDistributedLockProvider>();
+                    await using var lease = lockProvider != null
+                        ? await lockProvider.TryAcquireAsync("lock:worker:order-outbox-archive", TimeSpan.FromMinutes(5), stoppingToken)
+                        : null;
+                    if (lockProvider == null || lease != null)
+                    {
+                        var repo = scope.ServiceProvider.GetRequiredService<OrderRepository>();
+                        var archived = await repo.ArchiveProcessedOutboxAsync(retentionDays: 90, batchSize: 1000);
+                        if (archived > 0)
+                            _logger.LogInformation("OutboxArchiveWorker archived {Count} processed outbox messages.", archived);
+                    }
+                }
+                catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { break; }
+                catch (Exception ex) { _logger.LogDebug(ex, "OutboxArchiveWorker tick skipped."); }
+
+                try { await Task.Delay(TimeSpan.FromHours(24), stoppingToken); }
+                catch (OperationCanceledException) { break; }
+            }
+        }
+    }
 }

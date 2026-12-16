@@ -198,8 +198,10 @@ namespace InventoryService.Models
     {
         public Guid OrganizationId { get; set; }
         public Guid WarehouseId { get; set; }
+        public string? WarehouseRef { get; set; }
         public Guid VariantRef { get; set; }
         public decimal CountedQty { get; set; }
+        public Guid? IdempotencyKey { get; set; }
         public string? Reason { get; set; }
         public string? CreatedBy { get; set; } = "system";
     }

@@ -16,6 +16,7 @@ namespace PurchaseService.Controllers
         public Guid SupplierId { get; set; }
         [Range(1, 100_000_000_000)] public decimal TotalReturnAmount { get; set; }
         [Required, StringLength(500, MinimumLength = 2)] public string Reason { get; set; } = string.Empty;
+        public decimal VatAmount { get; set; }
         public string? LinesJson { get; set; }
     }
 
@@ -56,6 +57,7 @@ namespace PurchaseService.Controllers
 
     [ApiController]
     [Route("api/purchaseorders")]
+    [RequireFeature("MODULE_INBOUND_LITE")]
     public sealed class PurchaseV17Controller : ControllerBase
     {
         private readonly PurchaseV17AppService _service;

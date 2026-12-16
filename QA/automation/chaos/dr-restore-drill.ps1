@@ -44,6 +44,27 @@ if ([string]::IsNullOrWhiteSpace($BackupFile) -or -not (Test-Path $BackupFile)) 
 }
 
 $absBackup = [System.IO.Path]::GetFullPath($BackupFile)
+$dataDirOut = sqlcmd -S $SqlServer -E -b -h -1 -W -Q "SELECT CAST(SERVERPROPERTY('InstanceDefaultDataPath') AS NVARCHAR(400)), CAST(SERVERPROPERTY('InstanceDefaultLogPath') AS NVARCHAR(400));"
+$pathsLine = ($dataDirOut | Where-Object { -not [string]::IsNullOrWhiteSpace($_) } | Select-Object -First 1)
+$defaultDataDir = if ($pathsLine) { ($pathsLine -split '\s+')[0].TrimEnd('\') } else { Split-Path -Parent $absBackup }
+$defaultLogDir  = if ($pathsLine -and ($pathsLine -split '\s+').Count -gt 1) { ($pathsLine -split '\s+')[1].TrimEnd('\') } else { $defaultDataDir }
+
+$fileListSql = "SET NOCOUNT ON; DECLARE @fl TABLE (LogicalName NVARCHAR(128), PhysicalName NVARCHAR(260), Type CHAR(1), FileGroupName NVARCHAR(128), Size NUMERIC(20,0), MaxSize NUMERIC(20,0), FileId BIGINT, CreateLSN NUMERIC(25,0), DropLSN NUMERIC(25,0), UniqueId UNIQUEIDENTIFIER, ReadOnlyLSN NUMERIC(25,0), ReadWriteLSN NUMERIC(25,0), BackupSizeInBytes BIGINT, SourceBlockSize INT, FileGroupId INT, LogGroupGUID UNIQUEIDENTIFIER, DifferentialBaseLSN NUMERIC(25,0), DifferentialBaseGUID UNIQUEIDENTIFIER, IsReadOnly BIT, IsPresent BIT, TDEThumbprint VARBINARY(32), SnapshotUrl NVARCHAR(360)); INSERT INTO @fl EXEC(N'RESTORE FILELISTONLY FROM DISK = N''$absBackup'''); SELECT LogicalName + '|' + Type FROM @fl;"
+$logicalFiles = sqlcmd -S $SqlServer -E -b -h -1 -W -Q $fileListSql | Where-Object { $_ -match '\|[DL]$' }
+$moveClauses = @()
+$idx = 0
+foreach ($lf in $logicalFiles) {
+    $idx++
+    $parts = $lf.Split('|')
+    $logical = $parts[0].Trim()
+    $ftype = $parts[1].Trim()
+    $ext = if ($ftype -eq 'L') { "ldf" } else { "mdf" }
+    $targetDir = if ($ftype -eq 'L') { $defaultLogDir } else { $defaultDataDir }
+    $targetFile = Join-Path $targetDir ("{0}_{1}.{2}" -f $ScratchDb, $idx, $ext)
+    $moveClauses += "MOVE N'$logical' TO N'$targetFile'"
+}
+$moveSql = if ($moveClauses.Count -gt 0) { ", " + ($moveClauses -join ", ") } else { "" }
+
 $restoreSql = @"
 RESTORE VERIFYONLY FROM DISK = N'$absBackup' WITH CHECKSUM;
 IF DB_ID(N'$ScratchDb') IS NOT NULL
@@ -51,7 +72,7 @@ BEGIN
     ALTER DATABASE [$ScratchDb] SET SINGLE_USER WITH ROLLBACK IMMEDIATE;
     DROP DATABASE [$ScratchDb];
 END
-RESTORE DATABASE [$ScratchDb] FROM DISK = N'$absBackup' WITH RECOVERY, STATS = 25;
+RESTORE DATABASE [$ScratchDb] FROM DISK = N'$absBackup' WITH RECOVERY, REPLACE$moveSql, STATS = 25;
 DBCC CHECKDB ([$ScratchDb]) WITH NO_INFOMSGS, ALL_ERRORMSGS;
 "@
 

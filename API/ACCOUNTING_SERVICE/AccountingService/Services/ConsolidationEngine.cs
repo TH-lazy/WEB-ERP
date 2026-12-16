@@ -1,7 +1,6 @@
-using System.Data;
-using AccountingService.Data;
-using Dapper;
+using AccountingService.Repositories;
 using ERP.BuildingBlocks.Exceptions;
+using Microsoft.Data.SqlClient;
 
 namespace AccountingService.Services;
 
@@ -71,26 +70,28 @@ public static class ConsolidationEngine
 
 public sealed class ConsolidationAppService
 {
-    private readonly AccountingDbContext _db;
-    public ConsolidationAppService(AccountingDbContext db) => _db = db;
+    private readonly ConsolidationRepository _repo;
+    public ConsolidationAppService(ConsolidationRepository repo) => _repo = repo;
 
     public async Task<List<dynamic>> GetConsolidatedTrialBalanceAsync(Guid orgId, Guid? groupId, int days)
     {
-        using var conn = _db.CreateConnection();
-        var rows = await conn.QueryAsync<dynamic>(
-            "acc.usp_Report_ConsolidatedTrialBalance",
-            new { OrganizationId = orgId, GroupId = groupId, Days = Math.Clamp(days, 1, 3650) },
-            commandType: CommandType.StoredProcedure);
-        return rows.ToList();
+        if (orgId == Guid.Empty) throw new BusinessException("Thiếu OrganizationId khi hợp nhất Cân đối Phát sinh.");
+        try { return await _repo.GetConsolidatedTrialBalanceAsync(orgId, groupId, days); }
+        catch (SqlException ex)
+        {
+            if (SqlErrorMapper.TryMap(ex.Number, ex.Message, ex) is { } mapped) throw mapped;
+            throw;
+        }
     }
 
     public async Task<List<dynamic>> GetConsolidatedBalanceSheetAsync(Guid orgId, Guid? groupId, DateTime? asOfDate)
     {
-        using var conn = _db.CreateConnection();
-        var rows = await conn.QueryAsync<dynamic>(
-            "acc.usp_Report_ConsolidatedBalanceSheet",
-            new { OrganizationId = orgId, GroupId = groupId, AsOfDate = asOfDate?.Date },
-            commandType: CommandType.StoredProcedure);
-        return rows.ToList();
+        if (orgId == Guid.Empty) throw new BusinessException("Thiếu OrganizationId khi hợp nhất Bảng Cân đối Kế toán.");
+        try { return await _repo.GetConsolidatedBalanceSheetAsync(orgId, groupId, asOfDate); }
+        catch (SqlException ex)
+        {
+            if (SqlErrorMapper.TryMap(ex.Number, ex.Message, ex) is { } mapped) throw mapped;
+            throw;
+        }
     }
 }

@@ -9,6 +9,7 @@ namespace IdentityService.Controllers;
 [ApiController]
 [Route("api/hrm/payroll")]
 [Authorize]
+[RequireFeature("MODULE_ACCOUNTING")]
 public sealed class PayrollController : ControllerBase
 {
     private readonly PayrollAppService _service;

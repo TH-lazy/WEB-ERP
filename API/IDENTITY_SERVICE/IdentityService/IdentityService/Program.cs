@@ -42,6 +42,13 @@ builder.Services.AddHttpClient("CrmInternalApi", c =>
     c.Timeout = TimeSpan.FromSeconds(3);
 }).AddHttpMessageHandler<InternalSystemAuthDelegatingHandler>();
 
+var accUrl = builder.Configuration["Services:AccountingBaseUrl"] ?? "http://localhost:5108";
+builder.Services.AddHttpClient("AccountingInternalApi", c =>
+{
+    c.BaseAddress = new Uri(accUrl);
+    c.Timeout = TimeSpan.FromSeconds(10);
+}).AddHttpMessageHandler<InternalSystemAuthDelegatingHandler>();
+
 // Dependency Injection (4-layer architecture)
 builder.Services.AddSingleton<IAppCacheService, HybridCacheService>();
 builder.Services.AddSingleton<IEventBusPublisher, RabbitMqEventPublisher>();
@@ -50,6 +57,7 @@ builder.Services.AddSingleton<JwtTokenService>();
 builder.Services.AddScoped<AuthRepository>();
 builder.Services.AddScoped<IamAdminRepository>();
 builder.Services.AddScoped<SaaSRepository>();
+builder.Services.AddScoped<PayrollRepository>();
 builder.Services.AddScoped<IdentityService.Controllers.HrmShiftRepository>();
 builder.Services.AddScoped<AuthService>();
 builder.Services.AddScoped<IamAdminService>();

@@ -121,34 +121,25 @@ public sealed class PurchaseV17AppService
             throw new BusinessException("Thiếu OrganizationId.");
         if (req.SupplierId == Guid.Empty)
             throw new BusinessException("SupplierId không hợp lệ.");
+        if (req.VatAmount < 0m || req.VatAmount > req.TotalReturnAmount)
+            throw new BusinessException("Tiền thuế VAT trả hàng NCC không hợp lệ.");
+
+        // Embed real VatAmount into LinesJson envelope when VatAmount > 0 so PurchaseOutboxRelayWorker forwards exact inventoryAmount & vatAmount (DEF-V20-008)
+        if (req.VatAmount > 0m)
+        {
+            object? parsedLines = null;
+            if (!string.IsNullOrWhiteSpace(req.LinesJson))
+            {
+                try { parsedLines = JsonSerializer.Deserialize<JsonElement>(req.LinesJson); } catch { parsedLines = null; }
+            }
+            req.LinesJson = JsonSerializer.Serialize(new { vatAmount = req.VatAmount, items = parsedLines });
+        }
 
         try
         {
-            var saved = await _repo.CreatePurchaseReturnAsync(organizationId, req, actor);
-            string returnNo = saved?.ReturnNo?.ToString() ?? $"PRET-{DateTime.UtcNow:yyyyMMddHHmmss}";
-
-            // Best-effort / Saga dispatch to AccountingService (Nợ 331 / Có 156 + 1331)
-            if (_httpFactory != null)
-            {
-                try
-                {
-                    var accClient = _httpFactory.CreateClient("AccountingApi");
-                    await accClient.PostAsJsonAsync("/api/accounting/events/purchase-return", new
-                    {
-                        messageId = Guid.NewGuid(),
-                        organizationId,
-                        returnNo,
-                        inventoryAmount = req.TotalReturnAmount,
-                        vatAmount = 0m
-                    }, ct);
-                }
-                catch (Exception ex)
-                {
-                    _logger?.LogWarning(ex, "AccountingService purchase-return bridge deferred for {ReturnNo}", returnNo);
-                }
-            }
-
-            return saved;
+            // SP pur.usp_PurchaseReturn_Create transactionally writes pur.PurchaseReturns + FIFO AP Offset + msg.OutboxMessages (PurchaseReturnCreated)
+            // PurchaseOutboxRelayWorker durably delivers to InventoryService & AccountingService with retries/DLQ.
+            return await _repo.CreatePurchaseReturnAsync(organizationId, req, actor);
         }
         catch (SqlException ex)
         {
@@ -171,30 +162,9 @@ public sealed class PurchaseV17AppService
 
         try
         {
-            var saved = await _repo.AllocateLandedCostAsync(organizationId, req, actor);
-            var refNo = $"LC-{req.PurchaseOrderId.ToString("N")[..8].ToUpperInvariant()}";
-
-            if (_httpFactory != null)
-            {
-                try
-                {
-                    var accClient = _httpFactory.CreateClient("AccountingApi");
-                    await accClient.PostAsJsonAsync("/api/accounting/events/landed-cost", new
-                    {
-                        messageId = Guid.NewGuid(),
-                        organizationId,
-                        referenceNo = refNo,
-                        totalCostAmount = req.TotalCostAmount,
-                        creditAccountCode = "331"
-                    }, ct);
-                }
-                catch (Exception ex)
-                {
-                    _logger?.LogWarning(ex, "AccountingService landed-cost bridge deferred for {RefNo}", refNo);
-                }
-            }
-
-            return saved;
+            // SP pur.usp_LandedCost_Allocate transactionally writes pur.LandedCostAllocations + msg.OutboxMessages (LandedCostAllocated)
+            // PurchaseOutboxRelayWorker durably delivers to InventoryService (CostLayers) & AccountingService (GL 156/331).
+            return await _repo.AllocateLandedCostAsync(organizationId, req, actor);
         }
         catch (SqlException ex)
         {

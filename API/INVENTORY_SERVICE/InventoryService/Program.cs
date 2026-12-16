@@ -14,6 +14,7 @@ builder.Services.AddControllers();
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
 builder.Services.AddTransient<CorrelationIdDelegatingHandler>();
+builder.Services.AddTransient<InternalSystemAuthDelegatingHandler>();
 builder.Services.AddTransient<ResilientHttpDelegatingHandler>();
 
 builder.Services.AddCors(options =>
@@ -50,6 +51,13 @@ builder.Services.AddHttpClient("AccountingApi", c =>
 }).AddHttpMessageHandler<CorrelationIdDelegatingHandler>()
   .AddHttpMessageHandler<ResilientHttpDelegatingHandler>();
 
+builder.Services.AddHttpClient("AccountingInternalApi", c =>
+{
+    c.BaseAddress = new Uri(accountingUrl);
+    c.Timeout = TimeSpan.FromSeconds(10);
+}).AddHttpMessageHandler<InternalSystemAuthDelegatingHandler>()
+  .AddHttpMessageHandler<ResilientHttpDelegatingHandler>();
+
 var productUrl = builder.Configuration["Services:ProductBaseUrl"] ?? "http://localhost:5102";
 builder.Services.AddHttpClient("ProductApi", c =>
 {
@@ -62,6 +70,9 @@ builder.Services.AddHttpClient("ProductApi", c =>
 builder.Services.AddSingleton<InventoryDbContext>();
 builder.Services.AddScoped<InventoryBalanceRepository>();
 builder.Services.AddScoped<InventoryV17Repository>();
+builder.Services.AddScoped<ManufacturingRepository>();
+builder.Services.AddScoped<StandardCostRepository>();
+builder.Services.AddScoped<PurchaseIntegrationInventoryRepository>();
 builder.Services.AddScoped<InventoryBalanceService>();
 builder.Services.AddScoped<InventoryV17AppService>();
 builder.Services.AddScoped<ManufacturingAppService>();

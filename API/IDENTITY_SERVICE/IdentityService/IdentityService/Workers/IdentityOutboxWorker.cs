@@ -1,3 +1,4 @@
+using System.Net.Http.Json;
 using System.Text.Json;
 using ERP.BuildingBlocks.Caching;
 using ERP.BuildingBlocks.Messaging;
@@ -83,8 +84,37 @@ namespace IdentityService.Workers
                                 }
                             }
 
-                            var ok = await publisher.PublishAsync(eventType, payload, outboxId, stoppingToken);
-                            await repo.MarkOutboxProcessedAsync(outboxId, ok);
+                            // DEF-V20-007: Relay PayrollApproved sang AccountingService (:5108) để hạch toán GL 642 -> 334/338/3335
+                            var httpOk = true;
+                            if (string.Equals(eventType, "PayrollApproved", StringComparison.OrdinalIgnoreCase))
+                            {
+                                var httpFactory = scope.ServiceProvider.GetService<IHttpClientFactory>();
+                                if (httpFactory != null)
+                                {
+                                    using var pDoc = JsonDocument.Parse(payload);
+                                    var r = pDoc.RootElement;
+                                    var accClient = httpFactory.CreateClient("AccountingInternalApi");
+                                    using var accRes = await accClient.PostAsJsonAsync("/api/accounting/events/payroll-approved", new
+                                    {
+                                        messageId = outboxId,
+                                        organizationId = r.TryGetProperty("organizationId", out var oP) && Guid.TryParse(oP.GetString(), out var oG) ? oG : Guid.Empty,
+                                        periodYear = r.TryGetProperty("periodYear", out var yP) ? yP.GetInt32() : DateTime.UtcNow.Year,
+                                        periodMonth = r.TryGetProperty("periodMonth", out var mP) ? mP.GetInt32() : DateTime.UtcNow.Month,
+                                        totalGrossSalary = r.TryGetProperty("totalGrossSalary", out var gP) ? gP.GetDecimal() : 0m,
+                                        totalEmpInsurance = r.TryGetProperty("totalEmpInsurance", out var eP) ? eP.GetDecimal() : 0m,
+                                        totalErInsurance = r.TryGetProperty("totalErInsurance", out var erP) ? erP.GetDecimal() : 0m,
+                                        totalPitTax = r.TryGetProperty("totalPitTax", out var pitP) ? pitP.GetDecimal() : 0m,
+                                        totalNetSalary = r.TryGetProperty("totalNetSalary", out var nP) ? nP.GetDecimal() : 0m,
+                                        expenseAccount = "642"
+                                    }, stoppingToken);
+                                    httpOk = accRes.IsSuccessStatusCode;
+                                    if (!httpOk)
+                                        _logger.LogWarning("IdentityOutboxWorker PayrollApproved relay returned HTTP {Status} for OutboxId={OutboxId}", (int)accRes.StatusCode, outboxId);
+                                }
+                            }
+
+                            var pubOk = await publisher.PublishAsync(eventType, payload, outboxId, stoppingToken);
+                            await repo.MarkOutboxProcessedAsync(outboxId, pubOk && httpOk);
                         }
                         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
                         {

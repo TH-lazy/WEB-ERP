@@ -16,7 +16,7 @@ $serviceGrants = @(
     @{ Db = "Shop_OrderDb";      Login = "erp_svc_order";      Schemas = @("ord", "msg") },
     @{ Db = "Shop_PurchaseDb";   Login = "erp_svc_purchase";   Schemas = @("pur", "msg") },
     @{ Db = "Shop_CrmDb";        Login = "erp_svc_crm";        Schemas = @("crm", "msg") },
-    @{ Db = "Shop_PlatformDb";   Login = "erp_svc_platform";   Schemas = @("ntf", "fil", "sub", "wf", "msg") },
+    @{ Db = "Shop_PlatformDb";   Login = "erp_svc_platform";   Schemas = @("ntf", "fil", "sub", "wf", "sfr", "msg") },
     @{ Db = "Shop_AccountingDb"; Login = "erp_svc_accounting"; Schemas = @("acc", "msg") },
     @{ Db = "Shop_PrintDb";      Login = "erp_svc_print";      Schemas = @("prt") }
 )

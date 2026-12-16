@@ -1,8 +1,6 @@
 using System.ComponentModel.DataAnnotations;
-using System.Data;
-using Dapper;
 using ERP.BuildingBlocks.Exceptions;
-using IdentityService.Data;
+using IdentityService.Repositories;
 using Microsoft.Data.SqlClient;
 
 namespace IdentityService.Services;
@@ -148,18 +146,10 @@ public sealed class EmployeePayrollItemDto
 
 public sealed class PayrollAppService
 {
-    private readonly IdentityDbContext _db;
-    public PayrollAppService(IdentityDbContext db) => _db = db;
+    private readonly PayrollRepository _repo;
+    public PayrollAppService(PayrollRepository repo) => _repo = repo;
 
-    public async Task<List<dynamic>> GetRunsAsync(Guid orgId)
-    {
-        using var conn = _db.CreateConnection();
-        var rows = await conn.QueryAsync<dynamic>(
-            "hrm.usp_Payroll_GetRuns",
-            new { OrganizationId = orgId },
-            commandType: CommandType.StoredProcedure);
-        return rows.ToList();
-    }
+    public Task<List<dynamic>> GetRunsAsync(Guid orgId) => _repo.GetRunsAsync(orgId);
 
     public async Task<object> GenerateRunAsync(Guid orgId, GeneratePayrollRunRequest req)
     {
@@ -173,24 +163,9 @@ public sealed class PayrollAppService
         var totalPit = slips.Sum(s => s.PersonalIncomeTax);
         var totalNet = slips.Sum(s => s.NetSalary);
 
-        using var conn = _db.CreateConnection();
         try
         {
-            var run = await conn.QueryFirstOrDefaultAsync<dynamic>(
-                "hrm.usp_Payroll_GenerateRun",
-                new
-                {
-                    OrganizationId = orgId,
-                    req.PeriodYear,
-                    req.PeriodMonth,
-                    TotalGrossSalary = totalGross,
-                    TotalEmpInsurance = totalEmpIns,
-                    TotalErInsurance = totalErIns,
-                    TotalPitTax = totalPit,
-                    TotalNetSalary = totalNet
-                },
-                commandType: CommandType.StoredProcedure);
-
+            var run = await _repo.GenerateRunAsync(orgId, req.PeriodYear, req.PeriodMonth, totalGross, totalEmpIns, totalErIns, totalPit, totalNet);
             return new { run, payslips = slips };
         }
         catch (SqlException ex)
@@ -202,13 +177,9 @@ public sealed class PayrollAppService
 
     public async Task<dynamic?> LockAndEmitGlAsync(Guid orgId, Guid payrollRunId, string actor)
     {
-        using var conn = _db.CreateConnection();
         try
         {
-            return await conn.QueryFirstOrDefaultAsync<dynamic>(
-                "hrm.usp_Payroll_LockAndEmitGl",
-                new { OrganizationId = orgId, PayrollRunId = payrollRunId, Actor = actor },
-                commandType: CommandType.StoredProcedure);
+            return await _repo.LockAndEmitGlAsync(orgId, payrollRunId, actor);
         }
         catch (SqlException ex)
         {

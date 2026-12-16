@@ -1,9 +1,7 @@
 using System.ComponentModel.DataAnnotations;
-using System.Data;
 using System.Text.Json;
-using Dapper;
 using ERP.BuildingBlocks.Exceptions;
-using InventoryService.Data;
+using InventoryService.Repositories;
 using Microsoft.Data.SqlClient;
 
 namespace InventoryService.Services;
@@ -113,9 +111,16 @@ public sealed class ReleaseWorkOrderRequest
     [Range(0.0001, 10_000_000)] public decimal PlannedQty { get; set; }
 }
 
+public sealed class WorkOrderMaterialLineDto
+{
+    public Guid VariantRef { get; set; }
+    [Range(0.001, 10_000_000)] public decimal Qty { get; set; }
+}
+
 public sealed class IssueWorkOrderMaterialsRequest
 {
     [Range(1, 100_000_000_000)] public decimal MaterialCost { get; set; }
+    public List<WorkOrderMaterialLineDto>? Materials { get; set; }
 }
 
 public sealed class CompleteWorkOrderRequest
@@ -135,38 +140,19 @@ public sealed class MrpDemandLineDto
 
 public sealed class ManufacturingAppService
 {
-    private readonly InventoryDbContext _db;
-    public ManufacturingAppService(InventoryDbContext db) => _db = db;
+    private readonly ManufacturingRepository _repo;
+    public ManufacturingAppService(ManufacturingRepository repo) => _repo = repo;
 
-    public async Task<List<dynamic>> GetWorkOrdersAsync(Guid orgId)
-    {
-        using var conn = _db.CreateConnection();
-        var rows = await conn.QueryAsync<dynamic>(
-            "mfg.usp_WorkOrder_GetAll",
-            new { OrganizationId = orgId },
-            commandType: CommandType.StoredProcedure);
-        return rows.ToList();
-    }
+    public Task<List<dynamic>> GetWorkOrdersAsync(Guid orgId) => _repo.GetWorkOrdersAsync(orgId);
 
-    public async Task<List<dynamic>> CalculateMrpNetAsync(Guid orgId, List<MrpDemandLineDto> lines)
-    {
-        using var conn = _db.CreateConnection();
-        var rows = await conn.QueryAsync<dynamic>(
-            "mfg.usp_Mrp_CalculateNetRequirements",
-            new { OrganizationId = orgId, DemandLinesJson = JsonSerializer.Serialize(lines) },
-            commandType: CommandType.StoredProcedure);
-        return rows.ToList();
-    }
+    public Task<List<dynamic>> CalculateMrpNetAsync(Guid orgId, List<MrpDemandLineDto> lines) =>
+        _repo.CalculateMrpNetAsync(orgId, JsonSerializer.Serialize(lines));
 
     public async Task<dynamic?> ReleaseWorkOrderAsync(Guid orgId, ReleaseWorkOrderRequest req, string actor)
     {
-        using var conn = _db.CreateConnection();
         try
         {
-            return await conn.QueryFirstOrDefaultAsync<dynamic>(
-                "mfg.usp_WorkOrder_Release",
-                new { OrganizationId = orgId, req.WorkOrderNo, req.WarehouseId, req.FinishedVariantId, req.PlannedQty, Actor = actor },
-                commandType: CommandType.StoredProcedure);
+            return await _repo.ReleaseWorkOrderAsync(orgId, req, actor);
         }
         catch (SqlException ex)
         {
@@ -175,15 +161,14 @@ public sealed class ManufacturingAppService
         }
     }
 
-    public async Task<dynamic?> IssueMaterialsAsync(Guid orgId, Guid workOrderId, decimal materialCost, string actor)
+    public async Task<dynamic?> IssueMaterialsAsync(Guid orgId, Guid workOrderId, decimal materialCost, string actor, List<WorkOrderMaterialLineDto>? materials = null)
     {
-        using var conn = _db.CreateConnection();
+        var materialsJson = materials is { Count: > 0 }
+            ? JsonSerializer.Serialize(materials.Select(m => new { variantRef = m.VariantRef, qty = m.Qty }))
+            : null;
         try
         {
-            return await conn.QueryFirstOrDefaultAsync<dynamic>(
-                "mfg.usp_WorkOrder_IssueMaterials",
-                new { OrganizationId = orgId, WorkOrderId = workOrderId, MaterialCost = materialCost, Actor = actor },
-                commandType: CommandType.StoredProcedure);
+            return await _repo.IssueMaterialsAsync(orgId, workOrderId, materialCost, actor, materialsJson);
         }
         catch (SqlException ex)
         {
@@ -194,22 +179,9 @@ public sealed class ManufacturingAppService
 
     public async Task<dynamic?> CompleteWorkOrderAsync(Guid orgId, Guid workOrderId, CompleteWorkOrderRequest req, string actor)
     {
-        using var conn = _db.CreateConnection();
         try
         {
-            return await conn.QueryFirstOrDefaultAsync<dynamic>(
-                "mfg.usp_WorkOrder_CompleteAndPostWip",
-                new
-                {
-                    OrganizationId = orgId,
-                    WorkOrderId = workOrderId,
-                    req.GoodCompletedQty,
-                    req.ScrapQty,
-                    req.OverheadLaborCost154,
-                    req.ScrapReason,
-                    Actor = actor
-                },
-                commandType: CommandType.StoredProcedure);
+            return await _repo.CompleteWorkOrderAsync(orgId, workOrderId, req, actor);
         }
         catch (SqlException ex)
         {

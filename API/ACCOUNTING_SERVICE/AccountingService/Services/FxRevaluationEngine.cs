@@ -1,8 +1,6 @@
 using System.ComponentModel.DataAnnotations;
-using System.Data;
-using AccountingService.Data;
 using AccountingService.Models;
-using Dapper;
+using AccountingService.Repositories;
 using ERP.BuildingBlocks.Exceptions;
 using Microsoft.Data.SqlClient;
 
@@ -120,29 +118,14 @@ public sealed class RunFxRevaluationRequest
 
 public sealed class FxRevaluationAppService
 {
-    private readonly AccountingDbContext _db;
-    public FxRevaluationAppService(AccountingDbContext db) => _db = db;
+    private readonly FxRevaluationRepository _repo;
+    public FxRevaluationAppService(FxRevaluationRepository repo) => _repo = repo;
 
     public async Task<dynamic?> UpsertExchangeRateAsync(Guid orgId, UpsertExchangeRateRequest req, string actor)
     {
-        using var conn = _db.CreateConnection();
         try
         {
-            return await conn.QueryFirstOrDefaultAsync<dynamic>(
-                "acc.usp_ExchangeRate_Upsert",
-                new
-                {
-                    OrganizationId = orgId,
-                    CurrencyCode = req.CurrencyCode.Trim().ToUpperInvariant(),
-                    BaseCurrency = req.BaseCurrency.Trim().ToUpperInvariant(),
-                    RateDate = (req.RateDate ?? DateTime.UtcNow).Date,
-                    req.BuyRate,
-                    req.SellRate,
-                    req.MidRate,
-                    SourceName = req.SourceName ?? "MANUAL",
-                    Actor = actor
-                },
-                commandType: CommandType.StoredProcedure);
+            return await _repo.UpsertExchangeRateAsync(orgId, req, actor);
         }
         catch (SqlException ex)
         {
@@ -151,33 +134,14 @@ public sealed class FxRevaluationAppService
         }
     }
 
-    public async Task<List<dynamic>> GetExchangeRatesAsync(Guid orgId, string? currencyCode, DateTime? asOfDate)
-    {
-        using var conn = _db.CreateConnection();
-        var rows = await conn.QueryAsync<dynamic>(
-            "acc.usp_ExchangeRate_GetAsOf",
-            new { OrganizationId = orgId, CurrencyCode = currencyCode, AsOfDate = asOfDate?.Date },
-            commandType: CommandType.StoredProcedure);
-        return rows.ToList();
-    }
+    public Task<List<dynamic>> GetExchangeRatesAsync(Guid orgId, string? currencyCode, DateTime? asOfDate) =>
+        _repo.GetExchangeRatesAsync(orgId, currencyCode, asOfDate);
 
     public async Task<dynamic?> RunPeriodRevaluationAsync(Guid orgId, RunFxRevaluationRequest req, string actor)
     {
-        using var conn = _db.CreateConnection();
         try
         {
-            return await conn.QueryFirstOrDefaultAsync<dynamic>(
-                "acc.usp_Fx_RunPeriodRevaluation",
-                new
-                {
-                    OrganizationId = orgId,
-                    req.PeriodYear,
-                    req.PeriodMonth,
-                    CurrencyCode = req.CurrencyCode.Trim().ToUpperInvariant(),
-                    req.ClosingRate,
-                    Actor = actor
-                },
-                commandType: CommandType.StoredProcedure);
+            return await _repo.RunPeriodRevaluationAsync(orgId, req, actor);
         }
         catch (SqlException ex)
         {

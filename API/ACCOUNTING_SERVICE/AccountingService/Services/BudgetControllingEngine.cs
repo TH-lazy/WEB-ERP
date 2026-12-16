@@ -1,7 +1,5 @@
 using System.ComponentModel.DataAnnotations;
-using System.Data;
-using AccountingService.Data;
-using Dapper;
+using AccountingService.Repositories;
 using ERP.BuildingBlocks.Exceptions;
 using Microsoft.Data.SqlClient;
 
@@ -83,26 +81,14 @@ public sealed class CheckBudgetRequest
 
 public sealed class BudgetControllingAppService
 {
-    private readonly AccountingDbContext _db;
-    public BudgetControllingAppService(AccountingDbContext db) => _db = db;
+    private readonly BudgetControllingRepository _repo;
+    public BudgetControllingAppService(BudgetControllingRepository repo) => _repo = repo;
 
     public async Task<dynamic?> CheckBudgetAvailabilityAsync(Guid orgId, CheckBudgetRequest req)
     {
-        using var conn = _db.CreateConnection();
         try
         {
-            return await conn.QueryFirstOrDefaultAsync<dynamic>(
-                "acc.usp_Budget_CheckAvailability",
-                new
-                {
-                    OrganizationId = orgId,
-                    req.CostCenterId,
-                    req.AccountCode,
-                    req.PeriodYear,
-                    req.PeriodMonth,
-                    req.RequestedAmount
-                },
-                commandType: CommandType.StoredProcedure);
+            return await _repo.CheckBudgetAvailabilityAsync(orgId, req);
         }
         catch (SqlException ex)
         {
@@ -112,23 +98,9 @@ public sealed class BudgetControllingAppService
         }
     }
 
-    public async Task<List<dynamic>> GetBudgetVsActualAsync(Guid orgId, int fiscalYear)
-    {
-        using var conn = _db.CreateConnection();
-        var rows = await conn.QueryAsync<dynamic>(
-            "acc.usp_Report_BudgetVsActual",
-            new { OrganizationId = orgId, FiscalYear = fiscalYear },
-            commandType: CommandType.StoredProcedure);
-        return rows.ToList();
-    }
+    public Task<List<dynamic>> GetBudgetVsActualAsync(Guid orgId, int fiscalYear) =>
+        _repo.GetBudgetVsActualAsync(orgId, fiscalYear);
 
-    public async Task<List<dynamic>> GetPnlByCostCenterAsync(Guid orgId, int days)
-    {
-        using var conn = _db.CreateConnection();
-        var rows = await conn.QueryAsync<dynamic>(
-            "acc.usp_Report_PnlByCostCenter",
-            new { OrganizationId = orgId, Days = Math.Clamp(days, 1, 3650) },
-            commandType: CommandType.StoredProcedure);
-        return rows.ToList();
-    }
+    public Task<List<dynamic>> GetPnlByCostCenterAsync(Guid orgId, int days) =>
+        _repo.GetPnlByCostCenterAsync(orgId, days);
 }

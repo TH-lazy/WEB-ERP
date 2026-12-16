@@ -9,6 +9,7 @@ namespace AccountingService.Controllers;
 [ApiController]
 [Route("api/accounting/fixed-assets")]
 [Authorize]
+[RequireFeature("MODULE_ACCOUNTING")]
 public sealed class FixedAssetsController : ControllerBase
 {
     private readonly FixedAssetsAppService _service;

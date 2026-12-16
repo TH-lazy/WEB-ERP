@@ -1,8 +1,6 @@
 using System.ComponentModel.DataAnnotations;
-using System.Data;
 using System.Text.Json;
-using AccountingService.Data;
-using Dapper;
+using AccountingService.Repositories;
 using ERP.BuildingBlocks.Exceptions;
 using Microsoft.Data.SqlClient;
 
@@ -118,47 +116,55 @@ public sealed class BankStatementImportLineDto
 
 public sealed class BankReconciliationAppService
 {
-    private readonly AccountingDbContext _db;
-    public BankReconciliationAppService(AccountingDbContext db) => _db = db;
+    private readonly BankReconciliationRepository _repo;
+    public BankReconciliationAppService(BankReconciliationRepository repo) => _repo = repo;
 
-    public async Task<List<dynamic>> GetStatementsAsync(Guid orgId)
-    {
-        using var conn = _db.CreateConnection();
-        var rows = await conn.QueryAsync<dynamic>(
-            "acc.usp_BankStatement_GetStatements",
-            new { OrganizationId = orgId },
-            commandType: CommandType.StoredProcedure);
-        return rows.ToList();
-    }
+    public Task<List<dynamic>> GetStatementsAsync(Guid orgId) => _repo.GetStatementsAsync(orgId);
 
-    public async Task<dynamic?> ImportAndAutoMatchAsync(Guid orgId, ImportBankStatementRequest req, string actor)
+    /// <summary>
+    /// DEF-V20-007 & Zero-Client-Trust: Tải bút toán TK 112 thực tế từ CSDL, chạy BankReconciliationEngine.AutoMatch
+    /// phía server và lưu kết quả đối soát chính xác (TUYỆT ĐỐI bỏ qua matchStatus/matchedJournalId do client gửi).
+    /// </summary>
+    public async Task<object> ImportAndAutoMatchAsync(Guid orgId, ImportBankStatementRequest req, string actor)
     {
-        var payload = req.Lines.Select(l => new
+        if (req.Lines == null || req.Lines.Count == 0)
+            throw new BusinessException("Sao kê ngân hàng phải có ít nhất 1 dòng giao dịch.");
+
+        var ledger112 = await _repo.GetUnreconciledBookEntriesAsync(orgId, 90);
+        var bankInputs = req.Lines.Select(l => new BankStatementLineInput(
+            Guid.NewGuid(),
+            l.TransactionDate.Date,
+            l.Amount,
+            l.ReferenceText ?? string.Empty
+        )).ToList();
+
+        var autoMatch = BankReconciliationEngine.AutoMatch(bankInputs, ledger112, dateWindowDays: 3);
+        var matchByLineId = autoMatch.Matches.ToDictionary(m => m.StatementLineId);
+
+        var payload = bankInputs.Select(b =>
         {
-            transactionDate = l.TransactionDate.Date,
-            amount = l.Amount,
-            referenceText = l.ReferenceText,
-            matchStatus = l.MatchStatus,
-            confidenceScore = l.ConfidenceScore,
-            matchedJournalId = l.MatchedJournalId
+            var m = matchByLineId[b.StatementLineId];
+            return new
+            {
+                transactionDate = b.TransactionDate,
+                amount = b.Amount,
+                referenceText = b.ReferenceText,
+                matchStatus = m.Status,
+                confidenceScore = m.ConfidenceScore,
+                matchedJournalId = m.MatchedJournalId
+            };
         });
 
-        using var conn = _db.CreateConnection();
         try
         {
-            return await conn.QueryFirstOrDefaultAsync<dynamic>(
-                "acc.usp_BankStatement_ImportAndAutoMatch",
-                new
-                {
-                    OrganizationId = orgId,
-                    req.BankAccountNo,
-                    req.BankName,
-                    StatementDate = (req.StatementDate ?? DateTime.UtcNow).Date,
-                    req.FileName,
-                    LinesJson = JsonSerializer.Serialize(payload),
-                    Actor = actor
-                },
-                commandType: CommandType.StoredProcedure);
+            var statement = await _repo.ImportAndAutoMatchAsync(orgId, req, JsonSerializer.Serialize(payload), actor);
+            return new
+            {
+                statement,
+                matchedCount = autoMatch.MatchedCount,
+                suspenseCount = autoMatch.SuspenseCount,
+                matches = autoMatch.Matches
+            };
         }
         catch (SqlException ex)
         {
