@@ -195,4 +195,22 @@ namespace ERP.BuildingBlocks.Integrations
             return doc.ToString(SaveOptions.DisableFormatting);
         }
     }
+
+    public sealed record EInvoiceProviderResult(
+        bool Success,
+        string ProviderCode,
+        string? TaxAuthorityCode, // MCCQT
+        string? ProviderTransactionId,
+        string? ErrorMessage,
+        bool IsSandboxMode);
+
+    public interface IEInvoiceProvider
+    {
+        string ProviderCode { get; }
+        Task<EInvoiceProviderResult> IssueAsync(string signedXml, string invoiceSeries, string invoiceNumber, CancellationToken ct = default);
+        Task<EInvoiceProviderResult> AdjustAsync(string originalTaxCode, string signedXml, string reason, CancellationToken ct = default);
+        Task<EInvoiceProviderResult> ReplaceAsync(string originalTaxCode, string signedXml, string reason, CancellationToken ct = default);
+        Task<EInvoiceProviderResult> CancelAsync(string originalTaxCode, string reason, CancellationToken ct = default);
+        Task<string?> GetTaxAuthorityCodeAsync(string providerTransactionId, CancellationToken ct = default);
+    }
 }
