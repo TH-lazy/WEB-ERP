@@ -86,7 +86,8 @@
     "SQL/Table/37_V19_CreditAndDunning.sql",
     "SQL/Func/24_V19_CreditAgingDunning_Procedures.sql",
     "SQL/Table/38_V19_MultiCurrency_Fx.sql",
-    "SQL/Func/25_V19_MultiCurrency_Fx_Procedures.sql"
+    "SQL/Func/25_V19_MultiCurrency_Fx_Procedures.sql",
+    "SQL/Table/39_V19_MigrationHistory_And_Cleanup.sql"
   ],
   "services": [
     {

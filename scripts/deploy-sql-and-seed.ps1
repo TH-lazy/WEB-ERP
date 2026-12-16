@@ -115,6 +115,18 @@ function Invoke-SqlCmdQuery {
     }
 }
 
+function Record-SchemaMigrationHistory {
+    param([string]$ScriptRelPath, [string]$Sha256Hash)
+    $safePath = $ScriptRelPath.Replace("'", "''")
+    $safeHash = $Sha256Hash.Replace("'", "''")
+    $recQuery = "IF DB_ID(N'Shop_PlatformDb') IS NOT NULL AND OBJECT_ID(N'Shop_PlatformDb.dbo.SchemaMigrationHistory', N'U') IS NOT NULL INSERT INTO Shop_PlatformDb.dbo.SchemaMigrationHistory (ScriptPath, Sha256Hash, VersionTag) VALUES (N'$safePath', '$safeHash', 'V19.0');"
+    try {
+        Invoke-SqlCmdQuery -Query $recQuery | Out-Null
+    } catch {
+        Write-Warning "Could not record SchemaMigrationHistory for $ScriptRelPath"
+    }
+}
+
 $executedCount = 0
 $skippedCount = 0
 
@@ -184,6 +196,7 @@ foreach ($rawRel in $manifest.sqlScripts) {
     Write-Host "[SQL] Running: $rel" -ForegroundColor Cyan
     Invoke-SqlCmdFile -FilePath $full
     $state.sqlHashes[$rel] = $hash
+    Record-SchemaMigrationHistory -ScriptRelPath $rel -Sha256Hash $hash
     $executedCount++
 }
 
