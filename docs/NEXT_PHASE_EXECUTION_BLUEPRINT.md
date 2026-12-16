@@ -1,53 +1,27 @@
-# Bản Thiết Kế Giai Đoạn Tiếp Theo (V5.2 → V5.3 Roadmap) & Phương Án Thực Thi — ERP ELITE
+# Bản Thiết Kế Lộ Trình Tiếp Theo (`V18.0 → V19.0 → V20.0+`) — ERP ELITE
 
-> **Phiên bản**: `2.6` | **Ngày cập nhật**: `2026-11-26`  
-> **Trạng thái hiện hành**: **V5.1 Production-Ready (Tài liệu V2.0)** — Đã hoàn tất 100% V1 → V4 và **Phase V5.1** (Inbox Idempotent Event Consumers `OrderPaid` / `OrderReturned` + Loyalty Clawback, Exact COGS `UnitCostSnapshot`, Công nợ Phải trả NCC `pur.SupplierDebts` + UI tab AP, Catalog Snapshot & Meilisearch Sync Endpoint, SQL Server RLS `sec.TenantSecurityPolicy` trên `cat.Products`, 40/40 xUnit Tests Pass, 0 Inline T-SQL).
-
-Tài liệu này **đã loại bỏ toàn bộ các hạng mục V1 → V5.1 đã hoàn tất** (xem đặc tả hiện trạng tại [PROJECT_DOCUMENTATION.md](PROJECT_DOCUMENTATION.md) và [ERP_ELITE_SYSTEM_DOSSIER.md](ERP_ELITE_SYSTEM_DOSSIER.md)), chỉ giữ lại **2 giai đoạn cuối (V5.2 & V5.3)** thực sự còn cần triển khai.
+> **Document ID**: `ERP-ROADMAP-002` · **Phiên bản**: `18.0.0` · **Trạng thái**: `Review`  
+> **Tác giả**: `DEV-01` · **Người duyệt**: `Project Owner` · **Cập nhật**: `2026-12-16`  
+> **Tham chiếu gốc**: [`ERP_ELITE_CLASSIC_CHALLENGES_AND_GAP_ANALYSIS.md`](ERP_ELITE_CLASSIC_CHALLENGES_AND_GAP_ANALYSIS.md) (`ERP-GAP-001`)
 
 ---
 
-## 1. Tổng quan Mục tiêu 2 Giai đoạn Cuối (V5.2 → V5.3)
+## 1. Mốc Đã Hoàn Thành (`V17.2` & `V18.0` — `IMPLEMENTED`)
+
+- **Phase 1 (`V17.2` — Hardening & Transactional Integrity)**: AMQP RabbitMQ Event Bus (`RabbitMQ.Client 6.8.1`), Saga Crash Recovery & Orphan Reservation Sweeper, Bulk Reserve + Explicit Lot Issue, QuickStockIn Cost Layers, Purchase Returns & Server-Side Landed Cost Allocation, Approval Workflow Role Gate & PO GRN Guard, HRM Shifts Self-Scoping & IP Redaction, Customer Addresses CRUD + Handheld Real Offline Sync, Frontend UI Gating & Zero Mock Fallbacks.
+- **Phase 2 (`V18.0` — Vietnam Ecosystem, Scale & Ops Readiness)**: E-Invoice NĐ 123 XMLDSig + Sandbox Adapter, VNPay/MoMo/VietQR & 3PL Shipping (GHN/GHTK/VTP), Redis Distributed Lock across 7 Background Workers, HybridCache Redis Pub/Sub L1 Invalidation & Distributed Per-Tenant Rate Limiting, OpenTelemetry W3C Tracing + Prometheus Histograms + SLO Alerts, Complete 11-Service Kubernetes Manifests + TLS + Edition-Aware SQL Backup/PITR, 7/7 `Shop_QaDb` SP Adapter + Isolated QA Compose Stack + CI SAST Gate, V18.0 Documentation Sync.
+
+---
+
+## 2. Lộ Trình Tiếp Theo (`PROPOSED` / Kế hoạch Phase 3–4)
 
 ```mermaid
 flowchart LR
-    V51["Hiện trạng V5.1 Đã hoàn tất\nInbox Consumers · Exact COGS · Supplier AP · SQL RLS · 40 Tests"] --> V52["Phase V5.2 (Sprint 8)\nVisual QA 16 Ports · Playwright E2E · k6 100 VU · Full RLS & Broker Fan-out"]
-    V52 --> V53["Phase V5.3 (Sprint 9)\nSandbox VNPay/GHN/HĐĐT · Subdomain Nginx/TLS · Grafana/OTel · K8s · Mobile PWA"]
+    V18["V18.0 Baseline (IMPLEMENTED)\nAMQP · Saga · E-Invoice · Payments/3PL · Scale · OTel · K8s"] --> V19["Phase 3: V19.0 Mid-Market Core\nFull VAS TT200 · 3-Way Match · Credit/Dunning · Multi-FX · DB Least-Privilege · ND13/GDPR"]
+    V19 --> V20["Phase 4: V20.0+ Enterprise Suite\nFixed Assets · MRP/WIP · HRM Payroll · Std Costing · Controlling/Budget · Chaos/DR · Bank & Consolidation"]
 ```
 
----
-
-## 2. Thiết kế Chi tiết 2 Phase Còn lại
-
-### Phase V5.2 (Sprint 8) — Kiểm thử Trực quan, E2E Browser, k6 Benchmark & Broker Fan-out
-1. **Kiểm thử Trực quan & UX (Visual QA Matrix)**:
-   - Xác minh hiển thị trên cả **16 cổng** (`:5001..:5008` & `:6001..:6008`), 3 theme Admin (`slate`/`light`/`carbon`) × 2 theme Storefront (`light`/`dark`), responsive mobile `< 1024px`, và mẫu in A4 Hóa đơn GTGT / Vận đơn.
-   - Xác minh hành vi bật/tắt từng Feature Flag (`feature.pos_barcode`, `feature.loyalty_points`, `feature.electronic_warranty`, `feature.maintenance_banner`).
-2. **Kiểm thử Tự động E2E & Load Testing**:
-   - Đưa [tests/e2e/multi-store.spec.mjs](../tests/e2e/multi-store.spec.mjs) vào CI và mở rộng Playwright browser E2E kiểm thử trọn luồng mua hàng → thanh toán (tự cộng điểm) → xuất kho (Exact COGS) → trả hàng (Restock + Loyalty Clawback).
-   - Chạy thực tế [tests/load/k6-oversell-test.js](../tests/load/k6-oversell-test.js) với 50–100 VU tranh mua cùng 1 SKU tồn ít (`QtyOnHand = 5`), xác nhận `0 overselling`, đo `p95 < 300ms` và kiểm chứng Rate Limiting (`429`).
-3. **Mở rộng Broker Fan-out & Full-Cluster SQL RLS**:
-   - Bổ sung RabbitMQ Consumer lắng nghe `RolePermissionsChanged` xóa cache `iam:perm:{userId}` đa node và Outbox Worker nền trên `ProductService` tự gọi `/api/InventoryBalance/catalog-sync` + Meilisearch.
-   - Mở rộng SQL Server RLS (`sec.TenantSecurityPolicy`) sang `Shop_InventoryDb` và `Shop_OrderDb` kèm thiết lập `SESSION_CONTEXT` tự động trong `DbConnectionFactory`.
-
----
-
-### Phase V5.3 (Sprint 9) — Tích hợp Đối tác Bên thứ 3 & Hạ tầng Production (Cloud / K8s)
-1. **Tích hợp Sandbox Hệ sinh thái Việt Nam**:
-   - **Thanh toán**: VNPay / MoMo / VietQR sandbox gửi IPN kèm chữ ký `X-Webhook-Signature` (HMAC-SHA256 thật).
-   - **Vận chuyển**: GHN / GHTK / ViettelPost tạo vận đơn & nhận webhook cập nhật `ShipmentStatus` + đối soát COD.
-   - **Hóa đơn điện tử**: Kết nối API MISA meInvoice / VNPT / Viettel S-Invoice xuất hóa đơn XML có mã cơ quan thuế.
-2. **Hạ tầng Cloud / Kubernetes & Giám sát**:
-   - Chuyển cấu hình 16 cổng sang **Domain/Subdomain Routing** (`mobile.elite.vn`, `admin.mobile.elite.vn`, `pc.elite.vn`...) qua Nginx Ingress / Cloudflare kèm HTTPS/TLS.
-   - Kết nối `/metrics` vào **Prometheus + Grafana**, triển khai **OpenTelemetry + Seq/ELK** truy vết theo `X-Correlation-Id`.
-   - Đóng gói **Kubernetes Manifests / Helm Chart** (`livenessProbe`, `readinessProbe`, HPA auto-scaling, Vault/External Secrets).
-   - Xây dựng **Mobile PWA Handheld** cho thủ kho quét Barcode/QR nhập-xuất IMEI/Serial và kiểm kê trực tiếp trên điện thoại.
-
----
-
-## 3. Kế hoạch Thực hiện theo Sprint (Còn lại)
-
-| Sprint | Phase | Mục tiêu chính | Tiêu chí Nghiệm thu (Acceptance Criteria) |
+| Phase | Target Release | Phạm vi (`ERP-GAP-001`) | Trạng thái tại mốc `V18.0` |
 | :---: | :---: | :--- | :--- |
-| **Sprint 8** | **V5.2** | Visual QA 16 cổng + Playwright E2E + k6 Load Test Benchmark + Broker Fan-out & Full-Cluster RLS. | - 0 lỗi layout trên desktop/mobile & in A4.<br>- k6 100 VU: `0 overselling`, `p95 < 300ms`.<br>- Đổi quyền tự xóa cache đa node `< 2s`; RLS phủ trọn Catalog/Inventory/Order. |
-| **Sprint 9** | **V5.3** | Sandbox Thanh toán/Vận chuyển/HĐĐT + Subdomain Nginx/TLS + Prometheus/Grafana + K8s Helm + Mobile Handheld PWA. | - Thanh toán VietQR/VNPay sandbox tự động cập nhật `PAID` qua HMAC webhook.<br>- Dashboard Grafana hiển thị RPS/latency/error rate của cả 8 service.<br>- Deploy được lên cluster K8s cục bộ (kind/k3s). |
+| **Phase 3** | `V19.0` | `GAP-P04` (VAS Full/911/CashFlow/Immutability), `GAP-N02` (3-Way Matching), `GAP-N03` (Credit Limit + AR/AP Aging + Dunning), `GAP-N04` (Multi-Currency FX), `GAP-P13` (Least-Privilege DB + MigrationHistory + Catalog Search), `GAP-N10` (Partitioning/Archiving + ND 13/GDPR PII) | `NOT_IMPLEMENTED` (kế hoạch thực thi ngay tiếp theo) |
+| **Phase 4** | `V20.0+` | `GAP-N05` (Fixed Assets 211/214), `GAP-N06` (MRP/Work Orders/WIP 154), `GAP-N07` (HRM Core & VN Payroll), `GAP-N08` (Standard Costing PPV), `GAP-N09` (Controlling CostCenter/Project & Budget), `GAP-N13` (Chaos Engineering & DR Drill), `GAP-N14` (Bank Auto-Reconcile & Consolidation) | `NOT_IMPLEMENTED` (kế hoạch mở rộng tập đoàn) |
