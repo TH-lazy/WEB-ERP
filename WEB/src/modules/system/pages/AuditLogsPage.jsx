@@ -4,11 +4,6 @@ import { iamAdminService } from '../../../services/iamAdminService';
 import { useTenantAuth } from '../../../context/TenantAuthContext';
 import Pagination from '../../../components/Pagination';
 
-const FALLBACK_LOGS = [
-  { auditId: 1, actionType: 'ROLE_PERMISSIONS_UPDATED', targetType: 'ROLE', targetName: 'Nhân viên bán hàng', actorUsername: 'admin_megamall', afterJson: '{"grantedCount":11,"permissionVersion":2}', createdAtUtc: new Date().toISOString() },
-  { auditId: 2, actionType: 'USER_PERMISSION_OVERRIDE', targetType: 'USER', targetName: 'sales_megamall', actorUsername: 'admin_megamall', afterJson: '{"permissionCode":"product.products.view_cost","effect":"DENY"}', createdAtUtc: new Date().toISOString() },
-];
-
 const AuditLogsPage = () => {
   const { activeOrg } = useTenantAuth();
   const [logs, setLogs] = useState([]);
@@ -26,11 +21,9 @@ const AuditLogsPage = () => {
       setTotalCount(Number(res?.totalCount ?? items.length));
       setApiMode('live');
     } catch {
-      const filtered = FALLBACK_LOGS.filter((l) => !actionFilter || l.actionType === actionFilter);
-      const start = (page - 1) * pageSize;
-      setLogs(filtered.slice(start, start + pageSize));
-      setTotalCount(filtered.length);
-      setApiMode('mock');
+      setLogs([]);
+      setTotalCount(0);
+      setApiMode('error');
     }
   }, [actionFilter, page, pageSize]);
 

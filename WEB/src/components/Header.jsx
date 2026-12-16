@@ -28,8 +28,11 @@ import './Header.css';
 function Header({ onOpenMobileMenu }) {
   const navigate = useNavigate();
   const location = useLocation();
-  const { activeOrg, adminUser, hasAdminGroup, hasPermission, logoutAdmin } = useTenantAuth();
+  const { activeOrg, adminUser, hasAdminGroup, hasPermission, hasFeature, adminUxMode, logoutAdmin } = useTenantAuth();
   const { openAppearanceDrawer } = useAppearance();
+  const hasFnbIndustry =
+    String(activeOrg?.primaryIndustryCode || '').toUpperCase() === 'IND-FNB' ||
+    (Array.isArray(activeOrg?.industryCodes) && activeOrg.industryCodes.includes('IND-FNB'));
 
   const [quickJumpOpen, setQuickJumpOpen] = useState(false);
   const [query, setQuery] = useState('');
@@ -100,7 +103,7 @@ function Header({ onOpenMobileMenu }) {
     const seen = new Set();
     const out = [];
     ADMIN_PINNED_ITEMS.forEach((item) => {
-      if (!canAccessNavItem(item, hasAdminGroup, hasPermission) || seen.has(item.path)) return;
+      if (!canAccessNavItem(item, hasAdminGroup, hasPermission, hasFeature, adminUxMode) || seen.has(item.path)) return;
       seen.add(item.path);
       out.push({
         ...item,
@@ -110,7 +113,8 @@ function Header({ onOpenMobileMenu }) {
     });
     ADMIN_DOMAIN_GROUPS.forEach((group) => {
       group.items.forEach((item) => {
-        if (!canAccessNavItem(item, hasAdminGroup, hasPermission) || seen.has(item.path)) return;
+        if (!canAccessNavItem(item, hasAdminGroup, hasPermission, hasFeature, adminUxMode) || seen.has(item.path)) return;
+        if (item.requiresFnbIndustry && !hasFnbIndustry) return;
         seen.add(item.path);
         out.push({
           ...item,
@@ -120,7 +124,7 @@ function Header({ onOpenMobileMenu }) {
       });
     });
     return out;
-  }, [activeOrg, hasAdminGroup, hasPermission]);
+  }, [activeOrg, hasAdminGroup, hasPermission, hasFeature, adminUxMode, hasFnbIndustry]);
 
   const currentBreadcrumb = findBreadcrumbByPath(location.pathname, activeOrg);
 

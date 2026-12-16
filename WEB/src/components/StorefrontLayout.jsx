@@ -27,10 +27,12 @@ import {
 } from 'lucide-react';
 import { useTenantAuth } from '../context/TenantAuthContext';
 import { useAppearance } from '../context/AppearanceContext';
-import { INDUSTRY_CATALOG, ORG_CATALOG_SEED, normalizeVi } from '../data/organizationsConfig';
+import { INDUSTRY_CATALOG } from '../data/organizationsConfig';
 import { formatVnd } from '../data/multiIndustrySeed';
 import { getIndustryStorefrontConfig } from '../modules/shop/industryStorefrontConfig';
+import { catalogService } from '../services/catalogService';
 import { v17Service } from '../services/v17Service';
+import { isShowcaseCartHidden } from '../utils/v17UiGating';
 import './StorefrontLayout.css';
 
 const INDUSTRY_ICONS = {
@@ -105,7 +107,7 @@ function StorefrontLayout({ children }) {
   }, [activeOrg?.organizationId, activeOrg?.storefrontMode]);
 
   const effectiveStorefrontMode = themeProfile?.mode || activeOrg?.storefrontMode || 'ECOMMERCE';
-  const isShowcaseMode = effectiveStorefrontMode === 'SHOWCASE_CATALOG';
+  const isShowcaseMode = isShowcaseCartHidden(effectiveStorefrontMode);
   const customThemeStyle = useMemo(() => {
     const t = themeProfile?.tokens;
     if (!t || typeof t !== 'object') return undefined;
@@ -137,17 +139,45 @@ function StorefrontLayout({ children }) {
   const industryCfg = getIndustryStorefrontConfig(industryCode);
   const BrandIcon = INDUSTRY_ICONS[industryCode] || Store;
 
-  const suggestions = useMemo(() => {
-    const kw = normalizeVi(keyword);
-    if (kw.length < 2) return [];
-    const tokens = kw.split(/\s+/).filter(Boolean);
-    return ORG_CATALOG_SEED.filter((p) => p.organizationId === activeOrg.organizationId)
-      .filter((p) => {
-        const hay = normalizeVi(`${p.productName} ${p.sku} ${p.brandName} ${p.categoryName || ''}`);
-        return tokens.every((t) => hay.includes(t));
-      })
-      .slice(0, 5);
-  }, [keyword, activeOrg.organizationId]);
+  const [suggestions, setSuggestions] = useState([]);
+
+  useEffect(() => {
+    const trimmed = keyword.trim();
+    if (trimmed.length < 2) {
+      const clearTimer = setTimeout(() => setSuggestions([]), 0);
+      return () => clearTimeout(clearTimer);
+    }
+    let alive = true;
+    const timer = setTimeout(async () => {
+      try {
+        const res = await catalogService.getProductsPaged({
+          organizationId: activeOrg?.organizationId,
+          search: trimmed,
+          page: 1,
+          pageSize: 6,
+          forStorefront: true,
+        });
+        if (!alive) return;
+        const rows = Array.isArray(res?.items) ? res.items : [];
+        setSuggestions(
+          rows.map((p) => ({
+            productId: p.productId || p.ProductId,
+            productName: p.productName || p.ProductName || p.sku,
+            sku: p.sku || p.productCode || p.ProductCode || '',
+            brandName: p.brandName || p.BrandName || '',
+            price: Number(p.price ?? p.minPrice ?? p.sellingPrice ?? 0),
+            primaryImageUrl: p.primaryImageUrl || p.PrimaryImageUrl || '',
+          }))
+        );
+      } catch {
+        if (alive) setSuggestions([]);
+      }
+    }, 250);
+    return () => {
+      alive = false;
+      clearTimeout(timer);
+    };
+  }, [keyword, activeOrg?.organizationId]);
 
   const handleSearchSubmit = (e) => {
     e.preventDefault();
@@ -372,11 +402,13 @@ function StorefrontLayout({ children }) {
                 </Link>
               )}
 
-              <Link to="/cart" className="sf-cart-btn">
-                <ShoppingCart size={18} />
-                <span>{industryCode === 'IND-JEWELRY' ? 'Túi chọn' : 'Giỏ hàng'}</span>
-                <span className="sf-cart-count">{cartCount}</span>
-              </Link>
+              {!isShowcaseMode && (
+                <Link to="/cart" className="sf-cart-btn">
+                  <ShoppingCart size={18} />
+                  <span>{industryCode === 'IND-JEWELRY' ? 'Túi chọn' : 'Giỏ hàng'}</span>
+                  <span className="sf-cart-count">{cartCount}</span>
+                </Link>
+              )}
             </div>
           </div>
 

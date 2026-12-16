@@ -316,6 +316,43 @@ function StorefrontDisplayManagement() {
     };
   }, [selectedProduct, productFlatSpecs, productRichProfile, indMasterCfg.product.defaultAttributes, displayConfig]);
 
+  const handleSaveLayoutDraft = async () => {
+    setSavingConfig(true);
+    setFeedback(null);
+    try {
+      await v17Service.saveLayoutDraft({
+        pageType: 'HOME',
+        blocksJson: JSON.stringify(displayConfig),
+        designTokensJson: JSON.stringify({ primary: '#1d4ed8' }),
+      });
+      setFeedback({ type: 'success', text: 'Đã lưu bản nháp bố cục (Draft) lên Storefront Engine.' });
+    } catch (err) {
+      setFeedback({ type: 'error', text: err?.message || 'Lưu bản nháp bố cục thất bại.' });
+    } finally {
+      setSavingConfig(false);
+    }
+  };
+
+  const handlePublishLayout = async () => {
+    setSavingConfig(true);
+    setFeedback(null);
+    try {
+      await v17Service.publishLayout('HOME');
+      setFeedback({ type: 'success', text: 'Đã xuất bản bố cục (Publish) thành công lên Storefront trực tuyến.' });
+      await loadThemeStudio();
+    } catch (err) {
+      setFeedback({ type: 'error', text: err?.message || 'Xuất bản bố cục thất bại.' });
+    } finally {
+      setSavingConfig(false);
+    }
+  };
+
+  const handleRollbackLayout = () => {
+    const defaults = getDefaultStorefrontDisplayConfig(industryCode);
+    setDisplayConfig(defaults);
+    setFeedback({ type: 'info', text: 'Đã khôi phục (Rollback) cấu hình hiển thị về chuẩn mặc định ngành. Nhấn Lưu nháp hoặc Xuất bản để áp dụng.' });
+  };
+
   return (
     <div className="page-container">
       <div className="page-header-actions">
@@ -334,6 +371,15 @@ function StorefrontDisplayManagement() {
           </span>
           <button type="button" className="btn-outline" onClick={loadConfigAndProducts}>
             <RefreshCw size={15} /> Làm mới
+          </button>
+          <button type="button" className="btn-outline" onClick={handleSaveLayoutDraft} disabled={savingConfig}>
+            Lưu nháp (Draft)
+          </button>
+          <button type="button" className="btn-outline" onClick={handlePublishLayout} disabled={savingConfig}>
+            Xuất bản (Publish)
+          </button>
+          <button type="button" className="btn-outline" onClick={handleRollbackLayout} disabled={savingConfig}>
+            Khôi phục (Rollback)
           </button>
           <button type="button" className="btn-primary" onClick={handleSaveDisplayConfig} disabled={savingConfig}>
             <Save size={15} /> {savingConfig ? 'Đang xuất bản...' : 'Lưu & Xuất bản cấu hình'}
