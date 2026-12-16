@@ -9,6 +9,7 @@ using Microsoft.AspNetCore.RateLimiting;
 var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.AddErpDistributedCache(builder.Configuration);
+builder.Services.AddErpObservability(builder.Configuration, "erp-api-gateway");
 builder.Services.AddErpForwardedHeaders(builder.Configuration, trustLoopbackProxyByDefault: false);
 
 builder.Services.AddHttpClient("Proxy", client =>

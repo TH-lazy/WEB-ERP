@@ -1,0 +1,39 @@
+groups:
+  - name: erp-elite-slo-alerts
+    interval: 30s
+    rules:
+      - alert: ErpHigh5xxErrorRate
+        expr: |
+          sum(rate(erp_http_requests_total{status=~"5.."}[5m])) by (service)
+          /
+          clamp_min(sum(rate(erp_http_requests_total[5m])) by (service), 1)
+          > 0.01
+        for: 5m
+        labels:
+          severity: critical
+          slo: availability
+        annotations:
+          summary: "ERP service {{ $labels.service }} 5xx error rate > 1%"
+          description: "5xx error rate exceeded 1% over 5 minutes for {{ $labels.service }}."
+
+      - alert: ErpHighP95Latency
+        expr: |
+          histogram_quantile(0.95, sum(rate(http_server_request_duration_seconds_bucket[5m])) by (le, service))
+          > 0.5
+        for: 5m
+        labels:
+          severity: warning
+          slo: latency
+        annotations:
+          summary: "ERP service {{ $labels.service }} p95 latency > 500ms"
+          description: "P95 request duration exceeded 500ms for {{ $labels.service }}."
+
+      - alert: ErpOutboxDeadLetterNonZero
+        expr: erp_outbox_deadletter_count > 0
+        for: 2m
+        labels:
+          severity: critical
+          slo: durability
+        annotations:
+          summary: "Outbox DeadLetter queue has unrecovered messages"
+          description: "Inspect Outbox DLQ Console and replay failed messages immediately."
