@@ -15,6 +15,7 @@ export async function syncHandheldQueue(queue, submitFn) {
       await submitFn({
         idempotencyKey,
         organizationId: item.organizationId,
+        warehouseId: item.warehouseId || null,
         warehouseRef: item.warehouseRef || 'HCM-MAIN',
         variantRef: item.variantId || null,
         skuCode: item.sku,

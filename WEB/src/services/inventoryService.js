@@ -112,16 +112,17 @@ export const inventoryService = {
   },
 
   submitHandheldCounts(payload) {
+    const isUuid = (val) => typeof val === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(val);
+    const idempotencyKey = isUuid(payload.idempotencyKey) ? payload.idempotencyKey : generateMessageId();
     return apiRequest('/api/InventoryBalance/adjustments', {
       method: 'POST',
       body: {
-        idempotencyKey: payload.idempotencyKey || generateMessageId(),
+        idempotencyKey,
+        warehouseId: isUuid(payload.warehouseId) ? payload.warehouseId : '00000000-0000-0000-0000-000000000000',
         warehouseRef: payload.warehouseRef || 'HCM-MAIN',
         variantRef: payload.variantRef,
-        skuCode: payload.skuCode,
-        qtyDelta: 0,
         countedQty: Number(payload.countedQty || 0),
-        reason: payload.reason || 'Kiểm đếm Handheld PWA',
+        reason: payload.reason || `Kiểm đếm Handheld PWA (${payload.skuCode || ''})`,
       },
     });
   },
