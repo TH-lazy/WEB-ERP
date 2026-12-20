@@ -162,6 +162,7 @@ namespace ERP.UnitTests
         }
 
         [Fact]
+        [Trait("Category", "PrivateSql")]
         public void PM09_SqlMigrationScript_EnforcesSqlcmdSetOptionsStockUnitIsolationAndEncumberedQtyGuards()
         {
             var dir = new DirectoryInfo(AppContext.BaseDirectory);
