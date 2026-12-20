@@ -33,7 +33,7 @@ public sealed class CreditDunningController : ControllerBase
     }
 
     [HttpGet("reports/ar-aging")]
-    [Authorize(Policy = "crm.debts.view")]
+    [Authorize(Policy = "crm.debt.view")]
     public async Task<IActionResult> GetArAging([FromQuery] DateTime? asOfDate = null)
     {
         var rows = await _service.GetArAgingReportAsync(RequireOrgId(), asOfDate);
@@ -41,7 +41,7 @@ public sealed class CreditDunningController : ControllerBase
     }
 
     [HttpPost("dunning/run")]
-    [Authorize(Policy = "crm.debts.manage")]
+    [Authorize(Policy = "crm.debt.view")]
     public async Task<IActionResult> RunDunning()
     {
         var result = await _service.RunDunningBatchAsync(RequireOrgId());

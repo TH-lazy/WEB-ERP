@@ -274,7 +274,30 @@ namespace PlatformService.Services
 
             try
             {
-                return await _repo.IssueOrUpdateLicenseAsync(req, actor);
+                var saved = await _repo.IssueOrUpdateLicenseAsync(req, actor);
+                var actionType = string.Equals(actor, "onboarding-saga", StringComparison.OrdinalIgnoreCase)
+                    ? "PROVISION_LICENSE"
+                    : "ISSUE_OR_UPDATE_LICENSE";
+                var summary = $"Cấp / cập nhật gói {req.PlanCode} ({req.Status}, {req.DurationDays} ngày) cho {req.OrganizationCode}";
+                var detailJson = System.Text.Json.JsonSerializer.Serialize(new
+                {
+                    req.PlanCode,
+                    req.Status,
+                    req.BillingCycle,
+                    req.DurationDays,
+                    req.MaxUsersOverride,
+                    req.MaxBranchesOverride,
+                    req.Notes
+                });
+                try
+                {
+                    await _repo.LogPlatformAuditAsync(actor, actionType, req.OrganizationId, req.OrganizationCode, summary, detailJson);
+                }
+                catch
+                {
+                    // Best-effort audit logging: never fail license issuance if audit write encounters transient error
+                }
+                return saved;
             }
             catch (SqlException ex)
             {

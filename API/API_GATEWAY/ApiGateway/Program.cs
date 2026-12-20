@@ -33,7 +33,8 @@ builder.Services.AddCors(o => o.AddPolicy("AllowFrontend", p =>
      .WithExposedHeaders("X-Total-Count", "X-Page", "X-Page-Size", "X-Total-Pages", "X-Correlation-Id", "X-Upstream-Node", "X-License-Status", "X-Admin-Ux-Mode")));
 
 // Rate Limiting đa tầng theo IP thực (hỗ trợ CF-Connecting-IP / X-Forwarded-For sau Reverse Proxy)
-var generalLimit = builder.Configuration.GetValue("RateLimiting:PermitLimitPerMinute", 180);
+var generalLimit = builder.Configuration.GetValue("RateLimiting:PermitLimitPerMinute", 240);
+var authenticatedGeneralLimit = builder.Configuration.GetValue("RateLimiting:AuthenticatedPermitLimitPerMinute", 900);
 var authLimit = builder.Configuration.GetValue("RateLimiting:AuthLoginPermitLimitPerMinute", 20);
 var registerLimit = builder.Configuration.GetValue("RateLimiting:RegisterCustomerPermitLimitPerMinute", 5);
 var orderCreateLimit = builder.Configuration.GetValue("RateLimiting:OrderCreatePermitLimitPerMinute", 30);
@@ -63,6 +64,8 @@ builder.Services.AddRateLimiter(options =>
         var isOrderPost = HttpMethods.IsPost(ctx.Request.Method) && ctx.Request.Path.Equals("/api/orders", StringComparison.OrdinalIgnoreCase);
         var isQrMenu = ctx.Request.Path.StartsWithSegments("/api/public/qr-menu", StringComparison.OrdinalIgnoreCase);
 
+        var hasBearerAuth = ctx.Request.Headers.Authorization.ToString().StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase);
+
         var (key, limit) = isRegister
             ? ($"reg:{ip}", registerLimit)
             : isAuthLogin
@@ -71,7 +74,9 @@ builder.Services.AddRateLimiter(options =>
                     ? ($"ord:{ip}", orderCreateLimit)
                     : isQrMenu
                         ? ($"qr:{ip}", qrMenuLimit)
-                        : ($"api:{ip}", generalLimit);
+                        : hasBearerAuth
+                            ? ($"api-auth:{ip}", authenticatedGeneralLimit)
+                            : ($"api:{ip}", generalLimit);
 
         return RateLimitPartition.GetSlidingWindowLimiter(key, _ => new SlidingWindowRateLimiterOptions
         {
