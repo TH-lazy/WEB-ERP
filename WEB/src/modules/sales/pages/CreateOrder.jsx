@@ -965,6 +965,7 @@ function CreateOrder() {
 
   return (
     <div className="pos-container">
+      <h1 className="sr-only">Bán hàng tại quầy (POS) — {activeOrg?.organizationName || 'ERP ELITE'}</h1>
       {/* Left Catalog & Barcode Scanner */}
       <div className="pos-main">
         <div className="card pos-header">

@@ -44,6 +44,7 @@ export function TenantAuthProvider({ children }) {
   const [customerUser, setCustomerUser] = useState(() => safeJsonParse(CUSTOMER_USER_KEY, null));
   const [adminUser, setAdminUser] = useState(() => safeJsonParse(ADMIN_USER_KEY, null));
   const [licenseInfo, setLicenseInfo] = useState(null);
+  const [slugOverrideOrgId, setSlugOverrideOrgId] = useState(null);
 
   // DEF-UAT-002: Tự động đồng bộ permissions mới nhất từ /api/auth/me khi boot (tránh 403 do localStorage cũ sau migration)
   useEffect(() => {
@@ -170,11 +171,15 @@ export function TenantAuthProvider({ children }) {
   }, [activeOrgId]);
 
   const activeOrg = useMemo(() => {
+    if (slugOverrideOrgId) {
+      const slugOrg = organizations.find((o) => o.organizationId === slugOverrideOrgId);
+      if (slugOrg) return slugOrg;
+    }
     if (isPortLocked && lockedStore) {
       return organizations.find((o) => o.organizationId === lockedStore.organizationId) || lockedStore;
     }
     return organizations.find((o) => o.organizationId === activeOrgId) || organizations[0];
-  }, [organizations, activeOrgId, isPortLocked, lockedStore]);
+  }, [organizations, activeOrgId, isPortLocked, lockedStore, slugOverrideOrgId]);
 
   const switchOrganization = useCallback(
     (orgId) => {
@@ -361,6 +366,7 @@ export function TenantAuthProvider({ children }) {
       try {
         const res = await apiRequest('/api/auth/login', {
           method: 'POST',
+          skipOrgHeader: !isPortLocked,
           body: {
             username: username.trim(),
             password,
@@ -384,6 +390,23 @@ export function TenantAuthProvider({ children }) {
           safeStorageSet(ADMIN_USER_KEY, JSON.stringify(staffSession));
           setAdminUser(staffSession);
           if (!isPortLocked && staffSession.organizationId) {
+            safeStorageSet(ORG_KEY, staffSession.organizationId);
+            setOrganizations((prev) =>
+              prev.some((o) => o.organizationId === staffSession.organizationId)
+                ? prev
+                : [
+                    ...prev,
+                    {
+                      organizationId: staffSession.organizationId,
+                      organizationCode: staffSession.organizationCode || 'TENANT',
+                      organizationName: staffSession.organizationName || staffSession.organizationCode || 'Doanh nghiệp ERP ELITE',
+                      primaryIndustryCode: staffSession.primaryIndustryCode || '',
+                      primaryColor: '#2563eb',
+                      storefrontMode: 'ECOMMERCE',
+                      industries: Array.isArray(staffSession.industries) ? staffSession.industries : [],
+                    },
+                  ]
+            );
             setActiveOrgId(staffSession.organizationId);
           }
           return staffSession;
@@ -499,6 +522,7 @@ export function TenantAuthProvider({ children }) {
       );
       if (localMatch) {
         safeStorageSet(ORG_KEY, localMatch.organizationId);
+        setSlugOverrideOrgId(localMatch.organizationId);
         setActiveOrgId(localMatch.organizationId);
         return localMatch;
       }
@@ -518,6 +542,7 @@ export function TenantAuthProvider({ children }) {
         };
         setOrganizations((prev) => (prev.some((o) => o.organizationId === orgObj.organizationId) ? prev : [...prev, orgObj]));
         safeStorageSet(ORG_KEY, orgObj.organizationId);
+        setSlugOverrideOrgId(orgObj.organizationId);
         setActiveOrgId(orgObj.organizationId);
         return orgObj;
       } catch {
