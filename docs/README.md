@@ -11,6 +11,7 @@ Thư mục `docs/` tập trung hệ thống tài liệu kiến trúc, đặc t�
 | Tài liệu | Định dạng | Nội dung trọng tâm |
 | :--- | :---: | :--- |
 | [**Hồ sơ Kiến trúc & Phân tích Chuyên sâu**](ERP_ELITE_SYSTEM_DOSSIER.md) | Markdown | Toàn cảnh kiến trúc Microservices, luồng nghiệp vụ khép kín (O2C, P2P, GL TT200), 8 giải thuật lõi, 4 lớp bảo mật và lộ trình Production. |
+| [**Các Bài toán ERP Khó Kinh điển & Khoảng trống Còn lại (`ERP-GAP-001`, V17.1)**](ERP_ELITE_CLASSIC_CHALLENGES_AND_GAP_ANALYSIS.md) | Markdown | Kiểm kê chuyên sâu **55 bài toán ERP kinh điển** trên mã nguồn V17.1: **25 bài toán đã giải quyết (`IMPLEMENTED`)**, **16 bài toán mới làm một phần/stub/còn lỗi (`PARTIAL`)**, và **14 bài toán chưa có (`NOT_IMPLEMENTED`)** kèm lộ trình 4 giai đoạn. |
 | [**Tổng hợp Kỹ thuật Hệ thống**](PROJECT_DOCUMENTATION.md) | Markdown | Ma trận 8 cửa hàng đơn ngành (16 cổng), chế độ định danh `ECOSYSTEM_SSO` / `ISOLATED`, danh mục microservices và hướng dẫn vận hành. |
 | [**Nâng cấp Mô-đun Hàng hóa & Vị trí Kho**](PRODUCT_MODULE_UPGRADE_GUIDE.md) | Markdown | Thiết kế Rich Product Profile v2, thư viện đa hình ảnh, sơ đồ vị trí kệ kho (`StorageLocations`) và giao diện cấu hình Storefront. |
 | [**Lộ trình Giai đoạn Tiếp theo**](NEXT_PHASE_EXECUTION_BLUEPRINT.md) | Markdown | Định hướng mở rộng E2E/Load Testing, Broker Fan-out, Sandbox thanh toán/vận chuyển/HĐĐT Việt Nam và hạ tầng Kubernetes/Observability. |
@@ -21,7 +22,8 @@ Thư mục `docs/` tập trung hệ thống tài liệu kiến trúc, đặc t�
 
 | Tài liệu | Định dạng | Nội dung trọng tâm |
 | :--- | :---: | :--- |
-| [**Hướng dẫn Sử dụng ERP ELITE (V10.1)**](ERP_ELITE_USER_MANUAL_V10_1.md) | Markdown | Hướng dẫn thao tác chi tiết cho cả Khách hàng Storefront lẫn Nhân viên Backoffice kèm **50+ ảnh chụp màn hình thực tế** (`docs/images/user-manual/`). |
+| [**Hướng dẫn Sử dụng ERP ELITE (`V18.0` — Hiện hành)**](ERP_ELITE_USER_MANUAL_V18_0.md) | Markdown | Hướng dẫn vận hành chuẩn `V18.0` (`ERP-UM-002`): Multi-Theme/Showcase, POS Shifts, F&B Floor/KDS/QR, Print Designer, Handheld Offline Sync, Purchase Returns/Landed Cost, HĐĐT NĐ 123, VNPay/MoMo/VietQR & Kế toán VAS. |
+| [**Hướng dẫn Sử dụng ERP ELITE (V10.1 — Lưu trữ)**](ERP_ELITE_USER_MANUAL_V10_1.md) | Markdown | Hướng dẫn thao tác chi tiết phiên bản `V10.1` kèm **50+ ảnh chụp màn hình thực tế** (`docs/images/user-manual/`). |
 | [**Bản Word Hướng dẫn Sử dụng**](ERP_ELITE_Huong_Dan_Su_Dung_V10_1.docx) | Word (`.docx`) | Tài liệu đào tạo người dùng cuối có mục lục tự động và hình minh họa trực quan. |
 | [**Bản PDF Hướng dẫn Sử dụng**](ERP_ELITE_Huong_Dan_Su_Dung_V10_1.pdf) | PDF (`.pdf`) | Phiên bản phát hành sẵn sàng đọc và in ấn. |
 
