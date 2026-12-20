@@ -16,7 +16,8 @@ public class QuickStockInCostLayerTests
     }
 
     [Fact]
-    public void QuickStockInSp_PopulatesInventoryCostLayers_AfterIdempotencyGuard()
+    [Trait("Category", "PrivateSql")]
+        public void QuickStockInSp_PopulatesInventoryCostLayers_AfterIdempotencyGuard()
     {
         var sqlPath = Path.Combine(FindRepoRoot(), "SQL", "Func", "17_V17_SaaS_Themes_Promotions_Procedures.sql");
         var sql = File.ReadAllText(sqlPath);
