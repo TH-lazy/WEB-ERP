@@ -3,7 +3,7 @@
 ## [v2.0.0-autonomous] — 2026-11-28
 
 ### Added — Autonomous QA Execution Engine, Real Runners, SSE Live Center & CLI
-- **Audit & Design Docs**: Authored [QA_EXECUTION_GAP_ANALYSIS.md](./QA/docs/QA_EXECUTION_GAP_ANALYSIS.md), [QA_EXECUTION_ARCHITECTURE.md](./QA/docs/QA_EXECUTION_ARCHITECTURE.md), [QA_RUNNER_STATUS.md](./QA/docs/QA_RUNNER_STATUS.md), [QA_AUTONOMOUS_TESTER_DESIGN.md](./QA/docs/QA_AUTONOMOUS_TESTER_DESIGN.md), and [QA_STARTUP_GUIDE.md](./QA/docs/QA_STARTUP_GUIDE.md).
+- **Audit & Design Docs**: Authored [QA_EXECUTION_GAP_ANALYSIS.md](./QA_EXECUTION_GAP_ANALYSIS.md), [QA_EXECUTION_ARCHITECTURE.md](./QA_EXECUTION_ARCHITECTURE.md), [QA_RUNNER_STATUS.md](./QA_RUNNER_STATUS.md), [QA_AUTONOMOUS_TESTER_DESIGN.md](./QA_AUTONOMOUS_TESTER_DESIGN.md), and [QA_STARTUP_GUIDE.md](./QA_STARTUP_GUIDE.md).
 - **Autonomous QA Orchestrator & 6 Execution Modes**: `QUICK_SMOKE`, `FULL_SYSTEM_AUDIT`, `AUTONOMOUS_EXPLORATORY`, `MODULE_AUDIT`, `REGRESSION`, `CONTINUOUS_QA` with Pause, Resume, Cancel, Emergency Stop, and Retry Failed controls.
 - **Startup Auto-Execution & Crash Recovery**: Workers auto-register `ONLINE` with real host capabilities (`Chrome/Edge`, `k6`, 9 adapters), run safe Startup ERP Health Checks, automatically recover interrupted `RUNNING`/`LEASED` runs after restart, and support safe `AutoStartSmokeTest`.
 - **5 New Real Allowlisted Runner Adapters** (total 9 allowlisted adapters):

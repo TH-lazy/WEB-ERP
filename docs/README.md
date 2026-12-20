@@ -4,6 +4,8 @@ Thư mục `docs/` tập trung hệ thống tài liệu kiến trúc, đặc t�
 
 > **Lưu ý quản trị nguồn**: Các tài liệu bàn giao nội bộ, cấu hình bí mật cục bộ (`.env`, `appsettings.Development.json`) và mã SQL triển khai nội bộ (`SQL/`) được tách riêng ngoài repository công khai theo chuẩn bảo mật dự án.
 
+Quyết định giữ, thêm hoặc ngừng theo dõi từng nhóm được ghi trong [bảng phân loại tài liệu Git](DOCUMENT_TRACKING_REVIEW.md). Tài liệu mang baseline V6.2/V10.1/V17.1 được giữ làm lịch sử; số liệu và kết luận của các bản này cần đối chiếu mã nguồn và bằng chứng mới trước khi dùng cho nghiệm thu hiện tại.
+
 ---
 
 ## 1. Kiến trúc & Đặc tả Hệ thống
@@ -24,8 +26,8 @@ Thư mục `docs/` tập trung hệ thống tài liệu kiến trúc, đặc t�
 | :--- | :---: | :--- |
 | [**Hướng dẫn Sử dụng ERP ELITE (`V18.0` — Hiện hành)**](ERP_ELITE_USER_MANUAL_V18_0.md) | Markdown | Hướng dẫn vận hành chuẩn `V18.0` (`ERP-UM-002`): Multi-Theme/Showcase, POS Shifts, F&B Floor/KDS/QR, Print Designer, Handheld Offline Sync, Purchase Returns/Landed Cost, HĐĐT NĐ 123, VNPay/MoMo/VietQR & Kế toán VAS. |
 | [**Hướng dẫn Sử dụng ERP ELITE (V10.1 — Lưu trữ)**](ERP_ELITE_USER_MANUAL_V10_1.md) | Markdown | Hướng dẫn thao tác chi tiết phiên bản `V10.1` kèm **50+ ảnh chụp màn hình thực tế** (`docs/images/user-manual/`). |
-| [**Bản Word Hướng dẫn Sử dụng**](ERP_ELITE_Huong_Dan_Su_Dung_V10_1.docx) | Word (`.docx`) | Tài liệu đào tạo người dùng cuối có mục lục tự động và hình minh họa trực quan. |
-| [**Bản PDF Hướng dẫn Sử dụng**](ERP_ELITE_Huong_Dan_Su_Dung_V10_1.pdf) | PDF (`.pdf`) | Phiên bản phát hành sẵn sàng đọc và in ấn. |
+
+Bản Word/PDF V10.1 được lưu cục bộ và ngừng theo dõi trong Git vì đã được V18.0 thay thế. Markdown V10.1 cùng ảnh minh họa vẫn được theo dõi để tra cứu lịch sử.
 
 ---
 
@@ -48,3 +50,5 @@ Thư mục `docs/` tập trung hệ thống tài liệu kiến trúc, đặc t�
 - **Kiến trúc Frontend (`WEB/`)**: [`WEB/README.md`](../WEB/README.md) — Kiến trúc React 19 + Vite 8, 14 mô-đun nghiệp vụ, hệ thống Design Tokens và Handheld PWA.
 - **Nền tảng Kiểm thử Độc lập (`QA/`)**: [`QA/README.md`](../QA/README.md) — Kiến trúc QA Control Plane, 9 runner thực thi và chính sách `EnvironmentGuard`.
 - **Tổng quan Dự án (Root)**: [`README.md`](../README.md) — Tổng quan nhanh, hình ảnh minh họa, kiến trúc tổng thể và hướng dẫn khởi chạy.
+- **Khởi tạo môi trường**: [PROJECT_BOOTSTRAP.md](PROJECT_BOOTSTRAP.md) — Hướng dẫn và snapshot self-check ngày 2026-12-20; evidence/memory cục bộ được chỉ rõ, không thay thế nghiệm thu QA.
+- **Phân loại tài liệu Git**: [DOCUMENT_TRACKING_REVIEW.md](DOCUMENT_TRACKING_REVIEW.md) — Danh sách giữ Git, ngừng theo dõi nhưng giữ local, tài liệu nội bộ và tệp thêm mới.

@@ -36,16 +36,16 @@ Tổng cộng **12 `.csproj`** (.NET 8.0, build Release `0 Warning(s), 0 Error(s
 
 | # | Project / Service | Port | Database & Schema | Controllers | Endpoints | Background Workers |
 | :-: | :--- | :-: | :--- | :-: | :-: | :--- |
-| 1 | `ApiGateway` ([Program.cs](./API/API_GATEWAY/ApiGateway/Program.cs)) | `5100` | *(Stateless Proxy)* | Minimal API | Proxy + `/health` + `/metrics` | — |
-| 2 | `IdentityService` ([Program.cs](./API/IDENTITY_SERVICE/IdentityService/IdentityService/Program.cs)) | `5101` | `Shop_IdentityDb` (`iam`, `msg`) | 2 (`Auth`, `IamAdmin`: 3 classes) | **37** (`18 + 19`) | `IdentityOutboxWorker` |
-| 3 | `ProductService` ([Program.cs](./API/PRODUCT_SERVICE/ProductService/Program.cs)) | `5102` | `Shop_CatalogDb` (`cat`, `sec`) | 5 (`Products`, `Categories`, `Brands`, `Units`, `Pricing`) | **28** (`13+5+2+2+6`) | *(Không có)* |
-| 4 | `OrderService` ([Program.cs](./API/ORDER_SERVICE/OrderService/Program.cs)) | `5103` | `Shop_OrderDb` (`ord`, `msg`) | 2 (`Orders`, `Payments`) | **15** (`12 + 3`) | `OrderExpirationWorker`, `OutboxRelayWorker` |
-| 5 | `PurchaseService` ([Program.cs](./API/PURCHASE_SERVICE/PurchaseService/Program.cs)) | `5104` | `Shop_PurchaseDb` (`pur`) | 1 file / 2 classes (`Suppliers`, `PurchaseOrders`) | **13** (`8 + 5`) | *(Không có)* |
-| 6 | `CrmService` ([Program.cs](./API/CRM_SERVICE/CrmService/Program.cs)) | `5105` | `Shop_CrmDb` (`crm`, `msg`) | 3 (`Customers`, `Loyalty`, `CrmEvents`) | **14** (`9 + 3 + 2`) | *(Không có)* |
-| 7 | `SettingsService` ([Program.cs](./API/SETTINGS_SERVICE/SettingsService/Program.cs)) | `5106` | `Shop_SettingsDb` (`cfg`) | 1 file / 2 classes (`Settings`, `Features`) | **13** (`11 + 2`) | *(Không có)* |
-| 8 | `PlatformService` ([Program.cs](./API/PLATFORM_SERVICE/PlatformService/Program.cs)) | `5107` | `Shop_PlatformDb` (`ntf`, `fil`, `sub`, `wf`, `msg`) | 1 file / 4 classes (`Notifications`, `Files`, `Subscriptions`, `Workflows`) | **15** (`4+4+3+4`) | *(Không có)* |
-| 9 | `AccountingService` ([Program.cs](./API/ACCOUNTING_SERVICE/AccountingService/Program.cs)) | `5108` | `Shop_AccountingDb` (`acc`, `msg`) | 1 (`Accounting`) | **7** | *(Không có)* |
-| 10 | `InventoryService` ([Program.cs](./API/INVENTORY_SERVICE/InventoryService/Program.cs)) | `5165` | `Shop_InventoryDb` (`inv`, `msg`) | 1 (`InventoryBalance`) | **26** | *(Không có — 18 outbox pending)* |
+| 1 | `ApiGateway` ([Program.cs](../API/API_GATEWAY/ApiGateway/Program.cs)) | `5100` | *(Stateless Proxy)* | Minimal API | Proxy + `/health` + `/metrics` | — |
+| 2 | `IdentityService` ([Program.cs](../API/IDENTITY_SERVICE/IdentityService/IdentityService/Program.cs)) | `5101` | `Shop_IdentityDb` (`iam`, `msg`) | 2 (`Auth`, `IamAdmin`: 3 classes) | **37** (`18 + 19`) | `IdentityOutboxWorker` |
+| 3 | `ProductService` ([Program.cs](../API/PRODUCT_SERVICE/ProductService/Program.cs)) | `5102` | `Shop_CatalogDb` (`cat`, `sec`) | 5 (`Products`, `Categories`, `Brands`, `Units`, `Pricing`) | **28** (`13+5+2+2+6`) | *(Không có)* |
+| 4 | `OrderService` ([Program.cs](../API/ORDER_SERVICE/OrderService/Program.cs)) | `5103` | `Shop_OrderDb` (`ord`, `msg`) | 2 (`Orders`, `Payments`) | **15** (`12 + 3`) | `OrderExpirationWorker`, `OutboxRelayWorker` |
+| 5 | `PurchaseService` ([Program.cs](../API/PURCHASE_SERVICE/PurchaseService/Program.cs)) | `5104` | `Shop_PurchaseDb` (`pur`) | 1 file / 2 classes (`Suppliers`, `PurchaseOrders`) | **13** (`8 + 5`) | *(Không có)* |
+| 6 | `CrmService` ([Program.cs](../API/CRM_SERVICE/CrmService/Program.cs)) | `5105` | `Shop_CrmDb` (`crm`, `msg`) | 3 (`Customers`, `Loyalty`, `CrmEvents`) | **14** (`9 + 3 + 2`) | *(Không có)* |
+| 7 | `SettingsService` ([Program.cs](../API/SETTINGS_SERVICE/SettingsService/Program.cs)) | `5106` | `Shop_SettingsDb` (`cfg`) | 1 file / 2 classes (`Settings`, `Features`) | **13** (`11 + 2`) | *(Không có)* |
+| 8 | `PlatformService` ([Program.cs](../API/PLATFORM_SERVICE/PlatformService/Program.cs)) | `5107` | `Shop_PlatformDb` (`ntf`, `fil`, `sub`, `wf`, `msg`) | 1 file / 4 classes (`Notifications`, `Files`, `Subscriptions`, `Workflows`) | **15** (`4+4+3+4`) | *(Không có)* |
+| 9 | `AccountingService` ([Program.cs](../API/ACCOUNTING_SERVICE/AccountingService/Program.cs)) | `5108` | `Shop_AccountingDb` (`acc`, `msg`) | 1 (`Accounting`) | **7** | *(Không có)* |
+| 10 | `InventoryService` ([Program.cs](../API/INVENTORY_SERVICE/InventoryService/Program.cs)) | `5165` | `Shop_InventoryDb` (`inv`, `msg`) | 1 (`InventoryBalance`) | **26** | *(Không có — 18 outbox pending)* |
 | 11 | `ERP.BuildingBlocks` | Lib | — | — | — | Shared Middleware, AuthZ, Tenancy, Cache, RabbitMQ HTTP, Resilience, Pricing |
 | 12 | `ERP.UnitTests` | Test | — | — | 74 xUnit tests | Unit & Security Tests (lưu ý: 16/74 test dạng tautological/mirror) |
 
@@ -73,7 +73,7 @@ Tổng cộng **12 `.csproj`** (.NET 8.0, build Release `0 Warning(s), 0 Error(s
 ## 4. Kiểm Kê Frontend (`WEB/` — React 19 + Vite 8 + PWA)
 
 - **Tổng tệp mã nguồn**: `54` `.jsx`, `16` `.js`, `11` API service modules trong `WEB/src/services/`.
-- **Kiến trúc đa cổng** ([multi-port-web-server.mjs](./scripts/multi-port-web-server.mjs)):
+- **Kiến trúc đa cổng** ([multi-port-web-server.mjs](../scripts/multi-port-web-server.mjs)):
   - **8 Storefronts (`:5001`..`:5008`)**: Mobile, PC, Appliance (`ECOSYSTEM_SSO`); Fashion, Footwear, Jewelry, Beauty, F&B (`ISOLATED`).
   - **8 Admin Portals (`:6001`..`:6008`)**: 33 route quản trị chia 4 nhóm `PURCHASE` (3), `MANAGE` (15), `REPORT` (6), `SALES` (9) + `/admin/login`.
   - **Dev Hub (`:5173`)**: Chạy song song cả Storefront và Admin.
