@@ -5,8 +5,6 @@ SQL/
 *.mdf
 *.ldf
 
-# GitHub Actions workflows (excluded for OAuth push without workflow scope)
-.github/workflows/
 
 # Local AI agent tooling, skills, governance & session scratch files
 .agent/
