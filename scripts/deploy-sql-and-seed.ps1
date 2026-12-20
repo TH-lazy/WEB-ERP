@@ -177,6 +177,7 @@ foreach ($boot in $manifest.sqlBootstrap) {
     $executedCount++
 }
 
+$cascadeFromChange = $false
 foreach ($rawRel in $manifest.sqlScripts) {
     $rel = $rawRel.Replace("\", "/")
     $full = Join-Path $root ($rel.Replace("/", "\"))
@@ -186,11 +187,16 @@ foreach ($rawRel in $manifest.sqlScripts) {
     }
 
     $hash = Get-FileSha256 -Path $full
-    $unchanged = $OnlyChanged -and (-not $Force) -and ($state.sqlHashes.ContainsKey($rel)) -and ($state.sqlHashes[$rel] -eq $hash)
+    $unchanged = $OnlyChanged -and (-not $Force) -and (-not $cascadeFromChange) -and ($state.sqlHashes.ContainsKey($rel)) -and ($state.sqlHashes[$rel] -eq $hash)
 
     if ($unchanged) {
         $skippedCount++
         continue
+    }
+
+    # DEF-LIVE-001: Once an earlier script changes, cascade subsequent rerunnable scripts so newer SP upgrades are never downgraded
+    if (-not $Force -and $OnlyChanged) {
+        $cascadeFromChange = $true
     }
 
     Write-Host "[SQL] Running: $rel" -ForegroundColor Cyan

@@ -101,7 +101,8 @@
     "SQL/Table/45_V20_Controlling_Budgeting.sql",
     "SQL/Func/31_V20_Controlling_Budget_Procedures.sql",
     "SQL/Table/46_V20_BankReconcile_And_Consolidation.sql",
-    "SQL/Func/32_V20_BankReconcile_Consolidation_Procedures.sql"
+    "SQL/Func/32_V20_BankReconcile_Consolidation_Procedures.sql",
+    "SQL/Func/33_V20_LiveUat_Remediation.sql"
   ],
   "services": [
     {

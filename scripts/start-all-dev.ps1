@@ -13,6 +13,8 @@ param(
     [switch]$Watch,
     [switch]$NoBuild,
     [switch]$MultiPort,
+    [ValidateSet("Development", "Staging", "Production")]
+    [string]$Environment = "Development",
     [string[]]$OnlyServices = @()
 )
 
@@ -46,16 +48,17 @@ foreach ($svc in $targets) {
 
     if ($svc.kind -eq "dotnet") {
         if ($Watch) {
-            $cmd = "dotnet watch run --no-launch-profile --non-interactive --urls http://localhost:$($svc.port)"
+            $runCmd = "dotnet watch run --no-launch-profile --non-interactive --urls http://localhost:$($svc.port)"
         } elseif ($NoBuild) {
-            $cmd = "dotnet run --no-launch-profile --no-build --urls http://localhost:$($svc.port)"
+            $runCmd = "dotnet run --no-launch-profile --no-build --urls http://localhost:$($svc.port)"
         } else {
-            $cmd = "dotnet run --no-launch-profile --urls http://localhost:$($svc.port)"
+            $runCmd = "dotnet run --no-launch-profile --urls http://localhost:$($svc.port)"
         }
+        $cmd = "`$env:ASPNETCORE_ENVIRONMENT = '$Environment'; `$env:DOTNET_ENVIRONMENT = '$Environment'; $runCmd"
     } elseif ($svc.kind -eq "vite") {
         if ($MultiPort) {
             $multiScript = Join-Path $root "scripts\multi-port-web-server.mjs"
-            $title = "ERP ELITE - Multi-Port Web (16 Ports: 5001..5008 & 6001..6008)"
+            $title = "ERP ELITE - Multi-Port Web (Storefront 5001..5009, Admin 6001..6009, SuperAdmin 7000)"
             Write-Host "[START] $title" -ForegroundColor Green
             Start-Process powershell -WorkingDirectory $root -ArgumentList "-ExecutionPolicy", "Bypass", "-NoExit", "-Command", "`$Host.UI.RawUI.WindowTitle = '$title'; if (-not (Test-Path 'WEB\dist\index.html')) { Push-Location WEB; npm.cmd run build; Pop-Location }; node `"$multiScript`""
             continue
@@ -67,7 +70,7 @@ foreach ($svc in $targets) {
     }
 
     $title = "ERP ELITE - $($svc.name) (:$($svc.port))"
-    Write-Host "[START] $title" -ForegroundColor Green
+    Write-Host "[START] $title [$Environment]" -ForegroundColor Green
     Start-Process powershell -WorkingDirectory $workDir -ArgumentList "-ExecutionPolicy", "Bypass", "-NoExit", "-Command", "`$Host.UI.RawUI.WindowTitle = '$title'; $cmd"
 }
 
@@ -75,8 +78,9 @@ $gwPort = $manifest.gatewayPort
 Write-Host ""
 Write-Host "[OK] Launched $($targets.Count) ERP ELITE service(s)." -ForegroundColor Cyan
 if ($MultiPort) {
-    Write-Host "     Storefronts : http://localhost:5001 .. http://localhost:5008" -ForegroundColor Cyan
-    Write-Host "     Admin Ports : http://localhost:6001 .. http://localhost:6008" -ForegroundColor Magenta
+    Write-Host "     Storefronts : http://localhost:5001 .. http://localhost:5009" -ForegroundColor Cyan
+    Write-Host "     Admin Ports : http://localhost:6001 .. http://localhost:6009" -ForegroundColor Magenta
+    Write-Host "     SuperAdmin  : http://localhost:7000" -ForegroundColor Magenta
 } else {
     Write-Host "     Frontend : http://localhost:5173 (or run with -MultiPort for 16 store ports)" -ForegroundColor Cyan
 }
