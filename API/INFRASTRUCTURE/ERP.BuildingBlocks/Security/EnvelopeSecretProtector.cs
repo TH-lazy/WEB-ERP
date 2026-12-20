@@ -158,11 +158,12 @@ namespace ERP.BuildingBlocks.Security
 
             var fullRoot = Path.GetFullPath(rootDirectory).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
                 + Path.DirectorySeparatorChar;
+            candidatePath = candidatePath.Replace('\\', Path.DirectorySeparatorChar).Replace('/', Path.DirectorySeparatorChar);
             var fullCandidate = Path.IsPathRooted(candidatePath)
                 ? Path.GetFullPath(candidatePath)
                 : Path.GetFullPath(Path.Combine(fullRoot, candidatePath));
 
-            if (!fullCandidate.StartsWith(fullRoot, StringComparison.OrdinalIgnoreCase))
+            if (!fullCandidate.StartsWith(fullRoot, OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))
                 throw new UnauthorizedAccessException("Phát hiện truy cập vượt phạm vi thư mục lưu trữ cho phép (Path Traversal Blocked).");
 
             return fullCandidate;
