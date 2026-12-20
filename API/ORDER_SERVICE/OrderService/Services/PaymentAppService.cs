@@ -125,6 +125,9 @@ namespace OrderService.Services
             return Math.Abs(nowSec - unixSec) <= toleranceSeconds;
         }
 
+        public Task<dynamic?> GetAuthoritativeOrderSummaryAsync(Guid organizationId, Guid orderId)
+            => _repo.GetOrderSummaryForFinancialDocAsync(organizationId, orderId);
+
         public async Task<(object Data, string Message)> RecordPaymentAsync(RecordPaymentRequest request)
         {
             if (request.ExpectedAmount <= 0 || request.ActualReceivedAmount < 0)
@@ -293,6 +296,20 @@ namespace OrderService.Services
             }
         }
 
+        /// <summary>
+        /// DEF-V17-006 (VAS 14): Quyết định rạch ròi loại sự kiện hạch toán kế toán để TUYỆT ĐỐI không ghi trùng 200% Tiền & Doanh thu:
+        /// - Trước giao hàng (không Auto-Issue POS và trạng thái chưa SHIPPED/COMPLETED) => chỉ phát "AdvancePaymentReceived" (Nợ 111/112 · Có 1311).
+        ///   Doanh thu 511/3331 sẽ được kết chuyển khi xuất giao hàng (OrderShipped: Nợ 1311 / Có 511 + Có 3331).
+        /// - Đã giao hàng hoặc POS giao ngay => phát "OrderPaid" (Nợ 111/112 / Có 511 + Có 3331).
+        /// </summary>
+        public static string ResolveVas14AccountingEventName(bool autoIssuedPos, string? orderStatus)
+        {
+            var isPreDeliveryAdvance = !autoIssuedPos
+                && !string.Equals(orderStatus, "SHIPPED", StringComparison.OrdinalIgnoreCase)
+                && !string.Equals(orderStatus, "COMPLETED", StringComparison.OrdinalIgnoreCase);
+            return isPreDeliveryAdvance ? "AdvancePaymentReceived" : "OrderPaid";
+        }
+
         private async Task<bool> EnqueueRealOrderPaidEventAsync(
             Guid orderId,
             decimal paidAmount,
@@ -311,6 +328,8 @@ namespace OrderService.Services
                 decimal grandTotal = fallbackGrandTotal;
                 decimal taxAmount = 0m;
 
+                Guid? ecoId = null;
+                string? orderStatusVal = null;
                 if (detail != null)
                 {
                     var orderProp = detail.GetType().GetProperty("order")?.GetValue(detail) as IDictionary<string, object>;
@@ -318,6 +337,8 @@ namespace OrderService.Services
                     {
                         if (orderProp.TryGetValue("OrderNo", out var oNo) && oNo != null) orderNo = oNo.ToString() ?? orderNo;
                         if (orderProp.TryGetValue("OrganizationId", out var oOrg) && oOrg is Guid gOrg) orgId = gOrg;
+                        if (orderProp.TryGetValue("EcosystemId", out var oEco) && oEco is Guid gEco && gEco != Guid.Empty) ecoId = gEco;
+                        if (orderProp.TryGetValue("OrderStatus", out var oSt) && oSt != null) orderStatusVal = oSt.ToString();
                         if (orderProp.TryGetValue("CustomerRef", out var oCust) && oCust != null && !string.IsNullOrWhiteSpace(oCust.ToString()))
                             customerRef = oCust.ToString();
                         if (orderProp.TryGetValue("GrandTotal", out var oGt) && oGt != null) grandTotal = Convert.ToDecimal(oGt);
@@ -325,8 +346,31 @@ namespace OrderService.Services
                     }
                 }
 
-                // DEF-V7-004: Tuyệt đối chỉ gộp COGS vào OrderPaid khi chính phiên thanh toán này vừa Auto-Issue POS (không cộng lại OrderLines của đơn PARTIAL_SHIPPED!)
+                // DEF-V7-004: Tuyệt đối chỉ gộp COGS vào OrderPaid khi chính phiên thanh toán này vừa Auto-Issue POS
                 var (includeCogs, cogsAmount) = ComputeOrderPaidCogsPolicy(autoIssuedPos, autoIssuedCogs);
+
+                // DEF-V17-006 (VAS 14): Tách luồng rạch ròi — KHÔNG phát đồng thời cả AdvancePaymentReceived lẫn OrderPaid!
+                var accountingEventName = ResolveVas14AccountingEventName(autoIssuedPos, orderStatusVal);
+                if (string.Equals(accountingEventName, "AdvancePaymentReceived", StringComparison.Ordinal))
+                {
+                    if (paidAmount > 0m)
+                    {
+                        var advEvtId = Guid.NewGuid();
+                        var advPayload = JsonSerializer.Serialize(new
+                        {
+                            messageId = advEvtId,
+                            organizationId = orgId,
+                            orderNo,
+                            paidAmount,
+                            grandTotal,
+                            taxAmount,
+                            customerIdentityRef = customerRef,
+                            paymentMethod = string.IsNullOrWhiteSpace(paymentMethod) ? "BANK_TRANSFER" : paymentMethod
+                        });
+                        await _orderRepo.EnqueueOutboxEventAsync(advEvtId, "SalesOrder", orderId, "AdvancePaymentReceived", advPayload);
+                    }
+                    return true;
+                }
 
                 var evtId = Guid.NewGuid();
                 var payload = JsonSerializer.Serialize(new
@@ -335,7 +379,7 @@ namespace OrderService.Services
                     orderNo,
                     organizationId = orgId,
                     organizationCode = "STORE",
-                    ecosystemId = Guid.Parse("79000000-0000-0000-0000-000000000001"),
+                    ecosystemId = ecoId ?? Guid.Parse("79000000-0000-0000-0000-000000000001"),
                     customerIdentityRef = customerRef,
                     customerName = customerRef,
                     grandTotal,

@@ -166,6 +166,27 @@ async function main() {
       count429,
       statuses,
     });
+
+    // 7. V17.0 DEF-V17-005 / IMP-QA-002: Spoofing CF-Connecting-IP & X-Forwarded-For MUST NOT bypass register-customer 5 req/min limit
+    const spoofStatuses = [];
+    for (let i = 0; i < 7; i++) {
+      const r = await fetch(`${BASE}/api/auth/register-customer`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'CF-Connecting-IP': `198.51.100.${50 + i}`,
+          'X-Forwarded-For': `203.0.113.${50 + i}`,
+        },
+        body: '{}',
+      });
+      spoofStatuses.push(r.status);
+    }
+    const spoof429 = spoofStatuses.filter((s) => s === 429).length;
+    record('GW-V17-IP-SPOOF', 'Block CF-Connecting-IP / X-Forwarded-For rate-limit bypass on /api/auth/register-customer (5 req/min)', spoof429 >= 2 ? 'PASS' : 'FAIL', {
+      totalSent: spoofStatuses.length,
+      spoof429,
+      spoofStatuses,
+    });
   } finally {
     if (!proc.killed) proc.kill('SIGTERM');
     fs.writeFileSync(path.join(REPORTS_DIR, 'gateway_live_security_probe.json'), JSON.stringify(report, null, 2), 'utf8');

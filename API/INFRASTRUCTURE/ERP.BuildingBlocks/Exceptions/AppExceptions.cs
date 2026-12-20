@@ -73,6 +73,7 @@ namespace ERP.BuildingBlocks.Exceptions
                 if (sqlNumber == 50003) return new ConflictException(safeMsg, inner);
                 if (sqlNumber == 50006) return new ForbiddenException(safeMsg);
                 if (sqlNumber == 50010) return new BusinessException(safeMsg, ErrorCodes.OverrideConfirmationRequired, inner);
+                if (sqlNumber == 50012) return new ConflictException(safeMsg, inner);
                 if (sqlNumber == 50013) return new ConflictException(safeMsg, inner);
                 if (sqlNumber is >= 50000 and <= 50099) return new BusinessException(safeMsg, ErrorCodes.ValidationError, inner);
             }

@@ -24,29 +24,6 @@ import Pagination from '../../../components/Pagination';
 import { useAppearance } from '../../../context/AppearanceContext';
 import { ACCENT_OPTIONS, ADMIN_THEME_OPTIONS, STOREFRONT_THEME_OPTIONS } from '../../../components/appearanceOptions';
 
-const FALLBACK_SETTINGS = [
-  { settingKey: 'organization.company_name', groupCode: 'ORGANIZATION', groupName: 'Doanh nghiệp', displayName: 'Tên pháp lý doanh nghiệp', dataType: 'STRING', effectiveValue: 'Công ty TNHH Bán lẻ Đa ngành ELITE MegaMall', effectiveSource: 'TENANT', isTenantOverridable: true, isBranchOverridable: false, isUserOverridable: false },
-  { settingKey: 'organization.tax_code', groupCode: 'ORGANIZATION', groupName: 'Doanh nghiệp', displayName: 'Mã số thuế', dataType: 'STRING', effectiveValue: '0316868001', effectiveSource: 'TENANT', isTenantOverridable: true, isBranchOverridable: false, isUserOverridable: false },
-  { settingKey: 'general.support_hotline', groupCode: 'GENERAL', groupName: 'Thông tin chung', displayName: 'Hotline hỗ trợ khách hàng', dataType: 'STRING', effectiveValue: '1900-6868', effectiveSource: 'TENANT', isTenantOverridable: true, isBranchOverridable: true, isUserOverridable: false },
-  { settingKey: 'localization.language', groupCode: 'LOCALIZATION', groupName: 'Ngôn ngữ & Múi giờ', displayName: 'Ngôn ngữ giao diện', dataType: 'SELECT', allowedValuesJson: '["vi-VN","en-US"]', effectiveValue: 'vi-VN', effectiveSource: 'DEFAULT', isTenantOverridable: true, isBranchOverridable: true, isUserOverridable: true },
-  { settingKey: 'localization.timezone', groupCode: 'LOCALIZATION', groupName: 'Ngôn ngữ & Múi giờ', displayName: 'Múi giờ hệ thống', dataType: 'SELECT', allowedValuesJson: '["Asia/Ho_Chi_Minh","UTC","Asia/Singapore"]', effectiveValue: 'Asia/Ho_Chi_Minh', effectiveSource: 'DEFAULT', isTenantOverridable: true, isBranchOverridable: true, isUserOverridable: true },
-  { settingKey: 'currency.default', groupCode: 'CURRENCY', groupName: 'Tiền tệ & Số liệu', displayName: 'Tiền tệ mặc định', dataType: 'SELECT', allowedValuesJson: '["VND","USD"]', effectiveValue: 'VND', effectiveSource: 'DEFAULT', isTenantOverridable: true, isBranchOverridable: false, isUserOverridable: false },
-  { settingKey: 'appearance.theme', groupCode: 'APPEARANCE', groupName: 'Giao diện & Chủ đề', displayName: 'Chế độ giao diện (Theme)', dataType: 'SELECT', allowedValuesJson: '["light","dark"]', effectiveValue: 'light', effectiveSource: 'USER', isTenantOverridable: true, isBranchOverridable: true, isUserOverridable: true },
-  { settingKey: 'appearance.table_density', groupCode: 'APPEARANCE', groupName: 'Giao diện & Chủ đề', displayName: 'Mật độ hiển thị bảng dữ liệu', dataType: 'SELECT', allowedValuesJson: '["comfortable","compact"]', effectiveValue: 'comfortable', effectiveSource: 'USER', isTenantOverridable: true, isBranchOverridable: true, isUserOverridable: true },
-  { settingKey: 'security.session_timeout_minutes', groupCode: 'SECURITY', groupName: 'Chính sách bảo mật', displayName: 'Thời hạn phiên đăng nhập (phút)', dataType: 'INT', effectiveValue: '30', effectiveSource: 'SYSTEM', isTenantOverridable: true, isBranchOverridable: false, isUserOverridable: false },
-  { settingKey: 'security.password_min_length', groupCode: 'SECURITY', groupName: 'Chính sách bảo mật', displayName: 'Độ dài mật khẩu tối thiểu', dataType: 'INT', effectiveValue: '8', effectiveSource: 'SYSTEM', isTenantOverridable: false, isBranchOverridable: false, isUserOverridable: false },
-  { settingKey: 'notification.low_stock_threshold', groupCode: 'NOTIFICATION', groupName: 'Thông báo', displayName: 'Ngưỡng cảnh báo tồn kho thấp', dataType: 'INT', effectiveValue: '10', effectiveSource: 'TENANT', isTenantOverridable: true, isBranchOverridable: true, isUserOverridable: false },
-];
-
-const FALLBACK_FLAGS = [
-  { featureKey: 'feature.pos_barcode', featureName: 'Quét mã vạch POS tốc độ cao', moduleCode: 'ORDER', isEnabled: true, source: 'DEFAULT', description: 'Tìm nhanh SKU/Barcode EAN-13 trên POS' },
-  { featureKey: 'feature.flash_sale', featureName: 'Flash Sale & Đếm ngược Storefront', moduleCode: 'SHOP', isEnabled: true, source: 'DEFAULT', description: 'Hiển thị khung giờ săn deal trên trang khách hàng' },
-  { featureKey: 'feature.electronic_warranty', featureName: 'Bảo hành điện tử IMEI/Serial', moduleCode: 'ORDER', isEnabled: true, source: 'TENANT', description: 'Phiếu bảo hành điện tử cho Điện thoại / PC / Điện máy' },
-  { featureKey: 'feature.fefo_batch_tracking', featureName: 'Quản lý Lô & Hạn sử dụng (FEFO)', moduleCode: 'INVENTORY', isEnabled: true, source: 'TENANT', description: 'Ưu tiên xuất lô gần hạn cho Mỹ phẩm & F&B' },
-  { featureKey: 'feature.split_shipment', featureName: 'Giao hàng nhiều đợt (Split Shipment)', moduleCode: 'ORDER', isEnabled: true, source: 'DEFAULT', description: 'Tách 1 đơn hàng thành nhiều phiếu giao' },
-  { featureKey: 'feature.maintenance_banner', featureName: 'Banner thông báo bảo trì Storefront', moduleCode: 'SETTINGS', isEnabled: false, source: 'DEFAULT', description: 'Hiển thị dải thông báo bảo trì đầu trang mua sắm' },
-];
-
 function Settings() {
   const { activeOrg } = useTenantAuth();
   const {
@@ -92,16 +69,12 @@ function Settings() {
       setHistoryTotal(Number(hist?.totalCount ?? histItems.length));
       setApiMode('live');
     } catch {
-      setSettings(FALLBACK_SETTINGS);
-      const map = {};
-      FALLBACK_SETTINGS.forEach((s) => {
-        map[s.settingKey] = s.effectiveValue ?? '';
-      });
-      setDraft(map);
-      setFeatures(FALLBACK_FLAGS);
+      setSettings([]);
+      setDraft({});
+      setFeatures([]);
       setHistory([]);
       setHistoryTotal(0);
-      setApiMode('mock');
+      setApiMode('error');
     }
   }, [historyPage, historyPageSize]);
 

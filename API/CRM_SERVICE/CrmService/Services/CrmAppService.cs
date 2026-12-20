@@ -154,6 +154,31 @@ namespace CrmService.Services
             return ExecSqlAsync(() => _repo.GetEcosystemSettlementAsync(ecosystemId));
         }
 
+        public Task<IReadOnlyList<dynamic>> GetMyAddressesAsync(Guid organizationId, string customerIdentityRef)
+        {
+            if (organizationId == Guid.Empty || string.IsNullOrWhiteSpace(customerIdentityRef))
+                throw new BusinessException("Thiếu OrganizationId hoặc thông tin định danh khách hàng.");
+            return ExecSqlAsync(() => _repo.GetCustomerAddressesAsync(organizationId, customerIdentityRef));
+        }
+
+        public Task<dynamic?> UpsertMyAddressAsync(Guid organizationId, string customerIdentityRef, UpsertCustomerAddressRequest req)
+        {
+            if (organizationId == Guid.Empty || string.IsNullOrWhiteSpace(customerIdentityRef))
+                throw new BusinessException("Thiếu OrganizationId hoặc thông tin định danh khách hàng.");
+            if (string.IsNullOrWhiteSpace(req.AddressLine))
+                throw new BusinessException("Địa chỉ nhận hàng không được để trống.");
+            if (string.IsNullOrWhiteSpace(req.RecipientName))
+                req.RecipientName = customerIdentityRef;
+            return ExecSqlAsync(() => _repo.UpsertCustomerAddressAsync(organizationId, customerIdentityRef, req));
+        }
+
+        public Task<int> DeleteMyAddressAsync(Guid organizationId, string customerIdentityRef, Guid addressId)
+        {
+            if (organizationId == Guid.Empty || string.IsNullOrWhiteSpace(customerIdentityRef))
+                throw new BusinessException("Thiếu OrganizationId hoặc thông tin định danh khách hàng.");
+            return ExecSqlAsync(() => _repo.DeleteCustomerAddressAsync(organizationId, customerIdentityRef, addressId));
+        }
+
         public async Task<dynamic> HandleOrderPaidEventAsync(OrderPaidEventRequest req)
         {
             if (req == null || req.MessageId == Guid.Empty)

@@ -5,6 +5,7 @@ using System.Text.Json;
 using ERP.BuildingBlocks.Common;
 using ERP.BuildingBlocks.Exceptions;
 using ERP.BuildingBlocks.Pricing;
+using ERP.BuildingBlocks.Security;
 using Microsoft.Data.SqlClient;
 using Microsoft.Extensions.Logging;
 using OrderService.Models;
@@ -37,12 +38,133 @@ namespace OrderService.Services
         private readonly OrderRepository _repo;
         private readonly IHttpClientFactory _httpFactory;
         private readonly ILogger<OrderAppService>? _logger;
+        private readonly AntiAbuseGuardEngine? _antiAbuse;
+        private readonly OrderV17Repository? _v17Repo;
 
-        public OrderAppService(OrderRepository repo, IHttpClientFactory httpFactory, ILogger<OrderAppService>? logger = null)
+        public OrderAppService(
+            OrderRepository repo,
+            IHttpClientFactory httpFactory,
+            ILogger<OrderAppService>? logger = null,
+            AntiAbuseGuardEngine? antiAbuse = null,
+            OrderV17Repository? v17Repo = null)
         {
             _repo = repo;
             _httpFactory = httpFactory;
             _logger = logger;
+            _antiAbuse = antiAbuse;
+            _v17Repo = v17Repo;
+        }
+
+        public static void EnsureCreditLimitAllowed(
+            decimal creditLimit,
+            decimal currentOpenDebt,
+            decimal newOrderTotal,
+            bool isCreditFrozen,
+            bool hasManagerOverride = false)
+        {
+            if (hasManagerOverride) return;
+            if (isCreditFrozen)
+                throw new BusinessException("ERR_CREDIT_FROZEN: Khách hàng đang bị tạm khóa tín dụng do quá hạn thanh toán.");
+            if (creditLimit > 0m && currentOpenDebt + newOrderTotal > creditLimit)
+                throw new BusinessException($"ERR_CREDIT_LIMIT_EXCEEDED: Công nợ dự kiến ({currentOpenDebt + newOrderTotal:N0}) vượt hạn mức tín dụng ({creditLimit:N0}).");
+        }
+
+        /// <summary>
+        /// V17.0 P0 Security (DEF-V17-004): Luôn xác thực & ghi đè đơn giá từ ProductService server-side theo cơ chế FAIL-CLOSED
+        /// cho đơn Web/Khách hàng:
+        /// - Cấm tuyệt đối LineType = BUYBACK trên kênh WEB/Customer.
+        /// - Tuyệt đối không tin ConversionFactorSnapshot từ client (dùng hệ số chuẩn từ ValidateAndNormalizeOrderLineUnitsAsync hoặc ép = 1m).
+        /// - Nếu ProductService không phản hồi, lỗi HTTP hoặc không có giá > 0 -> ném lỗi (Fail-Closed), không bao giờ giữ giá client gửi!
+        /// </summary>
+        public async Task RepriceCustomerWebLinesFromServerAsync(
+            Guid organizationId,
+            string? branchCode,
+            List<CreateOrderLineRequest> lines,
+            IReadOnlyDictionary<Guid, decimal>? verifiedUnitFactors = null)
+        {
+            foreach (var line in lines)
+            {
+                if (string.Equals(line.LineType, "BUYBACK", StringComparison.OrdinalIgnoreCase))
+                    throw new BusinessException("Kênh đặt hàng trực tuyến (WEB/Storefront) không hỗ trợ dòng thu mua (BUYBACK).", ErrorCodes.ValidationError);
+            }
+
+            HttpClient productClient;
+            try
+            {
+                productClient = _httpFactory.CreateClient("ProductInternalApi");
+            }
+            catch (Exception ex)
+            {
+                throw new ServiceUnavailableException("Dịch vụ định giá sản phẩm (ProductService) hiện không khả dụng để xác thực đơn hàng trực tuyến.", ex);
+            }
+
+            if (productClient.BaseAddress == null)
+                throw new ServiceUnavailableException("Chưa cấu hình kết nối ProductInternalApi để xác thực giá bán phía máy chủ.");
+
+            AttachTenantHeaders(productClient, organizationId, branchCode);
+            foreach (var line in lines)
+            {
+                HttpResponseMessage priceRes;
+                try
+                {
+                    priceRes = await productClient.PostAsJsonAsync("/api/pricing/resolve-price", new
+                    {
+                        variantId = line.VariantRef,
+                        branchCode,
+                        channel = "WEB"
+                    });
+                }
+                catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+                {
+                    _logger?.LogError(ex, "DEF-V17-004 Fail-Closed: Không kết nối được ProductService khi định giá Variant {VariantRef}.", line.VariantRef);
+                    throw new ServiceUnavailableException("Không thể kết nối dịch vụ định giá sản phẩm. Vui lòng thử lại sau.", ex);
+                }
+
+                using (priceRes)
+                {
+                    if ((int)priceRes.StatusCode >= 500)
+                        throw new ServiceUnavailableException($"Dịch vụ định giá sản phẩm đang tạm gián đoạn (HTTP {(int)priceRes.StatusCode}).");
+
+                    if (!priceRes.IsSuccessStatusCode)
+                        throw new BusinessException($"Không thể xác thực giá bán hợp lệ cho sản phẩm '{line.SkuCode}' (Variant {line.VariantRef}).", ErrorCodes.ValidationError);
+
+                    JsonElement doc;
+                    try
+                    {
+                        doc = await priceRes.Content.ReadFromJsonAsync<JsonElement>();
+                    }
+                    catch (Exception ex)
+                    {
+                        throw new ServiceUnavailableException("Phản hồi định giá từ ProductService không hợp lệ.", ex);
+                    }
+
+                    if (!doc.TryGetProperty("data", out var dataEl) || dataEl.ValueKind != JsonValueKind.Object)
+                        throw new BusinessException($"Không tìm thấy dữ liệu giá bán phía máy chủ cho SKU '{line.SkuCode}'.", ErrorCodes.ValidationError);
+
+                    decimal? serverPrice = null;
+                    if (TryReadDecimal(dataEl, "sellingPrice", "SellingPrice", out var sp) && sp > 0m)
+                        serverPrice = sp;
+                    else if (TryReadDecimal(dataEl, "effectivePrice", "EffectivePrice", out var ep) && ep > 0m)
+                        serverPrice = ep;
+                    else if (TryReadDecimal(dataEl, "basePrice", "BasePrice", out var bp) && bp > 0m)
+                        serverPrice = bp;
+
+                    if (!serverPrice.HasValue || serverPrice.Value <= 0m)
+                        throw new BusinessException($"Sản phẩm '{line.SkuCode}' chưa có giá bán trực tuyến hợp lệ.", ErrorCodes.ValidationError);
+
+                    // DEF-V17-004: Tuyệt đối KHÔNG tin ConversionFactorSnapshot do client gửi lên (chống gửi 0.0001 kéo giá về ~0đ)
+                    var authoritativeFactor = (verifiedUnitFactors != null && verifiedUnitFactors.TryGetValue(line.VariantRef, out var vf) && vf > 0m)
+                        ? vf
+                        : 1m;
+                    line.ConversionFactorSnapshot = authoritativeFactor;
+                    line.BaseQtySnapshot = Math.Round(line.Qty * authoritativeFactor, 6, MidpointRounding.AwayFromZero);
+
+                    var authoritativePrice = Math.Round(serverPrice.Value * authoritativeFactor, 2, MidpointRounding.AwayFromZero);
+                    line.OriginalUnitPrice = authoritativePrice;
+                    line.UnitPrice = authoritativePrice;
+                    line.LineDiscount = 0m; // Khách không tự bơm chiết khấu dòng
+                }
+            }
         }
 
         /// <summary>
@@ -98,16 +220,18 @@ namespace OrderService.Services
             return new ReturnAccountingSummary(netRev, taxAmt, cogsAmt, restockSummary);
         }
 
-        private async Task ValidateAndNormalizeOrderLineUnitsAsync(Guid organizationId, string? branchCode, List<CreateOrderLineRequest> lines)
+        private async Task<Dictionary<Guid, decimal>> ValidateAndNormalizeOrderLineUnitsAsync(
+            Guid organizationId, string? branchCode, List<CreateOrderLineRequest> lines, bool strictWebMode = false)
         {
-            if (organizationId == Guid.Empty || lines.Count == 0) return;
+            var verifiedFactors = new Dictionary<Guid, decimal>();
+            if (organizationId == Guid.Empty || lines.Count == 0) return verifiedFactors;
             HttpClient prodClient;
             try
             {
                 prodClient = _httpFactory.CreateClient("ProductInternalApi");
-                if (prodClient.BaseAddress == null) return;
+                if (prodClient.BaseAddress == null) return verifiedFactors;
             }
-            catch { return; }
+            catch { return verifiedFactors; }
 
             var cache = new Dictionary<Guid, (string BaseUnitCode, Dictionary<string, decimal> FactorMap)>();
             foreach (var l in lines)
@@ -119,7 +243,12 @@ namespace OrderService.Services
                         var url = $"/api/products/{l.ProductRef}/allowed-units?organizationId={organizationId}"
                             + (string.IsNullOrWhiteSpace(branchCode) ? "" : $"&branchCode={Uri.EscapeDataString(branchCode)}");
                         using var res = await prodClient.GetAsync(url);
-                        if (!res.IsSuccessStatusCode) continue;
+                        if (!res.IsSuccessStatusCode)
+                        {
+                            if (strictWebMode && Math.Abs(l.ConversionFactorSnapshot - 1m) > 0.0001m)
+                                throw new BusinessException($"Không thể xác thực hệ số quy đổi đơn vị cho sản phẩm '{l.SkuCode}'.");
+                            continue;
+                        }
                         using var doc = await JsonDocument.ParseAsync(await res.Content.ReadAsStreamAsync());
                         if (!doc.RootElement.TryGetProperty("data", out var data)) continue;
                         var baseCode = data.TryGetProperty("baseUnitCode", out var bu) ? (bu.GetString() ?? "PCS").Trim().ToUpperInvariant() : "PCS";
@@ -137,7 +266,13 @@ namespace OrderService.Services
                         unitInfo = (baseCode, factors);
                         cache[l.ProductRef] = unitInfo;
                     }
-                    catch { continue; }
+                    catch (BusinessException) { throw; }
+                    catch
+                    {
+                        if (strictWebMode && Math.Abs(l.ConversionFactorSnapshot - 1m) > 0.0001m)
+                            throw new BusinessException($"Không thể xác thực hệ số quy đổi đơn vị cho sản phẩm '{l.SkuCode}'.");
+                        continue;
+                    }
                 }
 
                 var reqUnit = string.IsNullOrWhiteSpace(l.UnitCodeSnapshot) ? unitInfo.BaseUnitCode : l.UnitCodeSnapshot.Trim().ToUpperInvariant();
@@ -151,7 +286,37 @@ namespace OrderService.Services
                 l.BaseUnitCodeSnapshot = unitInfo.BaseUnitCode;
                 l.ConversionFactorSnapshot = trueFactor;
                 l.BaseQtySnapshot = Math.Round(l.Qty * trueFactor, 6, MidpointRounding.AwayFromZero);
+                verifiedFactors[l.VariantRef] = trueFactor;
             }
+            return verifiedFactors;
+        }
+
+        private async Task<decimal?> TryResolveAvailableStockAsync(HttpClient invInternalClient, string warehouseRef, Guid variantRef)
+        {
+            if (invInternalClient.BaseAddress == null || string.IsNullOrWhiteSpace(warehouseRef) || variantRef == Guid.Empty)
+                return null;
+            try
+            {
+                var wh = Uri.EscapeDataString(warehouseRef.Trim());
+                using var res = await invInternalClient.GetAsync($"/api/InventoryBalance/warehouse/{wh}/variant/{variantRef}");
+                if (!res.IsSuccessStatusCode) return null;
+                var doc = await res.Content.ReadFromJsonAsync<JsonElement>();
+                if (doc.TryGetProperty("data", out var dataEl) && dataEl.ValueKind == JsonValueKind.Object)
+                {
+                    if (TryReadDecimal(dataEl, "qtyAvailable", "QtyAvailable", out var avail))
+                        return avail;
+                    if (TryReadDecimal(dataEl, "qtyOnHand", "QtyOnHand", out var onHand))
+                    {
+                        TryReadDecimal(dataEl, "qtyReserved", "QtyReserved", out var reserved);
+                        return Math.Max(0m, onHand - reserved);
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger?.LogDebug(ex, "Không tra cứu được tồn kho khả dụng cho Anti-Abuse Layer 6 (Variant={VariantRef}).", variantRef);
+            }
+            return null;
         }
 
         private HttpClient CreateInternalInventoryClient(Guid? organizationId = null, string? branchCode = null)
@@ -357,6 +522,67 @@ namespace OrderService.Services
         private static Exception MapSqlException(SqlException ex) =>
             TryMapSqlException(ex) ?? (Exception)ex;
 
+        public static async Task ExecuteBulkReserveAsync(
+            HttpClient inventoryClient,
+            Guid sagaId,
+            string orderNo,
+            IEnumerable<BulkReserveLinePayload> lines,
+            CancellationToken ct = default)
+        {
+            var orderedLines = lines
+                .OrderBy(l => l.WarehouseRef, StringComparer.OrdinalIgnoreCase)
+                .ThenBy(l => l.VariantRef)
+                .ThenBy(l => l.RefLine)
+                .Select(l => new
+                {
+                    messageId = l.MessageId == Guid.Empty ? Guid.NewGuid() : l.MessageId,
+                    warehouseRef = l.WarehouseRef,
+                    refLine = l.RefLine,
+                    variantRef = l.VariantRef,
+                    skuCode = l.SkuCode,
+                    qty = l.Qty
+                })
+                .ToList();
+
+            if (orderedLines.Count == 0) return;
+
+            using var res = await inventoryClient.PostAsJsonAsync("/api/InventoryBalance/reserve-bulk", new
+            {
+                sagaId,
+                refNo = orderNo,
+                lines = orderedLines
+            }, ct);
+
+            if (!res.IsSuccessStatusCode)
+            {
+                var body = await res.Content.ReadAsStringAsync(ct);
+                throw new BusinessException($"Không thể giữ chỗ hàng loạt cho đơn {orderNo}: {body}", ErrorCodes.NotEnoughStock);
+            }
+        }
+
+        public static IssueOrderLinePayload BuildIssueRequestPayload(
+            Guid issueMsgId,
+            string orderNo,
+            string warehouseRef,
+            int refLine,
+            Guid variantRef,
+            decimal issueBaseQty,
+            string? costingMethodOverride,
+            ShipOrderLineRequest shipLine)
+        {
+            return new IssueOrderLinePayload(
+                MessageId: issueMsgId,
+                RefNo: orderNo,
+                WarehouseRef: warehouseRef,
+                RefLine: refLine,
+                VariantRef: variantRef,
+                Qty: issueBaseQty,
+                CostingMethodOverride: costingMethodOverride,
+                SerialNo: string.IsNullOrWhiteSpace(shipLine.SerialNo) ? null : shipLine.SerialNo.Trim(),
+                LotNumber: string.IsNullOrWhiteSpace(shipLine.LotNumber) ? null : shipLine.LotNumber.Trim(),
+                ConsumeReservation: true);
+        }
+
         public Task<IEnumerable<dynamic>> GetAllAsync(Guid? organizationId = null, int top = 100) => _repo.GetAllAsync(organizationId, top);
 
         public Task<OrderPagedResult> GetPagedAsync(
@@ -442,7 +668,10 @@ namespace OrderService.Services
         public async Task<(object Data, string Message)> CreateAsync(
             CreateOrderRequest request,
             bool hasBelowCostOverride = false,
-            bool canViewCost = false)
+            bool canViewCost = false,
+            bool isCustomerRequest = false,
+            string? clientIp = null,
+            string? deviceFingerprint = null)
         {
             if (request.Lines == null || request.Lines.Count == 0)
                 throw new BusinessException("Đơn hàng phải có ít nhất 1 dòng sản phẩm.");
@@ -484,15 +713,91 @@ namespace OrderService.Services
                 }
             }
 
-            await ValidateAndNormalizeOrderLineUnitsAsync(request.OrganizationId, request.BranchCode, sortedRaw);
-
             var transactionType = OrderDomainRules.ResolveTransactionType(request.TransactionType, sortedRaw);
             var isWebDeferred = OrderDomainRules.IsDeferredReserveChannel(request.Channel, transactionType);
+            var isWebOrCustomer = isWebDeferred || isCustomerRequest;
+
+            var verifiedUnitFactors = await ValidateAndNormalizeOrderLineUnitsAsync(
+                request.OrganizationId, request.BranchCode, sortedRaw, strictWebMode: isWebOrCustomer);
+
+            // V17.0 P0 Security (DEF-V17-004): Ghi đè giá bán từ ProductService (Fail-Closed) + tính Voucher từ ord.Promotions cho kênh WEB / Customer!
+            PromotionEvaluationResult? appliedPromotion = null;
+            if (isWebOrCustomer)
+            {
+                await RepriceCustomerWebLinesFromServerAsync(request.OrganizationId, request.BranchCode, sortedRaw, verifiedUnitFactors);
+                if (_v17Repo != null && !string.IsNullOrWhiteSpace(request.PromotionCode))
+                {
+                    var prelimSub = sortedRaw.Where(l => !string.Equals(l.LineType, "BUYBACK", StringComparison.OrdinalIgnoreCase))
+                        .Sum(l => l.Qty * l.UnitPrice);
+                    var eval = await _v17Repo.EvaluatePromotionAsync(
+                        request.OrganizationId, request.PromotionCode, prelimSub, request.ShippingFee, request.Channel, request.CustomerRef);
+                    if (eval.IsValid)
+                    {
+                        appliedPromotion = eval;
+                        request.OrderDiscountAmount = eval.DiscountAmount;
+                        if (eval.ShippingDiscount > 0m)
+                            request.ShippingFee = Math.Max(0m, request.ShippingFee - eval.ShippingDiscount);
+                    }
+                    else
+                    {
+                        request.OrderDiscountAmount = 0m;
+                    }
+                }
+                else
+                {
+                    // DEF-V17-004: Cả khách đăng nhập lẫn khách vãng lai/anonymous kênh WEB không có PromotionCode hợp lệ -> ép OrderDiscountAmount = 0!
+                    request.OrderDiscountAmount = 0m;
+                }
+            }
+
+            // V17.0 Anti-Abuse 6 Lớp (DEF-V17-010): Nạp tồn kho khả dụng thật cho Layer 6 + thực thi RequirePayToLock!
+            AntiAbuseDecision? abuseDecision = null;
+            if (_antiAbuse != null && isWebOrCustomer)
+            {
+                var stockLookupClient = CreateInternalInventoryClient(request.OrganizationId, request.BranchCode);
+                var abuseLines = new List<(Guid VariantRef, decimal Qty, decimal? AvailableStock)>(sortedRaw.Count);
+                foreach (var l in sortedRaw)
+                {
+                    var wh = string.IsNullOrWhiteSpace(l.WarehouseRef) ? request.WarehouseRef : l.WarehouseRef;
+                    var avail = await TryResolveAvailableStockAsync(stockLookupClient, wh, l.VariantRef);
+                    abuseLines.Add((l.VariantRef, l.Qty, avail));
+                }
+
+                abuseDecision = await _antiAbuse.EvaluateOrderAsync(new OrderAbuseContext(
+                    request.OrganizationId,
+                    clientIp ?? "unknown",
+                    deviceFingerprint,
+                    request.CustomerRef,
+                    request.CustomerPhone,
+                    request.ShippingAddress,
+                    request.Channel,
+                    request.PreferredPaymentMethod,
+                    abuseLines));
+
+                if (!abuseDecision.Allowed)
+                {
+                    throw new BusinessException(
+                        abuseDecision.Reason ?? "Phát hiện tần suất đặt hàng bất thường.",
+                        abuseDecision.ErrorCode ?? "ERR_ABUSE_ORDER_VELOCITY_EXCEEDED");
+                }
+
+                if (abuseDecision.RequirePayToLock
+                    && string.Equals(request.PreferredPaymentMethod, "COD", StringComparison.OrdinalIgnoreCase))
+                {
+                    throw new BusinessException(
+                        "Đơn hàng thuộc sản phẩm tồn kho giới hạn hoặc có cảnh báo tần suất đặt/hủy — vui lòng chọn thanh toán trước (VietQR/Chuyển khoản/Thẻ) thay vì COD để giữ hàng.",
+                        "ERR_PAY_TO_LOCK_REQUIRED");
+                }
+            }
+
             var computedLines = OrderDomainRules.ComputeLinesWithProration(sortedRaw, request.WarehouseRef, request.OrderDiscountAmount);
             var orderId = Guid.NewGuid();
             var orderNoPrefix = transactionType == "BUYBACK" ? "BB" : (transactionType == "TRADE_IN" ? "TI" : "SO");
             var orderNo = $"{orderNoPrefix}-{DateTime.UtcNow:yyyyMMddHHmmss}-{Random.Shared.Next(100, 999)}";
-            DateTime? expiresAtUtc = isWebDeferred ? null : DateTime.UtcNow.AddMinutes(Math.Max(5, request.ReservationMinutes));
+            // V17.0: Gắn TTL 24 giờ cho cả đơn Web PENDING_CONFIRMATION để OrderExpirationWorker tự dọn chống Queue Poisoning!
+            DateTime? expiresAtUtc = isWebDeferred
+                ? DateTime.UtcNow.AddHours(24)
+                : DateTime.UtcNow.AddMinutes(Math.Max(5, request.ReservationMinutes));
             var initialStatus = isWebDeferred
                 ? "PENDING_CONFIRMATION"
                 : (transactionType == "BUYBACK" ? "COMPLETED" : "RESERVED");
@@ -504,8 +809,24 @@ namespace OrderService.Services
             var reservedSuccess = new List<(ComputedOrderLine Line, Guid MsgId, decimal ReserveQty)>();
             var preparedLines = new List<(ComputedOrderLine Line, Guid? MsgId, decimal? UnitCostSnapshot, decimal BaseQtySnapshot)>();
 
+            // DEF-V20-007: Kiểm soát hạn mức tín dụng B2B (Credit Limit Enforcement) trước khi giữ chỗ kho
+            var isCreditOrder = string.Equals(request.PreferredPaymentMethod, "CREDIT", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(request.PreferredPaymentMethod, "DEBT", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(request.PreferredPaymentMethod, "B2B_CREDIT", StringComparison.OrdinalIgnoreCase);
+            if (isCreditOrder && Guid.TryParse(request.CustomerRef, out var b2bCustomerId) && b2bCustomerId != Guid.Empty)
+            {
+                var projectedOrderTotal = computedLines.Where(l => !l.IsBuyback).Sum(l => l.NetLineTotal) + Math.Max(0m, request.ShippingFee);
+                await EnforceB2bCreditLimitAsync(request.OrganizationId, b2bCustomerId, projectedOrderTotal);
+            }
+
+            var saga = ERP.BuildingBlocks.Messaging.OrderSagaStateMachine.Start(request.OrganizationId, "CREATE_ORDER", orderNo);
+            await TryPersistSagaAsync(() => _repo.SagaStartAsync(saga.SagaId, request.OrganizationId, "CREATE_ORDER", orderNo));
+            saga.Advance("RESERVE_INVENTORY");
+            await TryPersistSagaAsync(() => _repo.SagaAdvanceAsync(saga.SagaId, "RESERVE_INVENTORY"));
             try
             {
+                // GAP-P02: Chẩn bị trước toàn bộ dòng bán cần giữ chỗ và gọi 1 lần duy nhất /api/InventoryBalance/reserve-bulk (sắp xếp xác định chống Deadlock)
+                var pendingBulkReserves = new List<(ComputedOrderLine Line, Guid MsgId, decimal ReserveQty, decimal BaseQty, decimal ConvFactor)>();
                 foreach (var line in computedLines)
                 {
                     var convFactor = line.Raw.ConversionFactorSnapshot > 0 ? line.Raw.ConversionFactorSnapshot : 1m;
@@ -515,14 +836,12 @@ namespace OrderService.Services
 
                     if (isWebDeferred)
                     {
-                        // ERP-SPEC-004 (Deferred Reserve): Kênh WEB tạo ở trạng thái PENDING_CONFIRMATION, CHƯA giữ tồn kho!
                         preparedLines.Add((line, null, null, baseQty));
                         continue;
                     }
 
                     if (line.IsBuyback)
                     {
-                        // Thu mua / Thu đổi theo BuyPrice: giá thu mua chính là giá vốn đầu vào của dòng hàng
                         var buybackUnitCost = line.Raw.UnitCostSnapshot ?? line.Raw.UnitPrice;
                         preparedLines.Add((line, null, buybackUnitCost, baseQty));
                         continue;
@@ -530,58 +849,51 @@ namespace OrderService.Services
 
                     var reserveQty = Math.Round(baseQty, 3, MidpointRounding.AwayFromZero);
                     if (reserveQty <= 0) reserveQty = line.Raw.Qty;
-
                     var msgId = Guid.NewGuid();
-                    var res = await inventoryClient.PostAsJsonAsync("/api/InventoryBalance/reserve", new
-                    {
-                        messageId = msgId,
-                        refNo = orderNo,
-                        warehouseRef = line.WarehouseRef,
-                        refLine = line.LineNumber,
-                        variantRef = line.Raw.VariantRef,
-                        skuCode = line.Raw.SkuCode,
-                        qty = reserveQty
-                    });
+                    pendingBulkReserves.Add((line, msgId, reserveQty, baseQty, convFactor));
+                }
 
-                    if (!res.IsSuccessStatusCode)
+                if (pendingBulkReserves.Count > 0)
+                {
+                    var bulkPayloads = pendingBulkReserves.Select(x => new BulkReserveLinePayload(
+                        x.MsgId, x.Line.WarehouseRef, x.Line.LineNumber, x.Line.Raw.VariantRef, x.Line.Raw.SkuCode, x.ReserveQty)).ToList();
+                    await ExecuteBulkReserveAsync(inventoryClient, saga.SagaId, orderNo, bulkPayloads);
+
+                    foreach (var item in pendingBulkReserves)
                     {
-                        var body = await res.Content.ReadAsStringAsync();
-                        throw new BusinessException($"Không thể giữ chỗ SKU {line.Raw.SkuCode} tại kho {line.WarehouseRef}: {body}", ErrorCodes.NotEnoughStock);
+                        reservedSuccess.Add((item.Line, item.MsgId, item.ReserveQty));
+
+                        var (serverUnitCost, serverMinSellingPrice) = await ResolveServerSideLineCostAndFloorAsync(
+                            invInternalClient,
+                            request.OrganizationId,
+                            request.BranchCode,
+                            request.Channel,
+                            item.Line.WarehouseRef,
+                            item.Line.Raw.VariantRef,
+                            tenantPricingPolicy.CostingMethod,
+                            item.ConvFactor);
+
+                        decimal? capturedUnitCost = serverUnitCost ?? item.Line.Raw.UnitCostSnapshot;
+
+                        var guard = CostLayerPricingEngine.EvaluateMarginGuard(
+                            unitPrice: item.Line.Raw.UnitPrice,
+                            qty: item.Line.Raw.Qty,
+                            lineDiscount: item.Line.Raw.LineDiscount,
+                            allocatedOrderDiscount: item.Line.AllocatedOrderDiscount,
+                            estimatedUnitCost: capturedUnitCost,
+                            minSellingPrice: serverMinSellingPrice,
+                            policy: tenantPricingPolicy.BelowCostPolicy,
+                            hasOverridePermission: hasBelowCostOverride,
+                            belowCostReason: request.BelowCostReason,
+                            revealCostInMessage: canViewCost);
+
+                        if (!guard.Allowed)
+                        {
+                            throw new BusinessException(guard.Message ?? "Giá bán vi phạm chính sách biên lợi nhuận.", guard.ErrorCode ?? ErrorCodes.ValidationError);
+                        }
+
+                        preparedLines.Add((item.Line, item.MsgId, capturedUnitCost, item.BaseQty));
                     }
-
-                    reservedSuccess.Add((line, msgId, reserveQty));
-
-                    // DEF-V7-002 & DEF-V7-003: Chốt giá vốn + Giá sàn MinSellingPrice + Chính sách Margin Guard 100% từ Server-Side!
-                    var (serverUnitCost, serverMinSellingPrice) = await ResolveServerSideLineCostAndFloorAsync(
-                        invInternalClient,
-                        request.OrganizationId,
-                        request.BranchCode,
-                        request.Channel,
-                        line.WarehouseRef,
-                        line.Raw.VariantRef,
-                        tenantPricingPolicy.CostingMethod,
-                        convFactor);
-
-                    decimal? capturedUnitCost = serverUnitCost ?? line.Raw.UnitCostSnapshot;
-
-                    var guard = CostLayerPricingEngine.EvaluateMarginGuard(
-                        unitPrice: line.Raw.UnitPrice,
-                        qty: line.Raw.Qty,
-                        lineDiscount: line.Raw.LineDiscount,
-                        allocatedOrderDiscount: line.AllocatedOrderDiscount,
-                        estimatedUnitCost: capturedUnitCost,
-                        minSellingPrice: serverMinSellingPrice,
-                        policy: tenantPricingPolicy.BelowCostPolicy,
-                        hasOverridePermission: hasBelowCostOverride,
-                        belowCostReason: request.BelowCostReason,
-                        revealCostInMessage: canViewCost);
-
-                    if (!guard.Allowed)
-                    {
-                        throw new BusinessException(guard.Message ?? "Giá bán vi phạm chính sách biên lợi nhuận.", guard.ErrorCode ?? ErrorCodes.ValidationError);
-                    }
-
-                    preparedLines.Add((line, msgId, capturedUnitCost, baseQty));
                 }
 
                 var saleLines = computedLines.Where(l => !l.IsBuyback).ToList();
@@ -600,6 +912,63 @@ namespace OrderService.Services
                     subTotal, lineDiscountTotal, orderDiscountTotal, taxTotal, grandTotal,
                     buybackTotal, netSettlementAmount,
                     expiresAtUtc, preparedLines, initialStatus);
+
+                if (reservedSuccess.Count > 0)
+                {
+                    saga.Advance("COMMIT_RESERVATION_LEASE");
+                    await TryPersistSagaAsync(() => _repo.SagaAdvanceAsync(saga.SagaId, "COMMIT_RESERVATION_LEASE"));
+                    try
+                    {
+                        await invInternalClient.PostAsJsonAsync("/api/InventoryBalance/reservations/commit", new
+                        {
+                            organizationId = request.OrganizationId,
+                            sagaId = saga.SagaId,
+                            orderId
+                        });
+                    }
+                    catch (Exception commitEx)
+                    {
+                        _logger?.LogWarning(commitEx, "Không thể commit reservation lease cho SagaId={SagaId} OrderId={OrderId}", saga.SagaId, orderId);
+                    }
+                }
+                saga.Complete();
+                await TryPersistSagaAsync(() => _repo.SagaCompleteAsync(saga.SagaId, "COMPLETED"));
+
+                // DEF-V17-010: Ghi nhận nguyên tử lượt dùng khuyến mãi vào ord.PromotionUsages & tăng UsedCount (có UPDLOCK chống race condition)
+                if (_v17Repo != null && appliedPromotion is { IsValid: true, PromotionId: not null })
+                {
+                    await _v17Repo.RecordPromotionUsageAsync(
+                        appliedPromotion.PromotionId.Value,
+                        request.OrganizationId,
+                        orderId,
+                        request.CustomerRef,
+                        appliedPromotion.DiscountAmount + appliedPromotion.ShippingDiscount);
+                }
+
+                // V17.0: Lưu RiskScore / Quarantine metadata nếu có (chống Queue Poisoning)
+                if (_v17Repo != null && (abuseDecision != null || isWebDeferred))
+                {
+                    try
+                    {
+                        var riskScore = abuseDecision?.RiskScore ?? 0;
+                        var quarantineStatus = abuseDecision?.RequireQuarantine == true ? "SUSPECT" : "NORMAL";
+                        var flagsJson = abuseDecision != null && abuseDecision.RiskFlags.Count > 0
+                            ? JsonSerializer.Serialize(abuseDecision.RiskFlags)
+                            : null;
+                        await _v17Repo.ApplyRiskMetadataAsync(
+                            orderId,
+                            riskScore,
+                            flagsJson,
+                            AntiAbuseGuardEngine.ComputeStableHash(clientIp),
+                            AntiAbuseGuardEngine.ComputeStableHash(deviceFingerprint),
+                            quarantineStatus,
+                            expiresAtUtc);
+                    }
+                    catch (Exception ex)
+                    {
+                        _logger?.LogWarning(ex, "Không thể lưu Anti-Abuse RiskMetadata cho đơn {OrderNo}", orderNo);
+                    }
+                }
 
                 // Với các dòng thu mua (BUYBACK / TRADE_IN), nhập tồn kho ngay với giá vốn = BuyPrice
                 if (!isWebDeferred)
@@ -662,21 +1031,52 @@ namespace OrderService.Services
             }
             catch (SqlException ex)
             {
+                await TryPersistSagaAsync(() => _repo.SagaMarkCompensatingAsync(saga.SagaId, ex.Message));
                 await ReleaseReservedLinesAsync(inventoryClient, orderNo, reservedSuccess);
+                await TryPersistSagaAsync(() => _repo.SagaCompleteAsync(saga.SagaId, "ABORTED", ex.Message));
                 if (TryMapSqlException(ex) is { } mapped) throw mapped;
                 throw;
             }
             catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
             {
+                await TryPersistSagaAsync(() => _repo.SagaMarkCompensatingAsync(saga.SagaId, ex.Message));
                 await ReleaseReservedLinesAsync(inventoryClient, orderNo, reservedSuccess);
+                await TryPersistSagaAsync(() => _repo.SagaCompleteAsync(saga.SagaId, "ABORTED", ex.Message));
                 _logger?.LogError(ex, "Lỗi kết nối InventoryService khi tạo đơn {OrderNo}", orderNo);
                 throw new ServiceUnavailableException("Dịch vụ Tồn kho tạm thời không phản hồi khi giữ chỗ đơn hàng. Vui lòng thử lại.", ex);
             }
-            catch
+            catch (Exception ex)
             {
+                await TryPersistSagaAsync(() => _repo.SagaMarkCompensatingAsync(saga.SagaId, ex.Message));
                 await ReleaseReservedLinesAsync(inventoryClient, orderNo, reservedSuccess);
+                await TryPersistSagaAsync(() => _repo.SagaCompleteAsync(saga.SagaId, "ABORTED", ex.Message));
                 throw;
             }
+        }
+
+        private async Task TryPersistSagaAsync(Func<Task> action)
+        {
+            try { await action(); }
+            catch (Exception ex) { _logger?.LogDebug(ex, "Saga state persistence skipped."); }
+        }
+
+        private async Task EnforceB2bCreditLimitAsync(Guid organizationId, Guid customerId, decimal newOrderTotal)
+        {
+            var crmClient = _httpFactory.CreateClient("CrmApi");
+            using var req = new HttpRequestMessage(HttpMethod.Get, $"/api/customers/{customerId}/credit-check?orderTotal={newOrderTotal.ToString(System.Globalization.CultureInfo.InvariantCulture)}");
+            req.Headers.TryAddWithoutValidation("X-Organization-Id", organizationId.ToString());
+            using var res = await crmClient.SendAsync(req);
+            if (!res.IsSuccessStatusCode) return;
+
+            var json = await res.Content.ReadAsStringAsync();
+            using var doc = JsonDocument.Parse(string.IsNullOrWhiteSpace(json) ? "{}" : json);
+            var root = doc.RootElement.TryGetProperty("data", out var dataEl) ? dataEl : doc.RootElement;
+            if (root.ValueKind != JsonValueKind.Object) return;
+
+            decimal creditLimit = root.TryGetProperty("CreditLimit", out var cl) || root.TryGetProperty("creditLimit", out cl) ? cl.GetDecimal() : 0m;
+            decimal openDebt = root.TryGetProperty("OpenDebt", out var od) || root.TryGetProperty("openDebt", out od) ? od.GetDecimal() : 0m;
+            bool isFrozen = (root.TryGetProperty("IsCreditFrozen", out var fr) || root.TryGetProperty("isCreditFrozen", out fr)) && fr.GetBoolean();
+            EnsureCreditLimitAllowed(creditLimit, openDebt, newOrderTotal, isFrozen);
         }
 
         public async Task<object> ConfirmAsync(Guid orderId, ConfirmOrderRequest request, string confirmedBy)
@@ -980,17 +1380,27 @@ namespace OrderService.Services
                     if (issueBaseQty <= 0m) issueBaseQty = shipLine.ShipQty;
 
                     var issueMsgId = Guid.NewGuid();
+                    var issuePayload = BuildIssueRequestPayload(
+                        issueMsgId,
+                        (string)order.OrderNo,
+                        (string)ordLine.WarehouseRef,
+                        (int)ordLine.LineNumber,
+                        (Guid)ordLine.VariantRef,
+                        issueBaseQty,
+                        request.CostingMethodOverride,
+                        shipLine);
                     var res = await inventoryClient.PostAsJsonAsync("/api/InventoryBalance/issue", new
                     {
-                        messageId = issueMsgId,
-                        refNo = (string)order.OrderNo,
-                        warehouseRef = (string)ordLine.WarehouseRef,
-                        refLine = (int)ordLine.LineNumber,
-                        variantRef = (Guid)ordLine.VariantRef,
-                        qty = issueBaseQty,
-                        costingMethodOverride = request.CostingMethodOverride,
-                        serialNo = shipLine.SerialNo,
-                        consumeReservation = true
+                        messageId = issuePayload.MessageId,
+                        refNo = issuePayload.RefNo,
+                        warehouseRef = issuePayload.WarehouseRef,
+                        refLine = issuePayload.RefLine,
+                        variantRef = issuePayload.VariantRef,
+                        qty = issuePayload.Qty,
+                        costingMethodOverride = issuePayload.CostingMethodOverride,
+                        serialNo = issuePayload.SerialNo,
+                        lotNumber = issuePayload.LotNumber,
+                        consumeReservation = issuePayload.ConsumeReservation
                     });
 
                     if (!res.IsSuccessStatusCode)
@@ -1051,14 +1461,21 @@ namespace OrderService.Services
                     }
                 }
 
-                // V7.0: Với đơn giao hàng tách bạch (WEB / B2B / Manual Ship), phát sự kiện OrderShipped để AccountingService ghi Nợ 632 / Có 156
-                if (emitAccountingShippedEvent && shipmentTotalCogs > 0m)
+                // V7.0 + DEF-V17-006 (VAS 14): Phát sự kiện OrderShipped kèm thông tin doanh thu đơn hàng để AccountingService
+                // vừa ghi Nợ 632 / Có 156 vừa kết chuyển tiền ứng trước Nợ 1311 / Có 511 + Có 3331 khi giao hàng!
+                if (emitAccountingShippedEvent && (shipmentTotalCogs > 0m || string.Equals(nextStatus, "SHIPPED", StringComparison.OrdinalIgnoreCase)))
                 {
                     try
                     {
                         var orderDict = order as IDictionary<string, object>;
                         Guid orgIdVal = orderDict != null && orderDict.TryGetValue("OrganizationId", out var oOrg) && oOrg is Guid gOrg
                             ? gOrg : Guid.Empty;
+                        decimal orderGrandTotal = orderDict != null && orderDict.TryGetValue("GrandTotal", out var oGt) && oGt != null
+                            ? Convert.ToDecimal(oGt) : 0m;
+                        decimal orderTaxAmount = orderDict != null && orderDict.TryGetValue("TaxAmount", out var oTax) && oTax != null
+                            ? Convert.ToDecimal(oTax) : 0m;
+                        decimal orderPaidAmount = orderDict != null && orderDict.TryGetValue("PaidAmount", out var oPaid) && oPaid != null
+                            ? Convert.ToDecimal(oPaid) : 0m;
                         var evtId = Guid.NewGuid();
                         var payload = JsonSerializer.Serialize(new
                         {
@@ -1066,7 +1483,11 @@ namespace OrderService.Services
                             organizationId = orgIdVal,
                             orderNo = (string)order.OrderNo,
                             shipmentNo,
-                            cogsAmount = shipmentTotalCogs
+                            cogsAmount = shipmentTotalCogs,
+                            orderGrandTotal,
+                            orderTaxAmount,
+                            orderPaidAmount,
+                            isFinalShipment = string.Equals(nextStatus, "SHIPPED", StringComparison.OrdinalIgnoreCase)
                         });
                         await _repo.EnqueueOutboxEventAsync(evtId, "Shipment", shipmentId, "OrderShipped", payload);
                     }
@@ -1202,6 +1623,10 @@ namespace OrderService.Services
                         ? oCust?.ToString()
                         : null;
 
+                    Guid? ecoIdVal = orderDict != null && orderDict.TryGetValue("EcosystemId", out var oEco) && oEco is Guid gEco && gEco != Guid.Empty
+                        ? gEco
+                        : null;
+
                     var payload = JsonSerializer.Serialize(new
                     {
                         messageId = evtId,
@@ -1209,7 +1634,7 @@ namespace OrderService.Services
                         orderNo = orderNoVal,
                         organizationId = orgIdVal,
                         organizationCode = "STORE",
-                        ecosystemId = Guid.Parse("79000000-0000-0000-0000-000000000001"),
+                        ecosystemId = ecoIdVal ?? Guid.Parse("79000000-0000-0000-0000-000000000001"),
                         customerIdentityRef = custRefVal,
                         refundAmount = totalRefund,
                         netReturnRevenue = netReturnRevenue > 0 ? netReturnRevenue : totalRefund - returnTaxAmount,

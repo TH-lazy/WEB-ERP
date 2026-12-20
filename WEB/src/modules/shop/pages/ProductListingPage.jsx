@@ -134,9 +134,18 @@ function ProductListingPage() {
     items: [],
     totalCount: 0,
     totalPages: 1,
+    error: '',
   });
+  const [reloadTick, setReloadTick] = useState(0);
   const [apiCategories, setApiCategories] = useState([]);
   const [apiBrands, setApiBrands] = useState([]);
+  const allowOfflineFallback = import.meta.env.VITE_ENABLE_OFFLINE_DEMO === 'true';
+
+  const matchedApiCategoryId = selectedCategoryKey
+    ? apiCategories.find(
+        (c) => c.categoryId === selectedCategoryKey || c.categoryName === selectedCategoryKey
+      )?.categoryId
+    : undefined;
 
   useEffect(() => {
     let active = true;
@@ -166,14 +175,11 @@ function ProductListingPage() {
     let active = true;
     (async () => {
       try {
-        const matchedApiCat = apiCategories.find(
-          (c) => c.categoryId === selectedCategoryKey || c.categoryName === selectedCategoryKey
-        );
         const paged = await catalogService.getProductsPaged({
           organizationId: activeOrg.organizationId,
           industryCode,
           forStorefront: true,
-          categoryId: matchedApiCat?.categoryId || undefined,
+          categoryId: matchedApiCategoryId,
           brandId: selectedBrandId || undefined,
           minPrice: activePriceObj?.minPrice,
           maxPrice: activePriceObj?.maxPrice,
@@ -191,14 +197,16 @@ function ProductListingPage() {
           items: rawItems,
           totalCount,
           totalPages,
+          error: '',
         });
-      } catch {
+      } catch (err) {
         if (!active) return;
         setApiState({
           live: false,
           items: [],
           totalCount: 0,
           totalPages: 1,
+          error: err?.message || 'Không thể tải danh sách sản phẩm từ máy chủ Catalog.',
         });
       }
     })();
@@ -208,8 +216,7 @@ function ProductListingPage() {
   }, [
     activeOrg.organizationId,
     industryCode,
-    apiCategories,
-    selectedCategoryKey,
+    matchedApiCategoryId,
     selectedBrandId,
     activePriceObj?.minPrice,
     activePriceObj?.maxPrice,
@@ -218,6 +225,7 @@ function ProductListingPage() {
     page,
     pageSize,
     hasLocalAttrFilter,
+    reloadTick,
   ]);
 
   const orgSeed = useMemo(
@@ -340,6 +348,14 @@ function ProductListingPage() {
       };
     }
 
+    if (!allowOfflineFallback) {
+      return {
+        displayedProducts: [],
+        totalCount: 0,
+        totalPages: 1,
+      };
+    }
+
     const kwTokens = normalizeVi(searchQuery).split(/\s+/).filter(Boolean);
     const filtered = orgSeed.filter((p) => {
       if (selectedCategoryKey && !matchesCuratedCategory(p, selectedCategoryKey)) return false;
@@ -415,6 +431,14 @@ function ProductListingPage() {
 
   return (
     <div className="sf-page" style={{ gap: '1.25rem' }}>
+      {apiState.error && (
+        <div className="alert alert-danger" role="alert" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.75rem' }}>
+          <span>Không thể tải danh mục sản phẩm trực tuyến: {apiState.error}</span>
+          <button type="button" className="btn-secondary btn-sm" onClick={() => setReloadTick((v) => v + 1)}>
+            Thử lại
+          </button>
+        </div>
+      )}
       <div className="page-header-actions">
         <div className="header-title">
           <h1 className="sf-display-title">

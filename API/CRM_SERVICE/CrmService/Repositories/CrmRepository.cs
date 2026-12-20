@@ -273,5 +273,45 @@ namespace CrmService.Repositories
                 },
                 commandType: CommandType.StoredProcedure);
         }
+
+        public async Task<IReadOnlyList<dynamic>> GetCustomerAddressesAsync(Guid organizationId, string customerIdentityRef)
+        {
+            using var conn = _db.CreateConnection();
+            return (await conn.QueryAsync<dynamic>(
+                "crm.usp_CustomerAddress_GetByCustomer",
+                new { OrganizationId = organizationId, CustomerIdentityRef = customerIdentityRef.Trim() },
+                commandType: CommandType.StoredProcedure)).ToList();
+        }
+
+        public async Task<dynamic?> UpsertCustomerAddressAsync(Guid organizationId, string customerIdentityRef, UpsertCustomerAddressRequest req)
+        {
+            using var conn = _db.CreateConnection();
+            return await conn.QueryFirstOrDefaultAsync<dynamic>(
+                "crm.usp_CustomerAddress_Upsert",
+                new
+                {
+                    OrganizationId = organizationId,
+                    req.AddressId,
+                    CustomerIdentityRef = customerIdentityRef.Trim(),
+                    req.Label,
+                    req.RecipientName,
+                    req.Phone,
+                    req.AddressLine,
+                    req.Ward,
+                    req.District,
+                    req.City,
+                    req.IsDefault
+                },
+                commandType: CommandType.StoredProcedure);
+        }
+
+        public async Task<int> DeleteCustomerAddressAsync(Guid organizationId, string customerIdentityRef, Guid addressId)
+        {
+            using var conn = _db.CreateConnection();
+            return await conn.QueryFirstOrDefaultAsync<int>(
+                "crm.usp_CustomerAddress_Delete",
+                new { OrganizationId = organizationId, CustomerIdentityRef = customerIdentityRef.Trim(), AddressId = addressId },
+                commandType: CommandType.StoredProcedure);
+        }
     }
 }

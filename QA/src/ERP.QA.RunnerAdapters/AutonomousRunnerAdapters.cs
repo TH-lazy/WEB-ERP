@@ -59,7 +59,7 @@ public sealed class PlaywrightE2eRunnerAdapter : IRunnerAdapter
     {
         var scriptPath = Path.Combine(workspaceRoot, "QA", "automation", "playwright-runner", "run-playwright-scenario.mjs");
         return Task.FromResult<IReadOnlyList<string>>(File.Exists(scriptPath)
-            ? new[] { "erp-storefront-portal", "erp-multiport-audit", "qa-dashboard-capture" }
+            ? new[] { "erp-storefront-portal", "erp-multiport-audit", "qa-dashboard-capture", "erp-v17-themes-showcase-blindcount" }
             : Array.Empty<string>());
     }
 
@@ -555,7 +555,13 @@ public sealed class SecurityProbeRunnerAdapter : IRunnerAdapter
         new[] { "SECURITY", "DATABASE" });
 
     public Task<IReadOnlyList<string>> DiscoverAsync(string workspaceRoot, CancellationToken ct = default) =>
-        Task.FromResult<IReadOnlyList<string>>(new[] { "sql-rls-null-context", "gateway-owasp-and-auth" });
+        Task.FromResult<IReadOnlyList<string>>(new[]
+        {
+            "sql-rls-null-context",
+            "v17-cluster-rls-and-balancesheet",
+            "gateway-owasp-and-auth",
+            "v17-gateway-rbac-and-antispoof"
+        });
 
     public (bool IsValid, string? Error) ValidateConfiguration(RunnerExecutionRequest request) => (true, null);
 
@@ -594,6 +600,122 @@ public sealed class SecurityProbeRunnerAdapter : IRunnerAdapter
                     Expected = "0 rows visible when SESSION_CONTEXT('OrganizationId') IS NULL",
                     Actual = $"{visibleWithoutTenant} product rows exposed with NULL SESSION_CONTEXT (RLS policy not fail-closed/unwired)"
                 });
+            }
+            else if (check == "v17-cluster-rls-and-balancesheet")
+            {
+                var sqlHost = request.TestCase.AdapterConfig.GetValueOrDefault(
+                    "sqlHost",
+                    request.Environment.DatabaseHostRef ?? Environment.GetEnvironmentVariable("ERP_SQL_SERVER") ?? "localhost");
+                var connStr = $"Server={sqlHost};Integrated Security=True;TrustServerCertificate=True;ApplicationIntent=ReadOnly;Connect Timeout=5;";
+                request.OnStepLog?.Invoke("INFO", "SEC_V17_RLS_BS", $"Auditing cluster RLS (FILTER+BLOCK) and BalanceSheet @FakeOrg isolation on {sqlHost}", "RUNNING");
+                await using var conn = new SqlConnection(connStr);
+                await conn.OpenAsync(ct);
+
+                // 1. Verify FILTER + BLOCK predicates across key tenant DBs (PrintDb, SettingsDb, OrderDb, AccountingDb)
+                var dbsToCheck = new[] { "Shop_PrintDb", "Shop_SettingsDb", "Shop_OrderDb", "Shop_AccountingDb", "Shop_CatalogDb", "Shop_InventoryDb", "Shop_PlatformDb" };
+                foreach (var dbName in dbsToCheck)
+                {
+                    var sql = $@"
+                        SELECT
+                            (SELECT COUNT(*) FROM [{dbName}].sys.security_policies WHERE is_enabled = 1) AS ActivePolicies,
+                            (SELECT COUNT(*) FROM [{dbName}].sys.security_predicates WHERE predicate_type = 0) AS FilterPreds,
+                            (SELECT COUNT(*) FROM [{dbName}].sys.security_predicates WHERE predicate_type = 1) AS BlockPreds;";
+                    await using var c = new SqlCommand(sql, conn);
+                    await using var rdr = await c.ExecuteReaderAsync(ct);
+                    if (await rdr.ReadAsync(ct))
+                    {
+                        var pol = rdr.GetInt32(0);
+                        var flt = rdr.GetInt32(1);
+                        var blk = rdr.GetInt32(2);
+                        assertions.Add(new TestAssertionResult
+                        {
+                            Name = $"SqlRls.{dbName}.FilterAndBlock",
+                            Passed = pol >= 1 && flt >= 1 && blk >= 1,
+                            Expected = "ActivePolicies >= 1, Filter >= 1, Block >= 1",
+                            Actual = $"ActivePolicies={pol}, Filter={flt}, Block={blk}"
+                        });
+                    }
+                }
+
+                // 2. Verify ord.Promotions & ord.PromotionUsages have RLS predicates
+                await using (var pCmd = new SqlCommand(@"
+                    SELECT COUNT(DISTINCT target_object_id)
+                    FROM Shop_OrderDb.sys.security_predicates
+                    WHERE target_object_id IN (OBJECT_ID('Shop_OrderDb.ord.Promotions'), OBJECT_ID('Shop_OrderDb.ord.PromotionUsages'));", conn))
+                {
+                    var coveredPromoTables = Convert.ToInt32(await pCmd.ExecuteScalarAsync(ct), CultureInfo.InvariantCulture);
+                    assertions.Add(new TestAssertionResult
+                    {
+                        Name = "SqlRls.OrderDb.PromotionsAndUsages",
+                        Passed = coveredPromoTables == 2,
+                        Expected = "2 tables covered by RLS",
+                        Actual = $"{coveredPromoTables} tables covered"
+                    });
+                }
+
+                // 3. Verify acc.usp_Report_BalanceSheet returns 0.00 for @FakeOrg (DEF-V17-002 regression guard)
+                var fakeOrg = Guid.Parse("99999999-9999-9999-9999-999999999999");
+                await using (var bsCmd = new SqlCommand(@"
+                    USE Shop_AccountingDb;
+                    EXEC sys.sp_set_session_context @key = N'OrganizationId', @value = @FakeOrg, @read_only = 0;
+                    EXEC acc.usp_Report_BalanceSheet @OrganizationId = @FakeOrg;", conn))
+                {
+                    bsCmd.Parameters.AddWithValue("@FakeOrg", fakeOrg);
+                    decimal maxNonZero = 0m;
+                    await using var rdr = await bsCmd.ExecuteReaderAsync(ct);
+                    while (await rdr.ReadAsync(ct))
+                    {
+                        var bal = rdr.IsDBNull(rdr.GetOrdinal("EndingBalance")) ? 0m : Math.Abs(rdr.GetDecimal(rdr.GetOrdinal("EndingBalance")));
+                        if (bal > maxNonZero) maxNonZero = bal;
+                    }
+                    assertions.Add(new TestAssertionResult
+                    {
+                        Name = "SqlIsolation.Accounting.BalanceSheetFakeOrgZero",
+                        Passed = maxNonZero == 0m,
+                        Expected = "All EndingBalance = 0.00 for isolated @FakeOrg",
+                        Actual = $"MaxAbsEndingBalance={maxNonZero:N2}"
+                    });
+                }
+            }
+            else if (check == "v17-gateway-rbac-and-antispoof")
+            {
+                var baseUrl = request.TestCase.AdapterConfig.GetValueOrDefault("baseUrl", request.Environment.BaseUrl).TrimEnd('/');
+                var client = _httpFactory.CreateClient("QaProbe");
+                client.Timeout = TimeSpan.FromSeconds(5);
+
+                // 1. Spoofing CF-Connecting-IP must NOT bypass register-customer 5 req/min limit
+                var got429 = false;
+                for (int i = 0; i < 8; i++)
+                {
+                    using var reqMsg = new HttpRequestMessage(HttpMethod.Post, $"{baseUrl}/api/auth/register-customer")
+                    {
+                        Content = new StringContent("{}", System.Text.Encoding.UTF8, "application/json")
+                    };
+                    reqMsg.Headers.TryAddWithoutValidation("CF-Connecting-IP", $"198.51.100.{10 + i}");
+                    using var r = await client.SendAsync(reqMsg, ct);
+                    if ((int)r.StatusCode == 429) { got429 = true; break; }
+                }
+                assertions.Add(new TestAssertionResult
+                {
+                    Name = "V17.AntiSpoof.RegisterCustomerRateLimit",
+                    Passed = got429,
+                    Expected = "HTTP 429 despite rotated spoofed CF-Connecting-IP headers",
+                    Actual = got429 ? "HTTP 429 enforced" : "Rate limit bypassed"
+                });
+
+                // 2. Unauthenticated/Protected Storefront admin & Outbox DLQ endpoints must deny access (401/403)
+                foreach (var protectedPath in new[] { "/api/storefronts/me", "/api/inquiries", "/api/orders/outbox/dead-letters" })
+                {
+                    using var pRes = await client.GetAsync($"{baseUrl}{protectedPath}", ct);
+                    var denied = (int)pRes.StatusCode is 401 or 403;
+                    assertions.Add(new TestAssertionResult
+                    {
+                        Name = $"V17.Rbac.DenyUnauth.{protectedPath.Trim('/').Replace('/', '_')}",
+                        Passed = denied,
+                        Expected = "HTTP 401 or 403",
+                        Actual = $"HTTP {(int)pRes.StatusCode}"
+                    });
+                }
             }
             else
             {

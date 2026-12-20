@@ -23,6 +23,8 @@ param(
     [switch]$Test,
     [switch]$Watch,
     [switch]$MultiPort,
+    [ValidateSet("Development", "Staging", "Production")]
+    [string]$Environment = "Development",
     [switch]$StopOnly
 )
 
@@ -130,10 +132,10 @@ if ($MultiPort -and (-not $SkipBuild)) {
 }
 
 # Step 5: Launch all services
-$startArgs = @{}
+$startArgs = @{ Environment = $Environment }
 if ($Watch) {
     $startArgs["Watch"] = $true
-} elseif (-not $SkipBuild) {
+} else {
     $startArgs["NoBuild"] = $true
 }
 if ($MultiPort) {
@@ -141,39 +143,63 @@ if ($MultiPort) {
 }
 & (Join-Path $PSScriptRoot "start-all-dev.ps1") @startArgs
 
-# Step 6: Wait & Verify Gateway Health + Listening Ports
+# Step 6: Wait & Verify Gateway Health + All Backend Listening Ports
 $healthUrl = "http://localhost:$gwPort/health"
-Write-Host "[VERIFY] Waiting for API Gateway ($healthUrl)..." -ForegroundColor Yellow
+$backendServices = @($manifest.services | Where-Object { $_.kind -eq "dotnet" })
+Write-Host "[VERIFY] Waiting for API Gateway ($healthUrl) and $($backendServices.Count) backend service(s)..." -ForegroundColor Yellow
 $gwReady = $false
+$allBackendUp = $false
+$listeningPorts = @()
 for ($i = 0; $i -lt 30; $i++) {
     Start-Sleep -Seconds 1
-    try {
-        $res = Invoke-RestMethod -Uri $healthUrl -TimeoutSec 2
-        if ($res.status -eq "healthy") {
-            $gwReady = $true
-            break
-        }
-    } catch {}
+    if (-not $gwReady) {
+        try {
+            $res = Invoke-RestMethod -Uri $healthUrl -TimeoutSec 2
+            if ($res.status -eq "healthy") {
+                $gwReady = $true
+            }
+        } catch {}
+    }
+    $listeningPorts = @(Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue | Select-Object -ExpandProperty LocalPort -Unique)
+    $downCount = @($backendServices | Where-Object { $listeningPorts -notcontains [int]$_.port }).Count
+    if ($gwReady -and $downCount -eq 0) {
+        $allBackendUp = $true
+        break
+    }
 }
 
-Start-Sleep -Seconds 2
 Write-Host ""
-Write-Host "=== LIVE SERVICE STATUS ===" -ForegroundColor Cyan
-$listeningPorts = @(Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue | Select-Object -ExpandProperty LocalPort -Unique)
+Write-Host "=== LIVE SERVICE STATUS (Environment: $Environment) ===" -ForegroundColor Cyan
+$downServices = @()
 foreach ($svc in $manifest.services) {
+    if ($MultiPort -and $svc.kind -eq "vite") {
+        $up = $listeningPorts -contains 7000
+        $statusText = if ($up) { "UP  " } else { "DOWN" }
+        $color = if ($up) { "Green" } else { "Red" }
+        Write-Host ("  [{0}] {1,-18} http://localhost:5001..5009, 6001..6009, 7000" -f $statusText, $svc.name) -ForegroundColor $color
+        if (-not $up) { $downServices += "$($svc.name) (:7000)" }
+        continue
+    }
     $up = $listeningPorts -contains [int]$svc.port
-    $statusText = if ($up) { "UP  " } else { "BOOT" }
-    $color = if ($up) { "Green" } else { "Yellow" }
+    $statusText = if ($up) { "UP  " } else { "DOWN" }
+    $color = if ($up) { "Green" } else { "Red" }
     Write-Host ("  [{0}] {1,-18} http://localhost:{2}" -f $statusText, $svc.name, $svc.port) -ForegroundColor $color
+    if (-not $up) { $downServices += "$($svc.name) (:$($svc.port))" }
 }
 
-if ($gwReady) {
+if ($gwReady -and $allBackendUp) {
     Write-Host ""
-    Write-Host "[OK] API Gateway is HEALTHY at $healthUrl" -ForegroundColor Green
-    Write-Host "[OK] Open Storefront : http://localhost:5173" -ForegroundColor Green
-    Write-Host "[OK] Open Admin ERP  : http://localhost:5173/admin/login" -ForegroundColor Green
+    Write-Host "[OK] API Gateway and all $($backendServices.Count) backend microservices are HEALTHY." -ForegroundColor Green
+    if ($MultiPort) {
+        Write-Host "[OK] Storefronts : http://localhost:5001 .. http://localhost:5009" -ForegroundColor Green
+        Write-Host "[OK] Admin ERP   : http://localhost:6001 .. http://localhost:6009" -ForegroundColor Green
+        Write-Host "[OK] SuperAdmin  : http://localhost:7000" -ForegroundColor Green
+    } else {
+        Write-Host "[OK] Open Storefront : http://localhost:5173" -ForegroundColor Green
+        Write-Host "[OK] Open Admin ERP  : http://localhost:5173/admin/login" -ForegroundColor Green
+    }
 } else {
-    Write-Warning "Gateway did not respond healthy within 30s. Check the ApiGateway PowerShell window for logs."
+    Write-Warning "One or more services did not become ready within 30s: $($downServices -join ', '). Check their PowerShell windows for startup logs."
 }
 
 # Step 7: Optional live SQL & manifest auto-sync watcher (-Watch)

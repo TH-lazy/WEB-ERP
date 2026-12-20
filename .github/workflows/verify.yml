@@ -1,0 +1,33 @@
+name: Verify ERP
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - run: dotnet build API/ERP_ELITE.sln --configuration Release
+      - run: dotnet test API/TESTS/ERP.UnitTests/ERP.UnitTests.csproj --configuration Release --no-build --filter 'Category!=PrivateSql'
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: WEB
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run build
+      - run: node scripts/check-industry-isolation.mjs
+        working-directory: .

@@ -88,4 +88,27 @@ export const crmService = {
     const res = await apiRequest(`/api/customers/${encodeURIComponent(customerId)}/trading-summary`);
     return res?.data ?? null;
   },
+
+  async getMyAddresses() {
+    const res = await apiRequest('/api/customers/me/addresses');
+    return Array.isArray(res?.data) ? res.data : [];
+  },
+
+  upsertMyAddress(payload) {
+    return apiRequest('/api/customers/me/addresses', { method: 'POST', body: payload });
+  },
+
+  deleteMyAddress(addressId) {
+    return apiRequest(`/api/customers/me/addresses/${encodeURIComponent(addressId)}`, { method: 'DELETE' });
+  },
+
+  async getArAging(asOfDate = '') {
+    const q = asOfDate ? `?asOfDate=${encodeURIComponent(asOfDate)}` : '';
+    const res = await apiRequest(`/api/customers/reports/ar-aging${q}`);
+    return Array.isArray(res?.data) ? res.data : [];
+  },
+
+  runDunningBatch() {
+    return apiRequest('/api/customers/dunning/run', { method: 'POST' });
+  },
 };

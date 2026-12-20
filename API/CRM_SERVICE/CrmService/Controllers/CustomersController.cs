@@ -138,5 +138,35 @@ namespace CrmService.Controllers
             var res = await _service.PayDebtAsync(debtId, request.PayAmount);
             return Ok(ApiResponse<object>.Ok(res, "Thu hồi công nợ thành công."));
         }
+
+        [HttpGet("me/addresses")]
+        [Authorize]
+        public async Task<IActionResult> GetMyAddresses()
+        {
+            var orgId = _tenant.OrganizationId ?? Guid.Empty;
+            var custRef = User.Identity?.Name ?? User.FindFirst("sub")?.Value ?? string.Empty;
+            var rows = await _service.GetMyAddressesAsync(orgId, custRef);
+            return Ok(ApiResponse<IReadOnlyList<dynamic>>.Ok(rows, "Lấy sổ địa chỉ thành công."));
+        }
+
+        [HttpPost("me/addresses")]
+        [Authorize]
+        public async Task<IActionResult> UpsertMyAddress([FromBody] UpsertCustomerAddressRequest request)
+        {
+            var orgId = _tenant.OrganizationId ?? Guid.Empty;
+            var custRef = User.Identity?.Name ?? User.FindFirst("sub")?.Value ?? string.Empty;
+            var saved = await _service.UpsertMyAddressAsync(orgId, custRef, request);
+            return Ok(ApiResponse<object?>.Ok(saved, "Lưu địa chỉ giao hàng thành công."));
+        }
+
+        [HttpDelete("me/addresses/{addressId:guid}")]
+        [Authorize]
+        public async Task<IActionResult> DeleteMyAddress(Guid addressId)
+        {
+            var orgId = _tenant.OrganizationId ?? Guid.Empty;
+            var custRef = User.Identity?.Name ?? User.FindFirst("sub")?.Value ?? string.Empty;
+            var affected = await _service.DeleteMyAddressAsync(orgId, custRef, addressId);
+            return Ok(ApiResponse<object>.Ok(new { affected }, "Đã xóa địa chỉ giao hàng."));
+        }
     }
 }

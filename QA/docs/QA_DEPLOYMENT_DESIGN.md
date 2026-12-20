@@ -1,7 +1,7 @@
 # QA DEPLOYMENT DESIGN — Isolated Sidecar Topology
 
 ## 1. Isolation Principles
-- Separate Docker Compose stack ([QA/deployment/docker-compose.qa.yml](./QA/deployment/docker-compose.qa.yml)) on dedicated Docker network `erp-qa-net`.
+- Separate Docker Compose stack ([QA/deployment/docker-compose.qa.yml](../deployment/docker-compose.qa.yml)) on dedicated Docker network `erp-qa-net`.
 - Separate SQL Server instance/volume (`qa-sqlserver` hosting `Shop_QaDb` on port `1434`, never colliding with ERP `:1433`).
 - Dedicated ports:
   - `ERP.QA.Api` (Control Plane): `http://localhost:5200`

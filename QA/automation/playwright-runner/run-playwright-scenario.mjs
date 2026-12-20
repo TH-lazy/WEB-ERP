@@ -107,7 +107,43 @@ async function main() {
       networkErrors.push({ url: req.url(), error: req.failure()?.errorText || 'FAILED', method: req.method() });
     });
 
-    if (scenario === 'erp-multiport-audit') {
+    if (scenario === 'erp-v17-themes-showcase-blindcount') {
+      steps.push({ step: 'NAVIGATE_V17_STOREFRONT', message: `Opening V17 Storefront at ${url}` });
+      const resp = await page.goto(url, { waitUntil: 'domcontentloaded', timeout: timeoutMs });
+      await page.waitForTimeout(800);
+      const httpStatus = resp ? resp.status() : 0;
+      const rootLen = await page.evaluate(() => (document.querySelector('#root')?.innerHTML || '').trim().length);
+      const themeTokensOk = await page.evaluate(() => {
+        const cs = getComputedStyle(document.documentElement);
+        return Boolean(cs.getPropertyValue('--primary') || cs.getPropertyValue('--surface') || document.body?.dataset?.theme || document.querySelector('#root')?.children.length);
+      });
+      assertions.push({
+        name: 'V17.StorefrontHttpOk',
+        passed: httpStatus >= 200 && httpStatus < 400 && rootLen > 50,
+        expected: 'HTTP 2xx/3xx and non-empty rendered React root',
+        actual: `HTTP ${httpStatus}, rootLen=${rootLen}`
+      });
+      assertions.push({
+        name: 'V17.MultiThemeTokensRendered',
+        passed: themeTokensOk && pageErrors.length === 0,
+        expected: 'Theme tokens / root rendered with 0 page errors',
+        actual: `themeTokensOk=${themeTokensOk}, pageErrors=${pageErrors.length}`
+      });
+
+      // Verify Daily Closing Blind Count route does not expose ExpectedCash label when open
+      const adminBase = args.adminUrl || url;
+      steps.push({ step: 'CHECK_V17_BLIND_COUNT', message: `Checking Blind Cash Count UI at ${adminBase}/admin/daily-closing` });
+      await page.goto(`${adminBase.replace(/\/$/, '')}/admin/daily-closing`, { waitUntil: 'domcontentloaded', timeout: timeoutMs });
+      await page.waitForTimeout(500);
+      const bodyText = await page.evaluate(() => document.body?.innerText || '');
+      const exposesExpectedOnOpen = bodyText.includes('Tiền mặt dự kiến trong két');
+      assertions.push({
+        name: 'V17.BlindCashCountHidesExpectedCash',
+        passed: !exposesExpectedOnOpen && pageErrors.length === 0,
+        expected: 'ExpectedCash card hidden on OPEN shift (Blind Count)',
+        actual: exposesExpectedOnOpen ? 'ExpectedCash label visible on screen!' : 'ExpectedCash properly masked'
+      });
+    } else if (scenario === 'erp-multiport-audit') {
       const ports = (args.ports || '4001,4002,4101,4102').split(',').map((x) => x.trim()).filter(Boolean);
       const baseHost = args.host || 'http://127.0.0.1';
       for (const port of ports) {

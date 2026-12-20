@@ -108,6 +108,7 @@ namespace PrintService.Controllers
 
         [HttpPost("templates/{sourceTemplateId:guid}/clone")]
         [Authorize(Policy = "staff.only")]
+        [RequireFeature("MODULE_PRINT_DESIGNER")]
         public async Task<IActionResult> CloneTemplate(Guid sourceTemplateId, [FromBody] CloneTemplateRequest req)
         {
             var orgId = RequireOrgId();
@@ -134,6 +135,7 @@ namespace PrintService.Controllers
 
         [HttpPost("templates/{templateId:guid}/drafts")]
         [Authorize(Policy = "staff.only")]
+        [RequireFeature("MODULE_PRINT_DESIGNER")]
         public async Task<IActionResult> CreateDraftVersion(Guid templateId, [FromBody] CreateDraftVersionRequest? req)
         {
             var orgId = RequireOrgId();
@@ -148,6 +150,7 @@ namespace PrintService.Controllers
 
         [HttpPut("templates/{templateId:guid}/versions/{versionId:guid}")]
         [Authorize(Policy = "staff.only")]
+        [RequireFeature("MODULE_PRINT_DESIGNER")]
         public async Task<IActionResult> SaveDraftVersion(
             Guid templateId, Guid versionId, [FromBody] SaveDraftVersionRequest req)
         {
@@ -163,6 +166,7 @@ namespace PrintService.Controllers
 
         [HttpPost("templates/{templateId:guid}/versions/{versionId:guid}/publish")]
         [Authorize(Policy = "staff.only")]
+        [RequireFeature("MODULE_PRINT_DESIGNER")]
         public async Task<IActionResult> PublishVersion(
             Guid templateId, Guid versionId, [FromBody] PublishVersionRequest? req)
         {

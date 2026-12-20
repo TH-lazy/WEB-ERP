@@ -21,8 +21,9 @@ export function resolveStaticTerminologyDictionary(industryCode) {
 }
 
 export function TerminologyProvider({ children }) {
-  const { activeOrg, activeOrgId } = useTenantAuth();
+  const { activeOrg, activeOrgId, portalMode } = useTenantAuth();
   const industryCode = activeOrg?.primaryIndustryCode || '';
+  const isPlatformMode = portalMode === 'PLATFORM';
   const [serverDict, setServerDict] = useState({});
   const [loadedKey, setLoadedKey] = useState('');
 
@@ -42,6 +43,7 @@ export function TerminologyProvider({ children }) {
   }, [activeOrgId, industryCode]);
 
   useEffect(() => {
+    if (isPlatformMode) return undefined;
     let alive = true;
     terminologyService
       .getEffective({
@@ -61,7 +63,7 @@ export function TerminologyProvider({ children }) {
     return () => {
       alive = false;
     };
-  }, [activeOrgId, industryCode]);
+  }, [activeOrgId, industryCode, isPlatformMode]);
 
   const effectiveDictionary = useMemo(() => {
     const base = resolveStaticTerminologyDictionary(industryCode);

@@ -5,8 +5,6 @@ SQL/
 *.mdf
 *.ldf
 
-# GitHub Actions workflows (excluded for OAuth push without workflow scope)
-.github/workflows/
 
 # Local AI agent tooling, skills, governance & session scratch files
 .agent/
@@ -27,10 +25,20 @@ docs/Cauhoi_PV.txt
 docs/ERP_ELITE_Cam_Nang_Phong_Van_Microservices.docx
 docs/doc.docx
 docs/superpowers/
+API/INVENTORY_SERVICE/MucTieu.txt
+API/INVENTORY_SERVICE/Notes.txt
+WEB/CauTrucWeb.txt
 
 # Internal AI/QA handoff packages & point-in-time raw defect/audit logs
 docs/QA02_PROJECT_ANALYSIS_REPORT.md
 docs/*_HANDOFF.md
+# Live QA review packages depend on local evidence; retain all three formats locally.
+docs/ERP_ELITE_Bao_Cao_Loi_Va_De_Xuat_Gui_DEV_2026.md
+docs/ERP_ELITE_Bao_Cao_Loi_Va_De_Xuat_Gui_DEV_2026.docx
+docs/ERP_ELITE_Bao_Cao_Loi_Va_De_Xuat_Gui_DEV_2026.pdf
+docs/ERP_ELITE_Danh_Gia_Chuc_Nang_Va_Huong_Dan_E2E_2026.md
+docs/ERP_ELITE_Danh_Gia_Chuc_Nang_Va_Huong_Dan_E2E_2026.docx
+docs/ERP_ELITE_Danh_Gia_Chuc_Nang_Va_Huong_Dan_E2E_2026.pdf
 QA/BUG_REGISTER.md
 QA/PRODUCTION_READINESS.md
 QA/SECURITY_TEST_MATRIX.md
@@ -42,6 +50,10 @@ docs/ERP_ELITE_Ho_So_Kien_Truc_Va_Nghiep_Vu_Toan_Dien_V6_2.docx
 docs/ERP_ELITE_Tai_Lieu_Phan_Tich_Nghiep_Vu_BA.docx
 docs/ERP_ELITE_Thiet_Ke_Giai_Doan_Tiep_Theo.docx
 docs/database/reports/DATABASE_ARCHITECTURE_AND_DESIGN_SPECIFICATION.docx
+
+# Superseded V10.1 exports; retain the versioned Markdown and screenshots.
+docs/ERP_ELITE_Huong_Dan_Su_Dung_V10_1.docx
+docs/ERP_ELITE_Huong_Dan_Su_Dung_V10_1.pdf
 
 # Local auto-deploy hash state cache
 .deploy-state.json

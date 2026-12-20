@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { BookOpen, Calculator, CheckCircle2, Plus, RefreshCw, Scale, Trash2, TrendingUp } from 'lucide-react';
+import { BookOpen, Calculator, CheckCircle2, Landmark, Lock, Plus, RefreshCw, Scale, Trash2, TrendingUp, Wallet } from 'lucide-react';
 import { useTenantAuth } from '../../../context/TenantAuthContext';
 import { accountingService } from '../../../services/accountingService';
+import { v17Service } from '../../../services/v17Service';
 import { toSafeArray } from '../../../utils/safeStorage';
 
 const fmtVnd = (v) => `${Number(v || 0).toLocaleString('vi-VN')} ₫`;
@@ -18,6 +19,15 @@ function AccountingLedger() {
   const [journals, setJournals] = useState([]);
   const [trialBalance, setTrialBalance] = useState([]);
   const [pnl, setPnl] = useState(null);
+  // V17.0 & V19.0 VAS Accounting: Sổ quỹ OPEX, Khóa kỳ kế toán, Bảng Cân đối & Lưu chuyển tiền tệ
+  const [cashVouchers, setCashVouchers] = useState([]);
+  const [periods, setPeriods] = useState([]);
+  const [balanceSheet, setBalanceSheet] = useState([]);
+  const [cashFlow, setCashFlow] = useState([]);
+  const [fxRates, setFxRates] = useState([]);
+  const [fxForm, setFxForm] = useState({ currencyCode: 'USD', buyRate: 25200, sellRate: 25500, midRate: 25350, sourceName: 'VCB' });
+  const [voucherForm, setVoucherForm] = useState({ voucherType: 'PAYMENT', paymentChannel: 'CASH', counterAccountCode: '642', categoryCode: 'RENT', amount: 5000000, counterpartyName: '', description: '' });
+  const [periodForm, setPeriodForm] = useState({ periodYear: new Date().getFullYear(), periodMonth: new Date().getMonth() + 1, status: 'CLOSED', notes: '' });
 
   const [showModal, setShowModal] = useState(false);
   const [description, setDescription] = useState('');
@@ -32,17 +42,27 @@ function AccountingLedger() {
     setError('');
     try {
       const orgId = activeOrg?.organizationId;
-      const [accRes, jRes, tbRes, pnlRes] = await Promise.all([
+      const [accRes, jRes, tbRes, pnlRes, cvRes, perRes, bsRes, cfRes, fxRes] = await Promise.all([
         accountingService.getAccounts(),
         accountingService.getJournals({ organizationId: orgId, page: 1, pageSize: 30 }),
         accountingService.getTrialBalance({ organizationId: orgId, days }),
         accountingService.getIncomeStatement({ organizationId: orgId, days }),
+        v17Service.getCashVouchers('', 1, 25).catch(() => null),
+        v17Service.getAccountingPeriods().catch(() => null),
+        v17Service.getBalanceSheet().catch(() => null),
+        accountingService.getCashFlowDirect({ days }).catch(() => null),
+        accountingService.getExchangeRates().catch(() => null),
       ]);
       setAccounts(toSafeArray(accRes?.data ?? accRes));
       const jData = jRes?.data || jRes || {};
       setJournals(toSafeArray(jData?.items));
       setTrialBalance(toSafeArray(tbRes?.data ?? tbRes));
       setPnl(pnlRes?.data || pnlRes || null);
+      setCashVouchers(toSafeArray(cvRes?.data?.items || cvRes?.data?.Items));
+      setPeriods(toSafeArray(perRes?.data));
+      setBalanceSheet(toSafeArray(bsRes?.data));
+      setCashFlow(toSafeArray(cfRes?.data));
+      setFxRates(toSafeArray(fxRes?.data));
     } catch (err) {
       setError(err?.message || 'Không tải được dữ liệu Sổ cái Kế toán (AccountingService :5108).');
     } finally {
@@ -85,6 +105,103 @@ function AccountingLedger() {
       loadData();
     } catch (err) {
       setError(err?.message || 'Lỗi ghi sổ bút toán kép.');
+    }
+  };
+
+  const handleCreateCashVoucher = async (e) => {
+    e.preventDefault();
+    setError('');
+    setNotice('');
+    try {
+      await v17Service.createCashVoucher({ ...voucherForm, amount: Number(voucherForm.amount) || 0 });
+      setNotice('Đã lập Phiếu Thu/Chi OPEX và tự động hạch toán sổ cái kép.');
+      setVoucherForm((prev) => ({ ...prev, description: '', counterpartyName: '' }));
+      loadData();
+    } catch (err) {
+      setError(err?.message || 'Không thể lập phiếu thu/chi (kiểm tra trạng thái khóa kỳ kế toán).');
+    }
+  };
+
+  const handleSetPeriodStatus = async (e) => {
+    e.preventDefault();
+    setError('');
+    setNotice('');
+    try {
+      await v17Service.setAccountingPeriodStatus({
+        periodYear: Number(periodForm.periodYear),
+        periodMonth: Number(periodForm.periodMonth),
+        status: periodForm.status,
+        notes: periodForm.notes,
+      });
+      setNotice(`Đã cập nhật trạng thái kỳ ${periodForm.periodMonth}/${periodForm.periodYear} -> ${periodForm.status}.`);
+      loadData();
+    } catch (err) {
+      setError(err?.message || 'Không thể cập nhật kỳ kế toán.');
+    }
+  };
+
+  const handleAutoClose911 = async () => {
+    setError('');
+    setNotice('');
+    try {
+      await accountingService.autoClosePeriod911({
+        periodYear: Number(periodForm.periodYear),
+        periodMonth: Number(periodForm.periodMonth),
+      });
+      setNotice(`Đã chạy kết chuyển tự động TK 911 -> 421 cho kỳ ${periodForm.periodMonth}/${periodForm.periodYear}.`);
+      loadData();
+    } catch (err) {
+      setError(err?.message || 'Không thể kết chuyển tự động TK 911.');
+    }
+  };
+
+  const handleVoidJournal = async (je) => {
+    setError('');
+    setNotice('');
+    try {
+      await accountingService.voidJournalReverse(je.journalEntryId, {
+        reason: `Đảo bút toán ${je.entryNo} theo yêu cầu kế toán`,
+      });
+      setNotice(`Đã lập bút toán đảo cho ${je.entryNo}.`);
+      loadData();
+    } catch (err) {
+      setError(err?.message || 'Không thể đảo bút toán (kiểm tra trạng thái kỳ hoặc bút toán đã đảo).');
+    }
+  };
+
+  const handleUpsertFxRate = async (e) => {
+    e.preventDefault();
+    setError('');
+    setNotice('');
+    try {
+      await accountingService.upsertExchangeRate({
+        currencyCode: fxForm.currencyCode,
+        buyRate: Number(fxForm.buyRate),
+        sellRate: Number(fxForm.sellRate),
+        midRate: Number(fxForm.midRate),
+        sourceName: fxForm.sourceName,
+      });
+      setNotice(`Đã cập nhật tỷ giá ${fxForm.currencyCode}/VND.`);
+      loadData();
+    } catch (err) {
+      setError(err?.message || 'Không thể lưu tỷ giá hối đoái.');
+    }
+  };
+
+  const handleRunFxReval = async () => {
+    setError('');
+    setNotice('');
+    try {
+      await accountingService.runFxRevaluation({
+        periodYear: Number(periodForm.periodYear),
+        periodMonth: Number(periodForm.periodMonth),
+        currencyCode: fxForm.currencyCode,
+        closingRate: Number(fxForm.midRate),
+      });
+      setNotice(`Đã đánh giá lại chênh lệch tỷ giá cuối kỳ (TK 413) cho ${fxForm.currencyCode}.`);
+      loadData();
+    } catch (err) {
+      setError(err?.message || 'Không thể đánh giá lại tỷ giá cuối kỳ.');
     }
   };
 
@@ -152,6 +269,21 @@ function AccountingLedger() {
         <button type="button" className={activeTab === 'pnl' ? 'btn-primary' : 'btn-outline'} onClick={() => setActiveTab('pnl')}>
           <TrendingUp size={15} /> Báo cáo Kết quả Kinh doanh (P&amp;L)
         </button>
+        <button type="button" className={activeTab === 'cashbook' ? 'btn-primary' : 'btn-outline'} onClick={() => setActiveTab('cashbook')}>
+          <Wallet size={15} /> Sổ Quỹ &amp; Phiếu Thu/Chi OPEX ({cashVouchers.length})
+        </button>
+        <button type="button" className={activeTab === 'balance' ? 'btn-primary' : 'btn-outline'} onClick={() => setActiveTab('balance')}>
+          <Landmark size={15} /> Bảng Cân đối Kế toán
+        </button>
+        <button type="button" className={activeTab === 'cashflow' ? 'btn-primary' : 'btn-outline'} onClick={() => setActiveTab('cashflow')}>
+          <Calculator size={15} /> Lưu chuyển Tiền tệ (Trực tiếp)
+        </button>
+        <button type="button" className={activeTab === 'periods' ? 'btn-primary' : 'btn-outline'} onClick={() => setActiveTab('periods')}>
+          <Lock size={15} /> Khóa Kỳ &amp; Kết chuyển 911 ({periods.length})
+        </button>
+        <button type="button" className={activeTab === 'fx' ? 'btn-primary' : 'btn-outline'} onClick={() => setActiveTab('fx')}>
+          <Scale size={15} /> Tỷ giá &amp; Đánh giá lại Ngoại tệ ({fxRates.length})
+        </button>
       </div>
 
       {activeTab === 'journals' && (
@@ -173,6 +305,11 @@ function AccountingLedger() {
                     <div style={{ color: 'var(--success, #16a34a)', fontWeight: 600 }}>
                       <CheckCircle2 size={13} style={{ verticalAlign: 'middle' }} /> Cân đối Nợ/Có: {fmtVnd(je.totalDebit)}
                     </div>
+                    {je.sourceType !== 'VOID_REVERSAL' && (
+                      <button type="button" className="btn-outline" style={{ marginTop: 4, padding: '0.2rem 0.5rem', fontSize: '0.75rem' }} onClick={() => handleVoidJournal(je)}>
+                        Đảo bút toán
+                      </button>
+                    )}
                   </div>
                 </div>
                 <table className="data-table" style={{ width: '100%' }}>
@@ -246,11 +383,178 @@ function AccountingLedger() {
               <tr style={{ fontWeight: 700 }}><td>3. Doanh thu thuần về bán hàng (1 - 2)</td><td style={{ textAlign: 'right', fontFamily: 'var(--font-mono)' }}>{fmtVnd(pnl.NetRevenue ?? pnl.netRevenue)}</td></tr>
               <tr><td>4. Giá vốn hàng bán thực tế — Exact COGS (TK 632)</td><td style={{ textAlign: 'right', fontFamily: 'var(--font-mono)', color: '#d97706' }}>- {fmtVnd(pnl.CostOfGoodsSold ?? pnl.costOfGoodsSold)}</td></tr>
               <tr style={{ fontWeight: 700 }}><td>5. Lợi nhuận gộp (3 - 4) — Biên {pnl.GrossMarginPercent ?? pnl.grossMarginPercent ?? 0}%</td><td style={{ textAlign: 'right', fontFamily: 'var(--font-mono)', color: '#0d7377' }}>{fmtVnd(pnl.GrossProfit ?? pnl.grossProfit)}</td></tr>
-              <tr><td>6. Chi phí bán hàng (TK 641)</td><td style={{ textAlign: 'right', fontFamily: 'var(--font-mono)' }}>- {fmtVnd(pnl.SellingExpenses ?? pnl.sellingExpenses)}</td></tr>
-              <tr><td>7. Chi phí quản lý doanh nghiệp (TK 642)</td><td style={{ textAlign: 'right', fontFamily: 'var(--font-mono)' }}>- {fmtVnd(pnl.AdminExpenses ?? pnl.adminExpenses)}</td></tr>
-              <tr style={{ fontWeight: 800, fontSize: '1.05rem' }}><td>8. Lợi nhuận thuần trước thuế (5 - 6 - 7)</td><td style={{ textAlign: 'right', fontFamily: 'var(--font-mono)', color: '#16a34a' }}>{fmtVnd(pnl.NetProfit ?? pnl.netProfit)}</td></tr>
+              <tr><td>6. Chi phí bán hàng (TK 641)</td><td style={{ textAlign: 'right', fontFamily: 'var(--font-mono)' }}>- {fmtVnd(pnl.SellingExpense ?? pnl.sellingExpense ?? pnl.SellingExpenses ?? pnl.sellingExpenses)}</td></tr>
+              <tr><td>7. Chi phí quản lý doanh nghiệp (TK 642)</td><td style={{ textAlign: 'right', fontFamily: 'var(--font-mono)' }}>- {fmtVnd(pnl.AdminExpense ?? pnl.adminExpense ?? pnl.AdminExpenses ?? pnl.adminExpenses)}</td></tr>
+              <tr style={{ fontWeight: 800, fontSize: '1.05rem' }}><td>8. Lợi nhuận thuần thực tế (5 - 6 - 7 + 711 - 811)</td><td style={{ textAlign: 'right', fontFamily: 'var(--font-mono)', color: '#16a34a' }}>{fmtVnd(pnl.NetProfit ?? pnl.netProfit)}</td></tr>
             </tbody>
           </table>
+        </div>
+      )}
+
+      {activeTab === 'cashbook' && (
+        <div style={{ display: 'grid', gap: '1rem' }}>
+          <form className="card" onSubmit={handleCreateCashVoucher} style={{ padding: '1rem', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: '0.75rem', alignItems: 'end' }}>
+            <div className="input-field"><label>Loại phiếu</label>
+              <select value={voucherForm.voucherType} onChange={(e) => setVoucherForm({ ...voucherForm, voucherType: e.target.value })}>
+                <option value="PAYMENT">Phiếu Chi OPEX (PC)</option>
+                <option value="RECEIPT">Phiếu Thu (PT)</option>
+              </select>
+            </div>
+            <div className="input-field"><label>Kênh quỹ</label>
+              <select value={voucherForm.paymentChannel} onChange={(e) => setVoucherForm({ ...voucherForm, paymentChannel: e.target.value })}>
+                <option value="CASH">Tiền mặt (TK 111)</option>
+                <option value="BANK">Ngân hàng (TK 112)</option>
+              </select>
+            </div>
+            <div className="input-field"><label>TK Đối ứng</label>
+              <select value={voucherForm.counterAccountCode} onChange={(e) => setVoucherForm({ ...voucherForm, counterAccountCode: e.target.value })}>
+                <option value="641">641 — Chi phí bán hàng / Marketing</option>
+                <option value="642">642 — Chi phí QLDN (Mặt bằng/Lương/Điện)</option>
+                <option value="811">811 — Chi phí khác</option>
+                <option value="711">711 — Thu nhập khác</option>
+                <option value="411">411 — Góp vốn CSH</option>
+              </select>
+            </div>
+            <div className="input-field"><label>Số tiền (₫) *</label><input type="number" min="1" required value={voucherForm.amount} onChange={(e) => setVoucherForm({ ...voucherForm, amount: e.target.value })} /></div>
+            <div className="input-field"><label>Diễn giải *</label><input required value={voucherForm.description} onChange={(e) => setVoucherForm({ ...voucherForm, description: e.target.value })} placeholder="VD: Tiền thuê mặt bằng tháng 12" /></div>
+            <button type="submit" className="btn-primary"><Plus size={15} /> Lập &amp; Ghi sổ</button>
+          </form>
+          <div className="card" style={{ padding: '1rem', overflowX: 'auto' }}>
+            <table className="data-table">
+              <thead><tr><th>Số phiếu</th><th>Loại</th><th>Ngày</th><th>Quỹ</th><th>TK Đối ứng</th><th>Diễn giải</th><th className="num-cell">Số tiền</th></tr></thead>
+              <tbody>
+                {cashVouchers.map((v) => (
+                  <tr key={v.VoucherId || v.voucherId}>
+                    <td><strong>{v.VoucherNo || v.voucherNo}</strong></td>
+                    <td><span className={`badge ${(v.VoucherType || v.voucherType) === 'RECEIPT' ? 'badge-success' : 'badge-warning'}`}>{v.VoucherType || v.voucherType}</span></td>
+                    <td>{String(v.VoucherDate || v.voucherDate || '').slice(0, 10)}</td>
+                    <td>{v.PaymentChannel || v.paymentChannel}</td>
+                    <td>{v.CounterAccountCode || v.counterAccountCode}</td>
+                    <td>{v.Description || v.description}</td>
+                    <td className="num-cell"><strong>{fmtVnd(v.Amount ?? v.amount)}</strong></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {activeTab === 'balance' && (
+        <div className="card" style={{ padding: '1rem', overflowX: 'auto', maxWidth: 800 }}>
+          <h3 style={{ marginTop: 0 }}>Bảng Cân đối Kế toán (Balance Sheet — Tài sản · Nợ phải trả · Vốn CSH)</h3>
+          <table className="data-table">
+            <thead><tr><th>Nhóm</th><th>Tài khoản</th><th>Tên tài khoản</th><th className="num-cell">Số dư cuối kỳ</th></tr></thead>
+            <tbody>
+              {balanceSheet.map((b) => (
+                <tr key={b.AccountCode || b.accountCode}>
+                  <td><span className="badge badge-info">{b.AccountType || b.accountType}</span></td>
+                  <td><code>{b.AccountCode || b.accountCode}</code></td>
+                  <td>{b.AccountName || b.accountName}</td>
+                  <td className="num-cell"><strong>{fmtVnd(b.EndingBalance ?? b.endingBalance)}</strong></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {activeTab === 'cashflow' && (
+        <div className="card" style={{ padding: '1rem', overflowX: 'auto', maxWidth: 860 }}>
+          <h3 style={{ marginTop: 0 }}>Báo cáo Lưu chuyển Tiền tệ (Phương pháp Trực tiếp — TK 111/112)</h3>
+          <table className="data-table">
+            <thead>
+              <tr>
+                <th>Nhóm dòng tiền</th>
+                <th>Tài khoản tiền</th>
+                <th className="num-cell">Tiền thu vào</th>
+                <th className="num-cell">Tiền chi ra</th>
+                <th className="num-cell">Lưu chuyển thuần</th>
+              </tr>
+            </thead>
+            <tbody>
+              {cashFlow.length === 0 ? (
+                <tr><td colSpan={5} className="text-muted">Chưa có phát sinh dòng tiền trong giai đoạn đã chọn.</td></tr>
+              ) : (
+                cashFlow.map((row, idx) => (
+                  <tr key={`${row.CashFlowSection || row.cashFlowSection}-${row.CashAccountCode || row.cashAccountCode}-${idx}`}>
+                    <td><span className="badge badge-primary">{row.CashFlowSection || row.cashFlowSection}</span></td>
+                    <td><code>{row.CashAccountCode || row.cashAccountCode}</code></td>
+                    <td className="num-cell">{fmtVnd(row.CashInflow ?? row.cashInflow)}</td>
+                    <td className="num-cell">{fmtVnd(row.CashOutflow ?? row.cashOutflow)}</td>
+                    <td className="num-cell"><strong>{fmtVnd(row.NetCashFlow ?? row.netCashFlow)}</strong></td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {activeTab === 'periods' && (
+        <div style={{ display: 'grid', gap: '1rem', maxWidth: 820 }}>
+          <form className="card" onSubmit={handleSetPeriodStatus} style={{ padding: '1rem', display: 'grid', gridTemplateColumns: '100px 100px 140px 1fr auto auto', gap: 8, alignItems: 'end' }}>
+            <div className="input-field"><label>Năm</label><input type="number" value={periodForm.periodYear} onChange={(e) => setPeriodForm({ ...periodForm, periodYear: e.target.value })} /></div>
+            <div className="input-field"><label>Tháng</label><input type="number" min="1" max="12" value={periodForm.periodMonth} onChange={(e) => setPeriodForm({ ...periodForm, periodMonth: e.target.value })} /></div>
+            <div className="input-field"><label>Trạng thái</label>
+              <select value={periodForm.status} onChange={(e) => setPeriodForm({ ...periodForm, status: e.target.value })}>
+                <option value="OPEN">OPEN (Mở sổ)</option>
+                <option value="CLOSED">CLOSED (Khóa tạm)</option>
+                <option value="LOCKED">LOCKED (Khóa cứng)</option>
+              </select>
+            </div>
+            <div className="input-field"><label>Ghi chú</label><input value={periodForm.notes} onChange={(e) => setPeriodForm({ ...periodForm, notes: e.target.value })} placeholder="Chốt sổ báo cáo thuế tháng" /></div>
+            <button type="submit" className="btn-primary"><Lock size={14} /> Cập nhật kỳ</button>
+            <button type="button" className="btn-outline" onClick={handleAutoClose911}><Calculator size={14} /> Kết chuyển 911</button>
+          </form>
+          <div className="card" style={{ padding: '1rem', overflowX: 'auto' }}>
+            <table className="data-table">
+              <thead><tr><th>Kỳ kế toán</th><th>Trạng thái</th><th>Người khóa</th><th>Ghi chú</th></tr></thead>
+              <tbody>
+                {periods.map((p) => (
+                  <tr key={p.PeriodId || p.periodId}>
+                    <td><strong>Tháng {p.PeriodMonth ?? p.periodMonth}/{p.PeriodYear ?? p.periodYear}</strong></td>
+                    <td><span className={`badge ${(p.Status || p.status) === 'OPEN' ? 'badge-success' : 'badge-danger'}`}>{p.Status || p.status}</span></td>
+                    <td>{p.ClosedBy || p.closedBy || '—'}</td>
+                    <td>{p.Notes || p.notes || '—'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {activeTab === 'fx' && (
+        <div style={{ display: 'grid', gap: '1rem', maxWidth: 860 }}>
+          <form className="card" onSubmit={handleUpsertFxRate} style={{ padding: '1rem', display: 'grid', gridTemplateColumns: '90px 130px 130px 130px 1fr auto auto', gap: 8, alignItems: 'end' }}>
+            <div className="input-field"><label>Ngoại tệ</label><input maxLength={3} value={fxForm.currencyCode} onChange={(e) => setFxForm({ ...fxForm, currencyCode: e.target.value.toUpperCase() })} /></div>
+            <div className="input-field"><label>Tỷ giá Mua</label><input type="number" step="0.01" value={fxForm.buyRate} onChange={(e) => setFxForm({ ...fxForm, buyRate: e.target.value })} /></div>
+            <div className="input-field"><label>Tỷ giá Bán</label><input type="number" step="0.01" value={fxForm.sellRate} onChange={(e) => setFxForm({ ...fxForm, sellRate: e.target.value })} /></div>
+            <div className="input-field"><label>Tỷ giá Trung tâm</label><input type="number" step="0.01" value={fxForm.midRate} onChange={(e) => setFxForm({ ...fxForm, midRate: e.target.value })} /></div>
+            <div className="input-field"><label>Nguồn</label><input value={fxForm.sourceName} onChange={(e) => setFxForm({ ...fxForm, sourceName: e.target.value })} /></div>
+            <button type="submit" className="btn-primary">Lưu tỷ giá</button>
+            <button type="button" className="btn-outline" onClick={handleRunFxReval}>Đánh giá lại 413</button>
+          </form>
+          <div className="card" style={{ padding: '1rem', overflowX: 'auto' }}>
+            <table className="data-table">
+              <thead><tr><th>Ngày</th><th>Mã tiền tệ</th><th className="num-cell">Mua</th><th className="num-cell">Bán</th><th className="num-cell">Trung tâm</th><th>Nguồn</th></tr></thead>
+              <tbody>
+                {fxRates.length === 0 ? (
+                  <tr><td colSpan={6} className="text-muted">Chưa có tỷ giá ngoại tệ nào được cập nhật.</td></tr>
+                ) : fxRates.map((r) => (
+                  <tr key={r.ExchangeRateId || r.exchangeRateId}>
+                    <td>{String(r.RateDate || r.rateDate || '').slice(0, 10)}</td>
+                    <td><strong>{r.CurrencyCode || r.currencyCode}/{r.BaseCurrency || r.baseCurrency || 'VND'}</strong></td>
+                    <td className="num-cell">{Number(r.BuyRate ?? r.buyRate).toLocaleString('vi-VN')}</td>
+                    <td className="num-cell">{Number(r.SellRate ?? r.sellRate).toLocaleString('vi-VN')}</td>
+                    <td className="num-cell"><strong>{Number(r.MidRate ?? r.midRate).toLocaleString('vi-VN')}</strong></td>
+                    <td>{r.SourceName || r.sourceName || '—'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </div>
       )}
 

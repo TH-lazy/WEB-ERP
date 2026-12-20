@@ -115,7 +115,11 @@ namespace AccountingService.Repositories
                     evt.OrganizationId,
                     evt.OrderNo,
                     evt.ShipmentNo,
-                    evt.CogsAmount
+                    evt.CogsAmount,
+                    evt.OrderGrandTotal,
+                    evt.OrderTaxAmount,
+                    evt.OrderPaidAmount,
+                    evt.IsFinalShipment
                 },
                 commandType: CommandType.StoredProcedure);
         }
@@ -153,6 +157,40 @@ namespace AccountingService.Repositories
                     evt.ReturnedCogsAmount,
                     evt.RestockType,
                     evt.RefundMethod
+                },
+                commandType: CommandType.StoredProcedure);
+        }
+
+        public async Task<dynamic?> HandlePurchaseReturnEventAsync(AccountingPurchaseReturnEvent evt)
+        {
+            using var conn = _db.CreateConnection();
+            return await conn.QueryFirstOrDefaultAsync<dynamic>(
+                "acc.usp_Event_PostPurchaseReturn",
+                new
+                {
+                    evt.MessageId,
+                    evt.OrganizationId,
+                    evt.ReturnNo,
+                    evt.InventoryAmount,
+                    evt.VatAmount,
+                    evt.EntryDate
+                },
+                commandType: CommandType.StoredProcedure);
+        }
+
+        public async Task<dynamic?> HandleLandedCostEventAsync(AccountingLandedCostEvent evt)
+        {
+            using var conn = _db.CreateConnection();
+            return await conn.QueryFirstOrDefaultAsync<dynamic>(
+                "acc.usp_Event_PostLandedCost",
+                new
+                {
+                    evt.MessageId,
+                    evt.OrganizationId,
+                    evt.ReferenceNo,
+                    evt.TotalCostAmount,
+                    evt.CreditAccountCode,
+                    evt.EntryDate
                 },
                 commandType: CommandType.StoredProcedure);
         }

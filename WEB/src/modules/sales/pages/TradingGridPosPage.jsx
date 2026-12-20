@@ -536,6 +536,7 @@ export default function TradingGridPosPage() {
 
   return (
     <div className={`tg-workspace ${isFullscreen ? 'tg-workspace--fullscreen' : ''}`}>
+      <h1 className="sr-only">Giao dịch Mua bán Dạng lưới (Trading Grid POS) — {activeOrg?.organizationName || 'ERP ELITE'}</h1>
       {/* 1. TOP COMMAND RIBBON */}
       <div className="tg-ribbon">
         <div className="tg-ribbon__group">

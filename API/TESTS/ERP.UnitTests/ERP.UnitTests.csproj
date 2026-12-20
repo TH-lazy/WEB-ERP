@@ -23,6 +23,8 @@
     <ProjectReference Include="..\..\PRODUCT_SERVICE\ProductService\ProductService.csproj" />
     <ProjectReference Include="..\..\INVENTORY_SERVICE\InventoryService\InventoryService.csproj" />
     <ProjectReference Include="..\..\PRINT_SERVICE\PrintService\PrintService.csproj" />
+    <ProjectReference Include="..\..\PURCHASE_SERVICE\PurchaseService\PurchaseService.csproj" />
+    <ProjectReference Include="..\..\CRM_SERVICE\CrmService\CrmService.csproj" />
   </ItemGroup>
 
 </Project>

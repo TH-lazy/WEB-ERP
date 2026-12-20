@@ -552,5 +552,50 @@ namespace OrderService.Repositories
 
             return new { kpi, trend, byChannel, topProfitSkus, lossOrLowMarginSkus };
         }
+
+        public async Task SagaStartAsync(Guid sagaId, Guid orgId, string sagaType, string correlationRef, string? payloadJson = null)
+        {
+            using var conn = _db.CreateConnection();
+            await conn.ExecuteAsync(
+                "ord.usp_Saga_Start",
+                new { SagaId = sagaId, OrganizationId = orgId, SagaType = sagaType, CorrelationRef = correlationRef, PayloadJson = payloadJson },
+                commandType: CommandType.StoredProcedure);
+        }
+
+        public async Task SagaAdvanceAsync(Guid sagaId, string currentStep)
+        {
+            using var conn = _db.CreateConnection();
+            await conn.ExecuteAsync(
+                "ord.usp_Saga_Advance",
+                new { SagaId = sagaId, CurrentStep = currentStep },
+                commandType: CommandType.StoredProcedure);
+        }
+
+        public async Task SagaMarkCompensatingAsync(Guid sagaId, string? lastError)
+        {
+            using var conn = _db.CreateConnection();
+            await conn.ExecuteAsync(
+                "ord.usp_Saga_MarkCompensating",
+                new { SagaId = sagaId, LastError = lastError },
+                commandType: CommandType.StoredProcedure);
+        }
+
+        public async Task SagaCompleteAsync(Guid sagaId, string finalStatus = "COMPLETED", string? lastError = null)
+        {
+            using var conn = _db.CreateConnection();
+            await conn.ExecuteAsync(
+                "ord.usp_Saga_Complete",
+                new { SagaId = sagaId, FinalStatus = finalStatus, LastError = lastError },
+                commandType: CommandType.StoredProcedure);
+        }
+
+        public async Task<int> ArchiveProcessedOutboxAsync(int retentionDays = 90, int batchSize = 1000)
+        {
+            using var conn = _db.CreateSystemConnection();
+            return await conn.QueryFirstOrDefaultAsync<int>(
+                "msg.usp_Outbox_ArchiveProcessed",
+                new { RetentionDays = retentionDays, BatchSize = batchSize },
+                commandType: CommandType.StoredProcedure);
+        }
     }
 }

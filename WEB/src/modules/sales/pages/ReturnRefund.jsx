@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import { AlertCircle, CheckCircle, RefreshCw, RotateCcw } from 'lucide-react';
 import { orderService } from '../../../services/orderService';
-import { SEED_ORDERS, formatVnd } from '../../../data/multiIndustrySeed';
+import { formatVnd } from '../../../data/multiIndustrySeed';
+import { normalizeLiveListResponse } from '../../../utils/v17UiGating';
 
 function ReturnRefund() {
   const [orders, setOrders] = useState([]);
@@ -15,10 +16,10 @@ function ReturnRefund() {
   const loadOrders = async () => {
     try {
       const paged = await orderService.getOrdersPaged({ page: 1, pageSize: 30 });
-      const list = Array.isArray(paged?.items) ? paged.items : [];
-      setOrders(list.length > 0 ? list : SEED_ORDERS);
-    } catch {
-      setOrders(SEED_ORDERS);
+      setOrders(normalizeLiveListResponse(paged?.items));
+    } catch (err) {
+      setOrders([]);
+      setFeedback({ type: 'error', text: err?.message || 'Không thể tải danh sách đơn hàng từ OrderService.' });
     }
   };
 
