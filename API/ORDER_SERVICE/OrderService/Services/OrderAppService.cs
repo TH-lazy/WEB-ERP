@@ -813,8 +813,10 @@ namespace OrderService.Services
             var isCreditOrder = string.Equals(request.PreferredPaymentMethod, "CREDIT", StringComparison.OrdinalIgnoreCase)
                 || string.Equals(request.PreferredPaymentMethod, "DEBT", StringComparison.OrdinalIgnoreCase)
                 || string.Equals(request.PreferredPaymentMethod, "B2B_CREDIT", StringComparison.OrdinalIgnoreCase);
-            if (isCreditOrder && Guid.TryParse(request.CustomerRef, out var b2bCustomerId) && b2bCustomerId != Guid.Empty)
+            if (isCreditOrder)
             {
+                if (!Guid.TryParse(request.CustomerRef, out var b2bCustomerId) || b2bCustomerId == Guid.Empty)
+                    throw new BusinessException("Đơn công nợ phải có mã khách hàng hợp lệ để kiểm tra hạn mức.");
                 var projectedOrderTotal = computedLines.Where(l => !l.IsBuyback).Sum(l => l.NetLineTotal) + Math.Max(0m, request.ShippingFee);
                 await EnforceB2bCreditLimitAsync(request.OrganizationId, b2bCustomerId, projectedOrderTotal);
             }
@@ -1062,21 +1064,35 @@ namespace OrderService.Services
 
         private async Task EnforceB2bCreditLimitAsync(Guid organizationId, Guid customerId, decimal newOrderTotal)
         {
-            var crmClient = _httpFactory.CreateClient("CrmApi");
-            using var req = new HttpRequestMessage(HttpMethod.Get, $"/api/customers/{customerId}/credit-check?orderTotal={newOrderTotal.ToString(System.Globalization.CultureInfo.InvariantCulture)}");
+            try
+            {
+            var crmClient = _httpFactory.CreateClient("CrmInternalApi");
+            using var req = new HttpRequestMessage(HttpMethod.Get, $"/api/customers/internal/{customerId}/credit-check?orderTotal={newOrderTotal.ToString(System.Globalization.CultureInfo.InvariantCulture)}");
             req.Headers.TryAddWithoutValidation("X-Organization-Id", organizationId.ToString());
             using var res = await crmClient.SendAsync(req);
-            if (!res.IsSuccessStatusCode) return;
+            if (!res.IsSuccessStatusCode)
+                throw new ServiceUnavailableException("Không xác minh được hạn mức từ CRM; đơn công nợ chưa được phép giữ kho.");
 
             var json = await res.Content.ReadAsStringAsync();
             using var doc = JsonDocument.Parse(string.IsNullOrWhiteSpace(json) ? "{}" : json);
+            if (doc.RootElement.ValueKind != JsonValueKind.Object)
+                throw new ServiceUnavailableException("Phản hồi kiểm tra hạn mức CRM không hợp lệ.");
             var root = doc.RootElement.TryGetProperty("data", out var dataEl) ? dataEl : doc.RootElement;
-            if (root.ValueKind != JsonValueKind.Object) return;
-
-            decimal creditLimit = root.TryGetProperty("CreditLimit", out var cl) || root.TryGetProperty("creditLimit", out cl) ? cl.GetDecimal() : 0m;
-            decimal openDebt = root.TryGetProperty("OpenDebt", out var od) || root.TryGetProperty("openDebt", out od) ? od.GetDecimal() : 0m;
-            bool isFrozen = (root.TryGetProperty("IsCreditFrozen", out var fr) || root.TryGetProperty("isCreditFrozen", out fr)) && fr.GetBoolean();
+            if (root.ValueKind != JsonValueKind.Object
+                || !(root.TryGetProperty("CreditLimit", out var cl) || root.TryGetProperty("creditLimit", out cl))
+                || cl.ValueKind != JsonValueKind.Number || !cl.TryGetDecimal(out var creditLimit)
+                || !(root.TryGetProperty("OpenDebt", out var od) || root.TryGetProperty("openDebt", out od))
+                || od.ValueKind != JsonValueKind.Number || !od.TryGetDecimal(out var openDebt)
+                || !(root.TryGetProperty("IsCreditFrozen", out var fr) || root.TryGetProperty("isCreditFrozen", out fr))
+                || fr.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+                throw new ServiceUnavailableException("CRM chưa trả đủ dữ liệu để kiểm tra hạn mức công nợ.");
+            bool isFrozen = fr.GetBoolean();
             EnsureCreditLimitAllowed(creditLimit, openDebt, newOrderTotal, isFrozen);
+            }
+            catch (Exception ex) when (ex is JsonException or InvalidOperationException or HttpRequestException or TaskCanceledException)
+            {
+                throw new ServiceUnavailableException("Không thể xác minh hạn mức CRM; vui lòng thử lại khi dịch vụ khả dụng.", ex);
+            }
         }
 
         public async Task<object> ConfirmAsync(Guid orderId, ConfirmOrderRequest request, string confirmedBy)

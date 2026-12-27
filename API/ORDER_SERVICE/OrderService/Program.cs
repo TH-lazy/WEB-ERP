@@ -71,6 +71,13 @@ builder.Services.AddHttpClient("CrmApi", c =>
 }).AddHttpMessageHandler<CorrelationIdDelegatingHandler>()
   .AddHttpMessageHandler<ResilientHttpDelegatingHandler>();
 
+builder.Services.AddHttpClient("CrmInternalApi", c =>
+{
+    c.BaseAddress = new Uri(crmUrl);
+    c.Timeout = TimeSpan.FromSeconds(10);
+}).AddHttpMessageHandler<InternalSystemAuthDelegatingHandler>()
+  .AddHttpMessageHandler<ResilientHttpDelegatingHandler>();
+
 var accountingUrl = builder.Configuration["Services:AccountingBaseUrl"] ?? "http://localhost:5108";
 builder.Services.AddHttpClient("AccountingApi", c =>
 {
@@ -86,6 +93,14 @@ builder.Services.AddHttpClient("PlatformApi", c =>
     c.Timeout = TimeSpan.FromSeconds(10);
 }).AddHttpMessageHandler<CorrelationIdDelegatingHandler>()
   .AddHttpMessageHandler<ResilientHttpDelegatingHandler>();
+
+builder.Services.AddHttpClient("MoMoApi", c =>
+{
+    c.Timeout = TimeSpan.FromSeconds(15);
+}).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler
+{
+    AllowAutoRedirect = false
+});
 
 // Dependency Injection (4-layer architecture)
 builder.Services.AddSingleton<OrderDbContext>();

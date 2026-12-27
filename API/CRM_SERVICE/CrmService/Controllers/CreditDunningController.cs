@@ -32,6 +32,14 @@ public sealed class CreditDunningController : ControllerBase
         return Ok(ApiResponse<object>.Ok(data ?? new { }, "Kiểm tra hạn mức tín dụng khách hàng thành công."));
     }
 
+    [HttpGet("internal/{customerId:guid}/credit-check")]
+    [Authorize(Policy = "internal.system")]
+    public async Task<IActionResult> CheckCreditInternal(Guid customerId, [FromQuery] decimal orderTotal = 0m)
+    {
+        var data = await _service.CheckCreditExposureAsync(RequireOrgId(), customerId, orderTotal);
+        return Ok(ApiResponse<object>.Ok(data ?? new { }));
+    }
+
     [HttpGet("reports/ar-aging")]
     [Authorize(Policy = "crm.debt.view")]
     public async Task<IActionResult> GetArAging([FromQuery] DateTime? asOfDate = null)

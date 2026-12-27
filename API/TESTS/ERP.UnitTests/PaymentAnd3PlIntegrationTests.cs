@@ -1,3 +1,6 @@
+using System.Net;
+using System.Text;
+using System.Text.Json;
 using ERP.BuildingBlocks.Integrations;
 using OrderService.Integrations;
 using Xunit;
@@ -7,20 +10,42 @@ namespace ERP.UnitTests;
 public class PaymentAnd3PlIntegrationTests
 {
     [Fact]
-    public void VnPayAndMoMo_CreateSignedCheckoutUrl_AndVerifyValidOrTamperedIpn()
+    public async Task VnPayAndMoMo_CreateSignedCheckoutUrl_AndVerifyValidOrTamperedIpn()
     {
         var req = new PaymentCheckoutInitRequest("MOMO", "ORD-2026-0099", 250_000m, "https://shop.erp-elite.vn/return", "127.0.0.1", "Thanh toan don ORD-2026-0099");
+        var settings = new MoMoSettings("MOMO_SANDBOX", "access-key", "secret-momo-key", "https://api.erp-elite.vn/api/payments/webhooks/momo", Sandbox: true);
+        var expectedRequestId = MoMoConnector.StableRequestId(req.OrderNo, req.AmountVnd);
+        using var handler = new StubHttpMessageHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent(JsonSerializer.Serialize(new
+            {
+                partnerCode = settings.PartnerCode,
+                orderId = req.OrderNo,
+                requestId = expectedRequestId,
+                amount = 250_000m,
+                resultCode = 0,
+                payUrl = "https://test-payment.momo.vn/v2/gateway/pay?t=mock"
+            }), Encoding.UTF8, "application/json")
+        });
+        using var http = new HttpClient(handler);
 
-        var momo = new MoMoConnector();
-        var momoRes = momo.CreatePaymentRequest(req, "MOMO_SANDBOX", "secret-momo-key", sandbox: true);
+        var momo = new MoMoConnector(http);
+        var momoRes = await momo.CreatePaymentRequestAsync(req, settings);
         Assert.Equal("MOMO", momoRes.Provider);
-        Assert.Contains("sandbox", momoRes.PaymentUrl, StringComparison.OrdinalIgnoreCase);
+        Assert.StartsWith("https://test-payment.momo.vn/v2/gateway/pay", momoRes.PaymentUrl, StringComparison.Ordinal);
         Assert.True(momo.VerifyIpnSignature("amount=250000&orderId=ORD-2026-0099&resultCode=0", MoMoConnector.ComputeHmacSha256Hex("amount=250000&orderId=ORD-2026-0099&resultCode=0", "secret-momo-key"), "secret-momo-key"));
         Assert.False(momo.VerifyIpnSignature("amount=250000&orderId=ORD-2026-0099&resultCode=0", "deadbeef", "secret-momo-key"));
+        Assert.False(momo.VerifyIpnSignature("amount=250000&orderId=ORD-2026-0099&resultCode=0", new string('0', 64), "secret-momo-key"));
 
         var vnpay = new VnPayConnector();
         var vnpRes = vnpay.CreatePaymentRequest(req with { Provider = "VNPAY" }, "TMN001", "vnp-hash-secret", sandbox: true);
         Assert.Contains("vnp_SecureHash=", vnpRes.PaymentUrl);
+    }
+
+    private sealed class StubHttpMessageHandler(Func<HttpRequestMessage, HttpResponseMessage> handler) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+            => Task.FromResult(handler(request));
     }
 
     [Fact]

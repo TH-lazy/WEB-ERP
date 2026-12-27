@@ -28,17 +28,20 @@ namespace OrderService.Controllers
         private readonly IConfiguration _config;
         private readonly TenantContext _tenant;
         private readonly IWebHostEnvironment _env;
+        private readonly IHttpClientFactory _httpFactory;
 
         public PaymentsController(
             PaymentAppService service,
             IConfiguration config,
             TenantContext tenant,
-            IWebHostEnvironment env)
+            IWebHostEnvironment env,
+            IHttpClientFactory httpFactory)
         {
             _service = service;
             _config = config;
             _tenant = tenant;
             _env = env;
+            _httpFactory = httpFactory;
         }
 
         /// <summary>
@@ -84,11 +87,8 @@ namespace OrderService.Controllers
 
             PaymentCheckoutInitResult result = provider switch
             {
-                "MOMO" => new MoMoConnector().CreatePaymentRequest(
-                    initReq,
-                    _config["PaymentGateway:MoMo:PartnerCode"] ?? (allowDevFallback ? "MOMO_SANDBOX" : throw new ServiceUnavailableException("Thiếu PaymentGateway:MoMo:PartnerCode.")),
-                    ResolveRequiredSecret("PaymentGateway:MoMo:SecretKey", "ERP_MOMO_SECRET_KEY"),
-                    isSandbox),
+                "MOMO" => await new MoMoConnector(_httpFactory.CreateClient("MoMoApi"))
+                    .CreatePaymentRequestAsync(initReq, MoMoSettings.FromConfiguration(_config), HttpContext.RequestAborted),
                 "VIETQR" => VietQrWebhookReconciler.CreateVietQrRequest(
                     initReq,
                     _config["PaymentGateway:VietQR:BankBin"] ?? (allowDevFallback ? "970436" : throw new ServiceUnavailableException("Thiếu PaymentGateway:VietQR:BankBin.")),
