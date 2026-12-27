@@ -7,8 +7,8 @@ using PurchaseService.Controllers;
 
 namespace PurchaseService.Services;
 
-public sealed record LandedCostInputLine(Guid VariantRef, string SkuCode, decimal Quantity, decimal UnitCost, string? WarehouseRef = null);
-public sealed record LandedCostAllocatedLine(Guid VariantRef, string SkuCode, decimal Quantity, decimal AllocatedAmount, decimal LandedCostPerUnit, string? WarehouseRef = null);
+public sealed record LandedCostInputLine(Guid VariantRef, string SkuCode, decimal Quantity, decimal UnitCost, string? WarehouseRef = null, string? SourceDocumentNo = null);
+public sealed record LandedCostAllocatedLine(Guid VariantRef, string SkuCode, decimal Quantity, decimal AllocatedAmount, decimal LandedCostPerUnit, string? WarehouseRef = null, string? SourceDocumentNo = null);
 
 public sealed record SupplierDebtSnapshot(Guid DebtId, DateTime? DueDate, decimal OriginalAmount, decimal PaidAmount);
 public sealed record DebtOffsetItem(Guid DebtId, decimal AppliedAmount, string NewStatus);
@@ -82,7 +82,7 @@ public sealed class PurchaseV17AppService
 
             allocatedRunning += allocAmount;
             var perUnit = Math.Round(allocAmount / line.Quantity, 4, MidpointRounding.AwayFromZero);
-            result.Add(new LandedCostAllocatedLine(line.VariantRef, line.SkuCode, line.Quantity, allocAmount, perUnit, line.WarehouseRef));
+            result.Add(new LandedCostAllocatedLine(line.VariantRef, line.SkuCode, line.Quantity, allocAmount, perUnit, line.WarehouseRef, line.SourceDocumentNo));
         }
 
         return result;
@@ -153,12 +153,11 @@ public sealed class PurchaseV17AppService
         if (organizationId == Guid.Empty)
             throw new BusinessException("Thiếu OrganizationId.");
 
-        // Ignore client-supplied allocation math if lines are provided; recompute deterministically server-side
-        if (req.Lines is { Count: > 0 })
-        {
-            var computed = ComputeServerSideLandedCostAllocation(req.TotalCostAmount, req.AllocationMethod, req.Lines);
-            req.AllocatedLinesJson = JsonSerializer.Serialize(computed);
-        }
+        if (req.Lines is not { Count: > 0 }
+            || req.Lines.Any(line => string.IsNullOrWhiteSpace(line.WarehouseRef) || string.IsNullOrWhiteSpace(line.SourceDocumentNo)))
+            throw new BusinessException("Mỗi dòng phân bổ cần có kho và số chứng từ nhập kho.");
+        var computed = ComputeServerSideLandedCostAllocation(req.TotalCostAmount, req.AllocationMethod, req.Lines);
+        req.AllocatedLinesJson = JsonSerializer.Serialize(computed);
 
         try
         {

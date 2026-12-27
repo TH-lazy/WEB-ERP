@@ -130,13 +130,14 @@ public sealed class PurchaseIntegrationInventoryRepository
             commandType: CommandType.StoredProcedure);
     }
 
-    public async Task<dynamic?> ApplyLandedCostAsync(Guid orgId, string warehouseRef, Guid variantRef, decimal landedCostPerUnit, string? sourceDocumentNo)
+    public async Task<dynamic?> ApplyLandedCostAsync(Guid messageId, Guid orgId, string warehouseRef, Guid variantRef, decimal landedCostPerUnit, string sourceDocumentNo)
     {
         using var conn = _db.CreateSystemConnection();
         return await conn.QueryFirstOrDefaultAsync<dynamic>(
             "inv.usp_CostLayer_ApplyLandedCost",
             new
             {
+                MessageId = messageId,
                 OrganizationId = orgId,
                 WarehouseRef = warehouseRef,
                 VariantRef = variantRef,

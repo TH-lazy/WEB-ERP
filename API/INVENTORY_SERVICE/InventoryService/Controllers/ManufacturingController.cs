@@ -29,11 +29,12 @@ public sealed class InternalPurchaseReturnIssueRequest
 
 public sealed class InternalApplyLandedCostRequest
 {
+    public Guid MessageId { get; set; }
     public Guid OrganizationId { get; set; }
     [Required] public string WarehouseRef { get; set; } = string.Empty;
     public Guid VariantRef { get; set; }
     [Range(0.0001, 100_000_000_000)] public decimal LandedCostPerUnit { get; set; }
-    public string? SourceDocumentNo { get; set; }
+    [Required] public string SourceDocumentNo { get; set; } = string.Empty;
 }
 
 [ApiController]
@@ -105,8 +106,9 @@ public sealed class ManufacturingController : ControllerBase
     [Authorize(Policy = "internal.system")]
     public async Task<IActionResult> IssuePurchaseReturnInternal([FromBody] InternalPurchaseReturnIssueRequest req)
     {
-        var msgId = req.MessageId == Guid.Empty ? Guid.NewGuid() : req.MessageId;
-        await _purInvRepo.IssuePurchaseReturnAsync(msgId, req.OrganizationId, req.ReturnNo, req.WarehouseRef, req.VariantRef, req.Qty);
+        if (req.MessageId == Guid.Empty)
+            throw new ERP.BuildingBlocks.Exceptions.BusinessException("Bắt buộc có MessageId ổn định để xử lý trả hàng nhà cung cấp.");
+        await _purInvRepo.IssuePurchaseReturnAsync(req.MessageId, req.OrganizationId, req.ReturnNo, req.WarehouseRef, req.VariantRef, req.Qty);
         return Ok(ApiResponse<object>.Ok(new { req.ReturnNo, req.VariantRef, req.Qty }, "Đã trừ tồn kho trả hàng NCC."));
     }
 
@@ -114,7 +116,9 @@ public sealed class ManufacturingController : ControllerBase
     [Authorize(Policy = "internal.system")]
     public async Task<IActionResult> ApplyLandedCostInternal([FromBody] InternalApplyLandedCostRequest req)
     {
-        var data = await _purInvRepo.ApplyLandedCostAsync(req.OrganizationId, req.WarehouseRef, req.VariantRef, req.LandedCostPerUnit, req.SourceDocumentNo);
+        if (req.MessageId == Guid.Empty || string.IsNullOrWhiteSpace(req.SourceDocumentNo))
+            throw new ERP.BuildingBlocks.Exceptions.BusinessException("Bắt buộc có MessageId và chứng từ nhập kho để phân bổ chi phí.");
+        var data = await _purInvRepo.ApplyLandedCostAsync(req.MessageId, req.OrganizationId, req.WarehouseRef, req.VariantRef, req.LandedCostPerUnit, req.SourceDocumentNo);
         return Ok(ApiResponse<object>.Ok(data ?? new { }, "Đã cộng phân bổ Landed Cost vào lớp giá vốn tồn kho."));
     }
 }

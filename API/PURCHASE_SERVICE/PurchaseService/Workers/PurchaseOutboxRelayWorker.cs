@@ -164,8 +164,10 @@ public sealed class PurchaseOutboxRelayWorker : BackgroundService
                     if (alDoc.RootElement.ValueKind == JsonValueKind.Array)
                     {
                         var invClient = httpFactory.CreateClient("InventoryInternalApi");
+                        var lineIndex = 0;
                         foreach (var item in alDoc.RootElement.EnumerateArray())
                         {
+                            lineIndex++;
                             Guid variantRef = Guid.Empty;
                             var hasVar = (item.TryGetProperty("VariantRef", out var vp) || item.TryGetProperty("variantRef", out vp))
                                 && Guid.TryParse(vp.GetString(), out variantRef);
@@ -176,12 +178,18 @@ public sealed class PurchaseOutboxRelayWorker : BackgroundService
                             {
                                 var whRef = (item.TryGetProperty("WarehouseRef", out var wp) || item.TryGetProperty("warehouseRef", out wp))
                                     ? wp.GetString() ?? "HCM-MAIN" : "HCM-MAIN";
+                                var sourceDocumentNo = (item.TryGetProperty("SourceDocumentNo", out var sp) || item.TryGetProperty("sourceDocumentNo", out sp))
+                                    ? sp.GetString() : null;
+                                if (string.IsNullOrWhiteSpace(sourceDocumentNo))
+                                    return (false, "Landed-cost line is missing its source receipt.");
                                 using var invRes = await invClient.PostAsJsonAsync("/api/manufacturing/internal/apply-landed-cost", new
                                 {
+                                    messageId = DeterministicGuid(messageId, lineIndex),
                                     organizationId = orgId,
                                     warehouseRef = whRef,
                                     variantRef,
-                                    landedCostPerUnit = perUnit
+                                    landedCostPerUnit = perUnit,
+                                    sourceDocumentNo
                                 }, ct);
                                 if (!invRes.IsSuccessStatusCode)
                                     return (false, $"Inventory apply-landed-cost HTTP {(int)invRes.StatusCode}");
@@ -189,7 +197,7 @@ public sealed class PurchaseOutboxRelayWorker : BackgroundService
                         }
                     }
                 }
-                catch (JsonException) { /* ignore */ }
+                catch (JsonException) { return (false, "Invalid landed-cost allocation JSON."); }
             }
 
             var accClient = httpFactory.CreateClient("AccountingInternalApi");
