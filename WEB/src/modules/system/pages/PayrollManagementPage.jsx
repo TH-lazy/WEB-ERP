@@ -10,7 +10,7 @@ function PayrollManagementPage() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
-  const [period, setPeriod] = useState({ periodYear: new Date().getFullYear(), periodMonth: new Date().getMonth() + 1, sampleBaseSalary: 20000000, dependentCount: 0 });
+  const [period, setPeriod] = useState({ periodYear: new Date().getFullYear(), periodMonth: new Date().getMonth() + 1, wageRegion: 1, sampleBaseSalary: 20000000, dependentCount: 0 });
 
   const loadRuns = useCallback(async () => {
     setLoading(true);
@@ -39,10 +39,11 @@ function PayrollManagementPage() {
         body: {
           periodYear: Number(period.periodYear),
           periodMonth: Number(period.periodMonth),
+          wageRegion: Number(period.wageRegion),
           employees: [{ baseSalary: Number(period.sampleBaseSalary), dependentCount: Number(period.dependentCount), overtimePay: 0 }],
         },
       });
-      setNotice(`Đã tính bảng lương tháng ${period.periodMonth}/${period.periodYear} (BHXH/BHYT/BHTN & TNCN 7 bậc).`);
+      setNotice(`Đã tính bảng lương tháng ${period.periodMonth}/${period.periodYear}, vùng ${period.wageRegion}.`);
       loadRuns();
     } catch (err) {
       setError(err?.message || 'Không thể tính bảng lương.');
@@ -68,7 +69,7 @@ function PayrollManagementPage() {
           <h1 style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
             <Users size={22} /> Quản trị Lương &amp; Bảo hiểm Việt Nam (BHXH · PIT · GL 334/338)
           </h1>
-          <p className="text-muted">Tính lương Gross-to-Net chuẩn Việt Nam (BHXH 8%/17.5%, BHYT 1.5%/3%, BHTN 1%/1%, Thuế TNCN 7 bậc).</p>
+          <p className="text-muted">Tính lương theo kỳ hiệu lực: biểu thuế 7 bậc năm 2025, 5 bậc năm 2026; trần bảo hiểm theo kỳ và vùng.</p>
         </div>
         <button type="button" className="btn-outline" onClick={loadRuns} disabled={loading}>
           <RefreshCw size={15} /> Làm mới
@@ -81,6 +82,7 @@ function PayrollManagementPage() {
       <form className="card" onSubmit={handleGenerate} style={{ padding: '1rem', marginBottom: '1rem', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: '0.6rem', alignItems: 'end' }}>
         <div className="input-field"><label>Năm</label><input type="number" value={period.periodYear} onChange={(e) => setPeriod({ ...period, periodYear: e.target.value })} /></div>
         <div className="input-field"><label>Tháng</label><input type="number" min="1" max="12" value={period.periodMonth} onChange={(e) => setPeriod({ ...period, periodMonth: e.target.value })} /></div>
+        <div className="input-field"><label>Vùng lương tối thiểu</label><select value={period.wageRegion} onChange={(e) => setPeriod({ ...period, wageRegion: Number(e.target.value) })}>{[1, 2, 3, 4].map((region) => <option key={region} value={region}>Vùng {region}</option>)}</select></div>
         <div className="input-field"><label>Tổng lương Gross mẫu (VND)</label><input type="number" value={period.sampleBaseSalary} onChange={(e) => setPeriod({ ...period, sampleBaseSalary: e.target.value })} /></div>
         <div className="input-field"><label>Người phụ thuộc</label><input type="number" min="0" value={period.dependentCount} onChange={(e) => setPeriod({ ...period, dependentCount: e.target.value })} /></div>
         <button type="submit" className="btn-primary"><Calculator size={15} /> Tính bảng lương</button>

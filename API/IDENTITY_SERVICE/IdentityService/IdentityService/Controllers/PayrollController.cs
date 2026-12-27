@@ -37,7 +37,7 @@ public sealed class PayrollController : ControllerBase
     public async Task<IActionResult> GenerateRun([FromBody] GeneratePayrollRunRequest req)
     {
         var data = await _service.GenerateRunAsync(RequireOrgId(), req);
-        return Ok(ApiResponse<object>.Ok(data, "Đã tính bảng lương Việt Nam (BHXH/BHYT/BHTN & Thuế TNCN 7 bậc)."));
+        return Ok(ApiResponse<object>.Ok(data, "Đã tính bảng lương theo kỳ hiệu lực và vùng lương tối thiểu đã chọn."));
     }
 
     [HttpPost("runs/{payrollRunId:guid}/lock")]

@@ -8,7 +8,7 @@ public class VietnamPayrollCalculatorTests
     [Fact]
     public void CalculateGrossToNet_StandardVietnamSalary_ShouldComputeInsuranceFamilyDeductionAnd7TierPit()
     {
-        var cfg = VietnamPayrollConfig.Default2026();
+        var cfg = VietnamPayrollConfig.ForPeriod(2025, 1);
         // Gross 30,000,000 VND, 1 dependent:
         // Employee insurance (10.5% on 30M <= 46.8M cap): BHXH 2,400,000 + BHYT 450,000 + BHTN 300,000 = 3,150,000
         // Taxable income = 30,000,000 - 3,150,000 - 11,000,000 (personal) - 4,400,000 (1 dep) = 11,450,000

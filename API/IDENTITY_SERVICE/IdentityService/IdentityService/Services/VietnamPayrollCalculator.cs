@@ -20,18 +20,44 @@ public sealed record VietnamPayrollConfig(
     decimal ErBhtnRate,
     IReadOnlyList<PitBracket> PitBrackets)
 {
-    public static VietnamPayrollConfig Default2026() => new(
-        BhxhBhytSalaryCap: 46_800_000m,
-        BhtnSalaryCap: 99_200_000m,
-        PersonalDeduction: 11_000_000m,
-        DependentDeduction: 4_400_000m,
+    public string RulesetVersion { get; init; } = string.Empty;
+    public DateOnly EffectiveFrom { get; init; }
+    public int WageRegion { get; init; }
+
+    public static VietnamPayrollConfig Default2026() => ForPeriod(2026, 1);
+
+    // NQ 110/2025/UBTVQH15, Luật 109/2025/QH15, NĐ 293/2025 và NĐ 161/2026.
+    // Không tự kéo dài quy tắc sang năm chưa có bộ quy định được kiểm chứng.
+    public static VietnamPayrollConfig ForPeriod(int year, int month, int wageRegion = 1)
+    {
+        if (year is not (2025 or 2026) || month is < 1 or > 12 || wageRegion is < 1 or > 4)
+            throw new BusinessException("Chưa có bộ quy tắc lương được kiểm chứng cho kỳ hoặc vùng yêu cầu.");
+
+        var newTaxYear = year == 2026;
+        var raisedReferenceSalary = newTaxYear && month >= 7;
+        decimal[] regionalMinimums = newTaxYear
+            ? new[] { 5_310_000m, 4_730_000m, 4_140_000m, 3_700_000m }
+            : new[] { 4_960_000m, 4_410_000m, 3_860_000m, 3_450_000m };
+
+        return new VietnamPayrollConfig(
+        BhxhBhytSalaryCap: raisedReferenceSalary ? 50_600_000m : 46_800_000m,
+        BhtnSalaryCap: regionalMinimums[wageRegion - 1] * 20m,
+        PersonalDeduction: newTaxYear ? 15_500_000m : 11_000_000m,
+        DependentDeduction: newTaxYear ? 6_200_000m : 4_400_000m,
         EmpBhxhRate: 0.08m,
         EmpBhytRate: 0.015m,
         EmpBhtnRate: 0.01m,
         ErBhxhRate: 0.175m,
         ErBhytRate: 0.03m,
         ErBhtnRate: 0.01m,
-        PitBrackets: new List<PitBracket>
+        PitBrackets: newTaxYear ? new List<PitBracket>
+        {
+            new(10_000_000m, 0.05m),
+            new(30_000_000m, 0.10m),
+            new(60_000_000m, 0.20m),
+            new(100_000_000m, 0.30m),
+            new(decimal.MaxValue, 0.35m)
+        } : new List<PitBracket>
         {
             new(5_000_000m, 0.05m),
             new(10_000_000m, 0.10m),
@@ -40,7 +66,13 @@ public sealed record VietnamPayrollConfig(
             new(52_000_000m, 0.25m),
             new(80_000_000m, 0.30m),
             new(decimal.MaxValue, 0.35m)
-        });
+        })
+        {
+            RulesetVersion = raisedReferenceSalary ? "VN-2026-07" : newTaxYear ? "VN-2026-01" : "VN-2025-01",
+            EffectiveFrom = new DateOnly(year, raisedReferenceSalary ? 7 : 1, 1),
+            WageRegion = wageRegion
+        };
+    }
 }
 
 public sealed record VietnamPayrollInput(
@@ -88,8 +120,9 @@ public static class VietnamPayrollCalculator
     {
         if (input == null || config == null)
             throw new BusinessException("Dữ liệu đầu vào hoặc cấu hình tính lương không hợp lệ.");
-        if (input.BaseSalary < 0m || input.DependentCount < 0)
-            throw new BusinessException("Lương cơ bản hoặc số người phụ thuộc không hợp lệ.");
+        if (input.BaseSalary < 0m || input.DependentCount < 0 || input.OvertimePay < 0m
+            || input.TaxableAllowance < 0m || input.NonTaxableAllowance < 0m)
+            throw new BusinessException("Lương, phụ cấp, tăng ca hoặc số người phụ thuộc không hợp lệ.");
 
         var gross = input.BaseSalary + input.OvertimePay + input.TaxableAllowance + input.NonTaxableAllowance;
         var bhxhBase = Math.Min(input.BaseSalary, config.BhxhBhytSalaryCap);
@@ -134,6 +167,7 @@ public sealed class GeneratePayrollRunRequest
 {
     [Range(2020, 2100)] public int PeriodYear { get; set; }
     [Range(1, 12)] public int PeriodMonth { get; set; }
+    [Range(1, 4)] public int WageRegion { get; set; } = 1;
     [Required] public List<EmployeePayrollItemDto> Employees { get; set; } = new();
 }
 
@@ -153,7 +187,9 @@ public sealed class PayrollAppService
 
     public async Task<object> GenerateRunAsync(Guid orgId, GeneratePayrollRunRequest req)
     {
-        var cfg = VietnamPayrollConfig.Default2026();
+        if (req.Employees is null || req.Employees.Count == 0)
+            throw new BusinessException("Cần ít nhất một nhân viên để lập bảng lương.");
+        var cfg = VietnamPayrollConfig.ForPeriod(req.PeriodYear, req.PeriodMonth, req.WageRegion);
         var slips = req.Employees.Select(e => VietnamPayrollCalculator.Calculate(
             new VietnamPayrollInput(e.BaseSalary, e.DependentCount, e.OvertimePay), cfg)).ToList();
 
@@ -166,7 +202,7 @@ public sealed class PayrollAppService
         try
         {
             var run = await _repo.GenerateRunAsync(orgId, req.PeriodYear, req.PeriodMonth, totalGross, totalEmpIns, totalErIns, totalPit, totalNet);
-            return new { run, payslips = slips };
+            return new { run, payslips = slips, ruleset = new { cfg.RulesetVersion, cfg.EffectiveFrom, cfg.WageRegion } };
         }
         catch (SqlException ex)
         {
