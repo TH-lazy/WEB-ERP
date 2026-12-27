@@ -181,7 +181,8 @@ namespace PlatformService.Repositories
                     RequestId = requestId,
                     req.Decision,
                     req.Actor,
-                    req.Comment
+                    req.Comment,
+                    req.ApproverRolesCsv
                 },
                 commandType: CommandType.StoredProcedure);
         }

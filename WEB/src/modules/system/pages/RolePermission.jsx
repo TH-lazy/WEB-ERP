@@ -14,72 +14,13 @@ import {
 import { iamAdminService } from '../../../services/iamAdminService';
 import { useTenantAuth } from '../../../context/TenantAuthContext';
 
-const FALLBACK_PERMISSIONS = [
-  { permissionCode: 'crm.customers.view', permissionName: 'Xem khách hàng', moduleCode: 'CRM', moduleName: 'Khách hàng (CRM)', actionCode: 'view' },
-  { permissionCode: 'crm.customers.create', permissionName: 'Thêm khách hàng', moduleCode: 'CRM', moduleName: 'Khách hàng (CRM)', actionCode: 'create' },
-  { permissionCode: 'crm.customers.update', permissionName: 'Sửa khách hàng', moduleCode: 'CRM', moduleName: 'Khách hàng (CRM)', actionCode: 'update' },
-  { permissionCode: 'crm.customers.delete', permissionName: 'Xóa khách hàng', moduleCode: 'CRM', moduleName: 'Khách hàng (CRM)', actionCode: 'delete' },
-  { permissionCode: 'crm.customers.export', permissionName: 'Xuất khách hàng', moduleCode: 'CRM', moduleName: 'Khách hàng (CRM)', actionCode: 'export' },
-  { permissionCode: 'product.products.view', permissionName: 'Xem sản phẩm', moduleCode: 'PRODUCT', moduleName: 'Sản phẩm & Danh mục', actionCode: 'view' },
-  { permissionCode: 'product.products.create', permissionName: 'Tạo sản phẩm', moduleCode: 'PRODUCT', moduleName: 'Sản phẩm & Danh mục', actionCode: 'create' },
-  { permissionCode: 'product.products.update', permissionName: 'Sửa sản phẩm', moduleCode: 'PRODUCT', moduleName: 'Sản phẩm & Danh mục', actionCode: 'update' },
-  { permissionCode: 'product.products.delete', permissionName: 'Xóa sản phẩm', moduleCode: 'PRODUCT', moduleName: 'Sản phẩm & Danh mục', actionCode: 'delete' },
-  { permissionCode: 'product.products.view_cost', permissionName: 'Xem giá vốn', moduleCode: 'PRODUCT', moduleName: 'Sản phẩm & Danh mục', actionCode: 'view_cost' },
-  { permissionCode: 'order.orders.view', permissionName: 'Xem đơn bán', moduleCode: 'ORDER', moduleName: 'Đơn bán hàng & POS', actionCode: 'view' },
-  { permissionCode: 'order.orders.create', permissionName: 'Tạo đơn / POS', moduleCode: 'ORDER', moduleName: 'Đơn bán hàng & POS', actionCode: 'create' },
-  { permissionCode: 'order.orders.update', permissionName: 'Cập nhật / Thu tiền', moduleCode: 'ORDER', moduleName: 'Đơn bán hàng & POS', actionCode: 'update' },
-  { permissionCode: 'order.orders.cancel', permissionName: 'Hủy đơn & Hoàn tiền', moduleCode: 'ORDER', moduleName: 'Đơn bán hàng & POS', actionCode: 'cancel' },
-  { permissionCode: 'order.orders.approve', permissionName: 'Duyệt đơn / Trả hàng', moduleCode: 'ORDER', moduleName: 'Đơn bán hàng & POS', actionCode: 'approve' },
-  { permissionCode: 'order.orders.export', permissionName: 'Xuất đơn hàng', moduleCode: 'ORDER', moduleName: 'Đơn bán hàng & POS', actionCode: 'export' },
-  { permissionCode: 'inventory.stock.view', permissionName: 'Xem tồn kho', moduleCode: 'INVENTORY', moduleName: 'Kho hàng & Tồn kho', actionCode: 'view' },
-  { permissionCode: 'inventory.stock.receipt', permissionName: 'Nhập kho (GRN)', moduleCode: 'INVENTORY', moduleName: 'Kho hàng & Tồn kho', actionCode: 'receipt' },
-  { permissionCode: 'inventory.stock.issue', permissionName: 'Xuất kho', moduleCode: 'INVENTORY', moduleName: 'Kho hàng & Tồn kho', actionCode: 'issue' },
-  { permissionCode: 'inventory.stock.adjust', permissionName: 'Kiểm kê / Điều chỉnh', moduleCode: 'INVENTORY', moduleName: 'Kho hàng & Tồn kho', actionCode: 'adjust' },
-  { permissionCode: 'inventory.stock.transfer', permissionName: 'Điều chuyển kho', moduleCode: 'INVENTORY', moduleName: 'Kho hàng & Tồn kho', actionCode: 'transfer' },
-  { permissionCode: 'inventory.stock.approve', permissionName: 'Duyệt phiếu kho', moduleCode: 'INVENTORY', moduleName: 'Kho hàng & Tồn kho', actionCode: 'approve' },
-  { permissionCode: 'purchase.orders.view', permissionName: 'Xem PO', moduleCode: 'PURCHASE', moduleName: 'Mua hàng & NCC', actionCode: 'view' },
-  { permissionCode: 'purchase.orders.create', permissionName: 'Tạo PO', moduleCode: 'PURCHASE', moduleName: 'Mua hàng & NCC', actionCode: 'create' },
-  { permissionCode: 'purchase.orders.approve', permissionName: 'Duyệt PO', moduleCode: 'PURCHASE', moduleName: 'Mua hàng & NCC', actionCode: 'approve' },
-  { permissionCode: 'purchase.suppliers.manage', permissionName: 'Quản lý NCC', moduleCode: 'PURCHASE', moduleName: 'Mua hàng & NCC', actionCode: 'manage' },
-  { permissionCode: 'report.analytics.view', permissionName: 'Xem báo cáo', moduleCode: 'REPORT', moduleName: 'Báo cáo & Thống kê', actionCode: 'view' },
-  { permissionCode: 'report.analytics.export', permissionName: 'Xuất báo cáo', moduleCode: 'REPORT', moduleName: 'Báo cáo & Thống kê', actionCode: 'export' },
-  { permissionCode: 'identity.users.manage', permissionName: 'Quản lý tài khoản', moduleCode: 'IDENTITY', moduleName: 'Người dùng & Phân quyền', actionCode: 'manage' },
-  { permissionCode: 'identity.roles.manage', permissionName: 'Quản lý vai trò', moduleCode: 'IDENTITY', moduleName: 'Người dùng & Phân quyền', actionCode: 'manage' },
-  { permissionCode: 'identity.permissions.manage', permissionName: 'Ma trận quyền & Scope', moduleCode: 'IDENTITY', moduleName: 'Người dùng & Phân quyền', actionCode: 'manage' },
-  { permissionCode: 'identity.audit.view', permissionName: 'Xem nhật ký quyền', moduleCode: 'IDENTITY', moduleName: 'Người dùng & Phân quyền', actionCode: 'view' },
-  { permissionCode: 'settings.system.view', permissionName: 'Xem thiết lập', moduleCode: 'SETTINGS', moduleName: 'Thiết lập & Tính năng', actionCode: 'view' },
-  { permissionCode: 'settings.system.update', permissionName: 'Sửa thiết lập System', moduleCode: 'SETTINGS', moduleName: 'Thiết lập & Tính năng', actionCode: 'update' },
-  { permissionCode: 'settings.tenant.update', permissionName: 'Sửa thiết lập Tenant', moduleCode: 'SETTINGS', moduleName: 'Thiết lập & Tính năng', actionCode: 'update' },
-  { permissionCode: 'settings.features.manage', permissionName: 'Quản lý Feature Flags', moduleCode: 'SETTINGS', moduleName: 'Thiết lập & Tính năng', actionCode: 'manage' },
-];
-
-const FALLBACK_SCOPES = [
-  { scopeCode: 'ALL', scopeName: 'Toàn hệ thống (cho phép)' },
-  { scopeCode: 'TENANT', scopeName: 'Toàn doanh nghiệp (Organization)' },
-  { scopeCode: 'COMPANY', scopeName: 'Theo công ty thành viên' },
-  { scopeCode: 'BRANCH', scopeName: 'Theo chi nhánh được phân công' },
-  { scopeCode: 'DEPARTMENT', scopeName: 'Theo phòng ban' },
-  { scopeCode: 'WAREHOUSE', scopeName: 'Theo kho hàng được cấp quyền' },
-  { scopeCode: 'TEAM', scopeName: 'Theo nhóm bán hàng' },
-  { scopeCode: 'OWN', scopeName: 'Chỉ dữ liệu của bản thân' },
-  { scopeCode: 'CUSTOM', scopeName: 'Phạm vi tùy chỉnh (ABAC)' },
-];
-
-const FALLBACK_ROLES = [
-  { roleId: 'role-admin', roleCode: 'ADMIN', roleName: 'Quản trị hệ thống', description: 'Toàn quyền doanh nghiệp', isSystemRole: true, userCount: 3, permissionCount: 36, permissionVersion: 1 },
-  { roleId: 'role-store', roleCode: 'STORE_MANAGER', roleName: 'Quản lý Cửa hàng', description: 'Vận hành bán hàng, kho, báo cáo chi nhánh', isSystemRole: false, userCount: 2, permissionCount: 24, permissionVersion: 1 },
-  { roleId: 'role-sales', roleCode: 'SALE_STAFF', roleName: 'Nhân viên bán hàng', description: 'POS, đơn bán, khách hàng, báo cáo', isSystemRole: false, userCount: 1, permissionCount: 11, permissionVersion: 1 },
-  { roleId: 'role-wh', roleCode: 'WAREHOUSE_MANAGER', roleName: 'Trưởng kho', description: 'Quản trị nhập/xuất/chuyển/kiểm kê kho', isSystemRole: false, userCount: 1, permissionCount: 12, permissionVersion: 1 },
-  { roleId: 'role-acc', roleCode: 'ACCOUNTANT', roleName: 'Kế toán', description: 'Đối soát báo cáo, công nợ, giá vốn', isSystemRole: false, userCount: 1, permissionCount: 10, permissionVersion: 1 },
-];
-
 function RolePermission() {
   const { activeOrg } = useTenantAuth();
   const [apiMode, setApiMode] = useState('checking');
   const [overview, setOverview] = useState(null);
   const [roles, setRoles] = useState([]);
-  const [catalog, setCatalog] = useState(FALLBACK_PERMISSIONS);
-  const [scopesCatalog, setScopesCatalog] = useState(FALLBACK_SCOPES);
+  const [catalog, setCatalog] = useState([]);
+  const [scopesCatalog, setScopesCatalog] = useState([]);
   const [selectedRoleId, setSelectedRoleId] = useState(null);
   const [grantedSet, setGrantedSet] = useState(new Set());
   const [roleScopes, setRoleScopes] = useState({});
@@ -129,22 +70,20 @@ function RolePermission() {
       const scopeList = scopeRes.status === 'fulfilled' && Array.isArray(scopeRes.value) ? scopeRes.value : [];
       if (ovRes.status === 'fulfilled' && ovRes.value) setOverview(ovRes.value);
       setRoles(roleList);
-      const perms = permList.length > 0 ? permList : FALLBACK_PERMISSIONS;
-      setCatalog(perms);
-      if (scopeList.length > 0) setScopesCatalog(scopeList);
+      setCatalog(permList);
+      setScopesCatalog(scopeList);
       setApiMode('live');
       if (roleList.length > 0) {
         const first = roleList[0];
-        await loadRoleMatrix(first.roleId, first.roleCode, perms);
+        await loadRoleMatrix(first.roleId, first.roleCode, permList);
       }
     } catch (err) {
-      console.warn('[RolePermission] Live IAM fetch failed, falling back to mock:', err?.message || err);
-      setOverview({ totalStaffUsers: 4, activeStaffUsers: 4, totalRoles: 5, totalPermissions: FALLBACK_PERMISSIONS.length, totalBranches: 4, totalWarehouses: 5, totalAuditLogs: 12 });
-      setRoles(FALLBACK_ROLES);
-      setCatalog(FALLBACK_PERMISSIONS);
-      setScopesCatalog(FALLBACK_SCOPES);
-      setApiMode('mock');
-      await loadRoleMatrix(FALLBACK_ROLES[0].roleId, FALLBACK_ROLES[0].roleCode, FALLBACK_PERMISSIONS);
+      console.warn('[RolePermission] Live IAM fetch failed:', err?.message || err);
+      setOverview(null);
+      setRoles([]);
+      setCatalog([]);
+      setScopesCatalog([]);
+      setApiMode('error');
     }
   }, [loadRoleMatrix]);
 

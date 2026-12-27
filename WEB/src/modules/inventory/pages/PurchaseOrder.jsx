@@ -40,13 +40,13 @@ function PurchaseOrder() {
       setPoList({ items: pos?.items || [], totalCount: Number(pos?.totalCount || 0) });
       const prods = Array.isArray(prodPaged?.items) ? prodPaged.items : [];
       setCatalogProducts(prods);
-      if (supList?.[0] && !supplierId) setSupplierId(supList[0].supplierId || supList[0].SupplierId);
-      if (whList?.[0] && !warehouseRef) setWarehouseRef(whList[0].warehouseCode || whList[0].WarehouseCode);
+      if (supList?.[0]) setSupplierId((prev) => prev || (supList[0].supplierId || supList[0].SupplierId));
+      if (whList?.[0]) setWarehouseRef((prev) => prev || (whList[0].warehouseCode || whList[0].WarehouseCode));
       setLive(true);
     } catch {
       setLive(false);
     }
-  }, [page, pageSize, supplierId, warehouseRef]);
+  }, [page, pageSize]);
 
   useEffect(() => {
     const t = setTimeout(() => { loadData(); }, 0);

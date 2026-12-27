@@ -12,12 +12,6 @@ import { inventoryService } from '../../../services/inventoryService';
 import { useTenantAuth } from '../../../context/TenantAuthContext';
 import Pagination from '../../../components/Pagination';
 
-const FALLBACK_DOCUMENTS = [
-  { id: '1', no: 'GRN-20261124-0001', type: 'Nhập kho PO', status: 'POSTED', date: '2026-11-24', warehouse: 'HCM-MAIN', ref: 'PO-2026-0001', total: '110.408.000 ₫' },
-  { id: '2', no: 'TXN-ISS-000018', type: 'Xuất bán hàng', status: 'POSTED', date: '2026-11-24', warehouse: 'HCM-MAIN', ref: 'SO-2026-0018', total: '41.570.000 ₫' },
-  { id: '3', no: 'TRF-2026-0004', type: 'Điều chuyển nội bộ', status: 'DRAFT', date: '2026-11-25', warehouse: 'HCM-MAIN → HN-NORTH', ref: 'INT-332', total: '-' },
-];
-
 function InventoryDashboard() {
   const navigate = useNavigate();
   const { activeOrgId } = useTenantAuth();
@@ -47,10 +41,9 @@ function InventoryDashboard() {
       setTotalCount(Number(paged?.totalCount ?? mapped.length));
       setSource('live');
     } catch {
-      const start = (page - 1) * pageSize;
-      setDocuments(FALLBACK_DOCUMENTS.slice(start, start + pageSize));
-      setTotalCount(FALLBACK_DOCUMENTS.length);
-      setSource('fallback');
+      setDocuments([]);
+      setTotalCount(0);
+      setSource('error');
     } finally {
       setLoading(false);
     }

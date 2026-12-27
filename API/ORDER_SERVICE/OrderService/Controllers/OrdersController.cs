@@ -1,4 +1,5 @@
 using ERP.BuildingBlocks.Common;
+using ERP.BuildingBlocks.Security;
 using ERP.BuildingBlocks.Security.Authorization;
 using ERP.BuildingBlocks.Tenancy;
 using Microsoft.AspNetCore.Authorization;
@@ -156,7 +157,15 @@ namespace OrderService.Controllers
                 || _current.Roles.Any(r => string.Equals(r, "ADMIN", StringComparison.OrdinalIgnoreCase) || string.Equals(r, "ORG_ADMIN", StringComparison.OrdinalIgnoreCase));
             var canViewCost = _current.HasPermission("pricing.cost.view") || hasBelowCostOverride;
 
-            var (data, message) = await _service.CreateAsync(request, hasBelowCostOverride, canViewCost);
+            var clientIp = ClientIpResolver.Resolve(HttpContext);
+            var deviceFp = Request.Headers["X-Device-Id"].FirstOrDefault()
+                ?? Request.Headers.UserAgent.FirstOrDefault();
+
+            var (data, message) = await _service.CreateAsync(
+                request, hasBelowCostOverride, canViewCost,
+                isCustomerRequest: _current.IsCustomer,
+                clientIp: clientIp,
+                deviceFingerprint: deviceFp);
             return Ok(ApiResponse<object>.Ok(data, message));
         }
 

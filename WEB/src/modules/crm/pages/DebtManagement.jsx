@@ -6,9 +6,11 @@ import Pagination from '../../../components/Pagination';
 import { formatVnd } from '../../../data/multiIndustrySeed';
 
 function DebtManagement() {
-  const [tab, setTab] = useState('AR'); // AR = Phải thu KH | AP = Phải trả NCC
+  const [tab, setTab] = useState('AR'); // AR | AP | AGING
   const [debts, setDebts] = useState([]);
   const [apDebts, setApDebts] = useState({ items: [], totalCount: 0 });
+  const [arAging, setArAging] = useState([]);
+  const [apAging, setApAging] = useState([]);
   const [statusFilter, setStatusFilter] = useState('');
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
@@ -18,12 +20,16 @@ function DebtManagement() {
 
   const loadDebts = useCallback(async () => {
     try {
-      const [arList, apPaged] = await Promise.all([
+      const [arList, apPaged, arAge, apAge] = await Promise.all([
         crmService.getDebts(statusFilter).catch(() => []),
         purchaseService.getSupplierDebts(statusFilter, page, pageSize).catch(() => ({ items: [], totalCount: 0 })),
+        crmService.getArAging().catch(() => []),
+        purchaseService.getApAging().catch(() => []),
       ]);
       setDebts(Array.isArray(arList) ? arList : []);
       setApDebts({ items: apPaged?.items || [], totalCount: Number(apPaged?.totalCount || 0) });
+      setArAging(Array.isArray(arAge) ? arAge : []);
+      setApAging(Array.isArray(apAge) ? apAge : []);
     } catch {
       setDebts([]);
       setApDebts({ items: [], totalCount: 0 });
@@ -70,6 +76,19 @@ function DebtManagement() {
       setFeedback({ type: 'error', text: err.message || 'Không thể thanh toán công nợ NCC.' });
     } finally {
       setBusyId(null);
+    }
+  };
+
+  const handleRunDunning = async () => {
+    setFeedback(null);
+    try {
+      const res = await crmService.runDunningBatch();
+      const processed = res?.data?.ProcessedCount ?? res?.data?.processedCount ?? 0;
+      const frozen = res?.data?.FrozenCount ?? res?.data?.frozenCount ?? 0;
+      setFeedback({ type: 'success', text: `Đã chạy Dunning nhắc nợ: ${processed} khoản quá hạn, tạm khóa tín dụng ${frozen} khách hàng.` });
+      loadDebts();
+    } catch (err) {
+      setFeedback({ type: 'error', text: err?.message || 'Không thể chạy tác vụ Dunning.' });
     }
   };
 
@@ -136,6 +155,9 @@ function DebtManagement() {
         <button type="button" className={`tab-btn ${tab === 'AP' ? 'active' : ''}`} onClick={() => { setTab('AP'); setPage(1); }}>
           <Truck size={15} /> Công nợ Phải trả NCC ({apDebts.totalCount})
         </button>
+        <button type="button" className={`tab-btn ${tab === 'AGING' ? 'active' : ''}`} onClick={() => setTab('AGING')}>
+          <AlertCircle size={15} /> Tuổi nợ AR/AP (Aging) &amp; Dunning
+        </button>
       </div>
 
       <div className="card table-container">
@@ -154,7 +176,74 @@ function DebtManagement() {
           </div>
         </div>
 
-        {tab === 'AR' ? (
+        {tab === 'AGING' ? (
+          <div style={{ padding: '1rem', display: 'grid', gap: '1rem' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem' }}>
+              <h3 style={{ margin: 0 }}>Báo cáo Tuổi nợ 4 kỳ hạn (0-30 / 31-60 / 61-90 / &gt;90 ngày)</h3>
+              <button type="button" className="btn-primary" onClick={handleRunDunning}>
+                <AlertCircle size={14} /> Chạy nhắc nợ &amp; Khóa tín dụng (Dunning)
+              </button>
+            </div>
+            <div>
+              <h4 style={{ marginBottom: '0.4rem' }}>Tuổi nợ Phải thu Khách hàng (AR Aging)</h4>
+              <table className="data-table">
+                <thead>
+                  <tr>
+                    <th>Khách hàng</th>
+                    <th className="num-cell">0-30 ngày</th>
+                    <th className="num-cell">31-60 ngày</th>
+                    <th className="num-cell">61-90 ngày</th>
+                    <th className="num-cell">&gt;90 ngày</th>
+                    <th className="num-cell">Tổng dư nợ</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {arAging.length === 0 ? (
+                    <tr><td colSpan={6} className="text-muted" style={{ textAlign: 'center' }}>Chưa có dư nợ AR.</td></tr>
+                  ) : arAging.map((r, idx) => (
+                    <tr key={r.CustomerId || r.customerId || idx}>
+                      <td><strong>{r.CustomerName || r.customerName}</strong></td>
+                      <td className="num-cell">{formatVnd(r.Bucket0To30 ?? r.bucket0To30)}</td>
+                      <td className="num-cell">{formatVnd(r.Bucket31To60 ?? r.bucket31To60)}</td>
+                      <td className="num-cell">{formatVnd(r.Bucket61To90 ?? r.bucket61To90)}</td>
+                      <td className="num-cell" style={{ color: 'var(--error)' }}>{formatVnd(r.BucketOver90 ?? r.bucketOver90)}</td>
+                      <td className="num-cell"><strong>{formatVnd(r.TotalOutstanding ?? r.totalOutstanding)}</strong></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <div>
+              <h4 style={{ marginBottom: '0.4rem' }}>Tuổi nợ Phải trả Nhà cung cấp (AP Aging)</h4>
+              <table className="data-table">
+                <thead>
+                  <tr>
+                    <th>Nhà cung cấp</th>
+                    <th className="num-cell">0-30 ngày</th>
+                    <th className="num-cell">31-60 ngày</th>
+                    <th className="num-cell">61-90 ngày</th>
+                    <th className="num-cell">&gt;90 ngày</th>
+                    <th className="num-cell">Tổng dư nợ</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {apAging.length === 0 ? (
+                    <tr><td colSpan={6} className="text-muted" style={{ textAlign: 'center' }}>Chưa có dư nợ AP.</td></tr>
+                  ) : apAging.map((r, idx) => (
+                    <tr key={r.SupplierId || r.supplierId || idx}>
+                      <td><strong>{r.SupplierName || r.supplierName}</strong></td>
+                      <td className="num-cell">{formatVnd(r.Bucket0To30 ?? r.bucket0To30)}</td>
+                      <td className="num-cell">{formatVnd(r.Bucket31To60 ?? r.bucket31To60)}</td>
+                      <td className="num-cell">{formatVnd(r.Bucket61To90 ?? r.bucket61To90)}</td>
+                      <td className="num-cell" style={{ color: 'var(--error)' }}>{formatVnd(r.BucketOver90 ?? r.bucketOver90)}</td>
+                      <td className="num-cell"><strong>{formatVnd(r.TotalOutstanding ?? r.totalOutstanding)}</strong></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        ) : tab === 'AR' ? (
           <>
             <table className="data-table">
               <thead>

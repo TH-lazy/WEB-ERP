@@ -1,7 +1,10 @@
+using System.Collections.Concurrent;
 using System.Text.Json;
 using Microsoft.Extensions.Caching.Distributed;
 using Microsoft.Extensions.Caching.Memory;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
+using StackExchange.Redis;
 
 namespace ERP.BuildingBlocks.Caching
 {
@@ -14,25 +17,135 @@ namespace ERP.BuildingBlocks.Caching
     }
 
     /// <summary>
-    /// Cache-Aside dùng chung: ưu tiên Redis (IDistributedCache) nếu đã cấu hình,
-    /// tự động fallback sang IMemoryCache cục bộ nếu Redis chưa bật (không làm sập service),
-    /// đồng thời luôn ghi log cảnh báo để không che giấu sự cố Redis / JSON hỏng.
+    /// V18.0 (GAP-P12): Pub/Sub Backplane đồng bộ hủy L1 IMemoryCache tức thời giữa nhiều replica instances.
     /// </summary>
-    public class HybridCacheService : IAppCacheService
+    public interface ICacheInvalidationBackplane
+    {
+        IDisposable Subscribe(Action<string, string> onKeyInvalidated);
+        Task PublishInvalidationAsync(string senderInstanceId, string key);
+    }
+
+    public sealed class InMemoryCacheInvalidationBackplane : ICacheInvalidationBackplane
+    {
+        private readonly ConcurrentDictionary<Guid, Action<string, string>> _handlers = new();
+
+        public IDisposable Subscribe(Action<string, string> onKeyInvalidated)
+        {
+            var id = Guid.NewGuid();
+            _handlers[id] = onKeyInvalidated;
+            return new Subscription(() => _handlers.TryRemove(id, out _));
+        }
+
+        public Task PublishInvalidationAsync(string senderInstanceId, string key)
+        {
+            foreach (var h in _handlers.Values)
+            {
+                try { h(senderInstanceId, key); } catch { /* isolate subscriber errors */ }
+            }
+            return Task.CompletedTask;
+        }
+
+        private sealed class Subscription : IDisposable
+        {
+            private readonly Action _dispose;
+            public Subscription(Action dispose) => _dispose = dispose;
+            public void Dispose() => _dispose();
+        }
+    }
+
+    public sealed class RedisPubSubCacheInvalidationBackplane : ICacheInvalidationBackplane, IDisposable
+    {
+        public const string ChannelName = "erp:cache:invalidate";
+        private readonly IConnectionMultiplexer? _mux;
+        private readonly InMemoryCacheInvalidationBackplane _local = new();
+        private readonly ILogger? _logger;
+
+        public RedisPubSubCacheInvalidationBackplane(IConfiguration config, ILogger<RedisPubSubCacheInvalidationBackplane>? logger = null)
+        {
+            _logger = logger;
+            var rawConn = config["Redis:ConnectionString"]
+                ?? config.GetConnectionString("Redis")
+                ?? Environment.GetEnvironmentVariable("ERP_REDIS_CONNECTION");
+
+            if (!string.IsNullOrWhiteSpace(rawConn))
+            {
+                try
+                {
+                    var opts = StackExchangeRedisBackend.ParseConfiguration(rawConn, config);
+                    _mux = ConnectionMultiplexer.Connect(opts);
+                    var sub = _mux.GetSubscriber();
+                    sub.Subscribe(RedisChannel.Literal(ChannelName), (channel, message) =>
+                    {
+                        var text = message.ToString();
+                        var sep = text.IndexOf('|');
+                        if (sep > 0 && sep < text.Length - 1)
+                        {
+                            _ = _local.PublishInvalidationAsync(text[..sep], text[(sep + 1)..]);
+                        }
+                    });
+                }
+                catch (Exception ex)
+                {
+                    _logger?.LogWarning(ex, "Redis Pub/Sub cache invalidation backplane unavailable; using local mode.");
+                }
+            }
+        }
+
+        public IDisposable Subscribe(Action<string, string> onKeyInvalidated) => _local.Subscribe(onKeyInvalidated);
+
+        public async Task PublishInvalidationAsync(string senderInstanceId, string key)
+        {
+            if (_mux != null && _mux.IsConnected)
+            {
+                try
+                {
+                    await _mux.GetSubscriber().PublishAsync(RedisChannel.Literal(ChannelName), $"{senderInstanceId}|{key}");
+                    return;
+                }
+                catch (Exception ex)
+                {
+                    _logger?.LogWarning(ex, "Redis Pub/Sub invalidation publish failed for key {Key}.", key);
+                }
+            }
+            await _local.PublishInvalidationAsync(senderInstanceId, key);
+        }
+
+        public void Dispose()
+        {
+            try { _mux?.Dispose(); } catch { /* ignore */ }
+        }
+    }
+
+    /// <summary>
+    /// Cache-Aside dùng chung: ưu tiên Redis (IDistributedCache) nếu đã cấu hình + L1 IMemoryCache đồng bộ qua Pub/Sub backplane.
+    /// </summary>
+    public class HybridCacheService : IAppCacheService, IDisposable
     {
         private readonly IMemoryCache _memory;
         private readonly IDistributedCache? _distributed;
         private readonly ILogger<HybridCacheService>? _logger;
+        private readonly ICacheInvalidationBackplane? _backplane;
+        private readonly IDisposable? _subscription;
+        private readonly string _instanceId = Guid.NewGuid().ToString("N");
         private static readonly JsonSerializerOptions JsonOpts = new(JsonSerializerDefaults.Web);
 
         public HybridCacheService(
             IMemoryCache memory,
             IDistributedCache? distributed = null,
-            ILogger<HybridCacheService>? logger = null)
+            ILogger<HybridCacheService>? logger = null,
+            ICacheInvalidationBackplane? backplane = null)
         {
             _memory = memory;
             _distributed = distributed;
             _logger = logger;
+            _backplane = backplane;
+            _subscription = _backplane?.Subscribe((senderId, key) =>
+            {
+                if (!string.Equals(senderId, _instanceId, StringComparison.Ordinal))
+                {
+                    _memory.Remove(key);
+                }
+            });
         }
 
         public async Task<T?> GetAsync<T>(string key)
@@ -148,6 +261,15 @@ namespace ERP.BuildingBlocks.Caching
                     _logger?.LogWarning(ex, "Distributed cache REMOVE failed for key '{CacheKey}'.", key);
                 }
             }
+            if (_backplane != null)
+            {
+                await _backplane.PublishInvalidationAsync(_instanceId, key);
+            }
+        }
+
+        public void Dispose()
+        {
+            _subscription?.Dispose();
         }
     }
 }

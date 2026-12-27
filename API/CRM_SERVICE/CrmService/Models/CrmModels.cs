@@ -127,4 +127,17 @@ namespace CrmService.Models
         public string? CustomerIdentityRef { get; set; }
         public decimal RefundAmount { get; set; }
     }
+
+    public class UpsertCustomerAddressRequest
+    {
+        public Guid? AddressId { get; set; }
+        public string Label { get; set; } = "Nhà riêng";
+        public string RecipientName { get; set; } = string.Empty;
+        public string? Phone { get; set; }
+        public string AddressLine { get; set; } = string.Empty;
+        public string? Ward { get; set; }
+        public string? District { get; set; }
+        public string? City { get; set; }
+        public bool IsDefault { get; set; }
+    }
 }

@@ -12,7 +12,7 @@ $root = Split-Path -Parent $PSScriptRoot
 $manifestPath = Join-Path $root "deploy.manifest.json"
 $manifest = [System.IO.File]::ReadAllText($manifestPath, [System.Text.Encoding]::UTF8) | ConvertFrom-Json
 
-$ports = @($manifest.services | ForEach-Object { [int]$_.port }) + @(5001, 5002, 5003, 5004, 5005, 5006, 5007, 5008, 6001, 6002, 6003, 6004, 6005, 6006, 6007, 6008)
+$ports = @($manifest.services | ForEach-Object { [int]$_.port }) + @(5001, 5002, 5003, 5004, 5005, 5006, 5007, 5008, 5009, 6001, 6002, 6003, 6004, 6005, 6006, 6007, 6008, 6009, 7000)
 $procNames = @($manifest.services | Where-Object { $_.kind -eq "dotnet" } | ForEach-Object { $_.processName })
 
 $stopped = 0

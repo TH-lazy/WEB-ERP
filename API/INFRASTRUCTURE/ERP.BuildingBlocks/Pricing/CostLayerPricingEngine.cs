@@ -51,15 +51,51 @@ namespace ERP.BuildingBlocks.Pricing
             public decimal GrossMarginPct { get; set; }
         }
 
+        public sealed class PurchasePriceVarianceResult
+        {
+            public decimal StandardInventoryAmount { get; set; }
+            public decimal ActualPurchaseAmount { get; set; }
+            public decimal PurchasePriceVariance { get; set; } // Actual - Standard (<0 favorable, >0 unfavorable)
+            public bool IsFavorable => PurchasePriceVariance <= 0m;
+            public decimal TotalDebit { get; set; }
+            public decimal TotalCredit { get; set; }
+        }
+
+        public static PurchasePriceVarianceResult ComputePurchasePriceVariance(
+            decimal receivedQty,
+            decimal standardUnitCost,
+            decimal actualUnitCost)
+        {
+            if (receivedQty <= 0m)
+                throw new ArgumentException("Số lượng nhập kho phải lớn hơn 0.", nameof(receivedQty));
+            if (standardUnitCost < 0m || actualUnitCost < 0m)
+                throw new ArgumentException("Đơn giá định mức và thực tế không được âm.");
+
+            var stdAmt = Math.Round(receivedQty * standardUnitCost, 2, MidpointRounding.AwayFromZero);
+            var actAmt = Math.Round(receivedQty * actualUnitCost, 2, MidpointRounding.AwayFromZero);
+            var ppv = actAmt - stdAmt;
+            var totalSide = Math.Max(stdAmt, actAmt);
+
+            return new PurchasePriceVarianceResult
+            {
+                StandardInventoryAmount = stdAmt,
+                ActualPurchaseAmount = actAmt,
+                PurchasePriceVariance = ppv,
+                TotalDebit = totalSide,
+                TotalCredit = totalSide
+            };
+        }
+
         /// <summary>
-        /// Phân bổ giá vốn xuất kho theo FIFO / FEFO / MWAC / SPECIFIC_ID và giữ bất biến kế toán:
+        /// Phân bổ giá vốn xuất kho theo FIFO / FEFO / MWAC / SPECIFIC_ID / STANDARD và giữ bất biến kế toán:
         /// Tồn đầu + Nhập = Xuất COGS + Tồn cuối.
         /// </summary>
         public static CostIssueResult AllocateCostLayers(
             IEnumerable<CostLayerInput> layers,
             decimal qtyToIssue,
             string costingMethod = "FIFO",
-            string? serialNo = null)
+            string? serialNo = null,
+            decimal? standardUnitCost = null)
         {
             if (qtyToIssue <= 0)
                 throw new ArgumentException("Số lượng xuất kho phải lớn hơn 0.", nameof(qtyToIssue));
@@ -146,6 +182,40 @@ namespace ERP.BuildingBlocks.Pricing
                     EffectiveUnitCost = Math.Round(totalCost / qtyToIssue, 4, MidpointRounding.AwayFromZero),
                     RemainingQty = remQtyMwac,
                     RemainingValuation = Math.Round(remQtyMwac * weightedAvg, 2, MidpointRounding.AwayFromZero),
+                    Allocations = allocations
+                };
+            }
+            else if (method == "STANDARD")
+            {
+                var stdCost = standardUnitCost ?? working.First().EffectiveUnitCost;
+                var rem = qtyToIssue;
+                foreach (var layer in working.OrderBy(x => x.ReceivedAtUtc).ThenBy(x => x.CostLayerId))
+                {
+                    if (rem <= 0) break;
+                    var take = Math.Min(layer.RemainingQty, rem);
+                    layer.RemainingQty -= take;
+                    var lineTotal = Math.Round(take * stdCost, 2, MidpointRounding.AwayFromZero);
+                    allocations.Add(new CostAllocationOutput
+                    {
+                        CostLayerId = layer.CostLayerId,
+                        SourceDocumentNo = layer.SourceDocumentNo,
+                        AllocatedQty = take,
+                        UnitCost = stdCost,
+                        TotalCost = lineTotal
+                    });
+                    totalCost += lineTotal;
+                    rem -= take;
+                }
+
+                var remQtyStd = working.Sum(x => x.RemainingQty);
+                return new CostIssueResult
+                {
+                    CostingMethodUsed = "STANDARD",
+                    IssuedQty = qtyToIssue,
+                    TotalCost = totalCost,
+                    EffectiveUnitCost = stdCost,
+                    RemainingQty = remQtyStd,
+                    RemainingValuation = Math.Round(remQtyStd * stdCost, 2, MidpointRounding.AwayFromZero),
                     Allocations = allocations
                 };
             }

@@ -698,25 +698,103 @@ public sealed class JsonFileQaRepository : IQaRepository
     public Task<List<LiveExecutionLogEntry>> GetLiveLogsAsync(int top = 200) => ReadAsync(s => s.LiveLogs.TakeLast(Math.Clamp(top, 1, 500)).ToList());
 }
 
+public interface IQaSpExecutor
+{
+    Task<T?> QueryFirstOrDefaultAsync<T>(string spName, object? param = null, CancellationToken ct = default);
+    Task ExecuteAsync(string spName, object? param = null, CancellationToken ct = default);
+}
+
+public sealed class DapperQaSpExecutor : IQaSpExecutor
+{
+    private readonly string _connectionString;
+    public DapperQaSpExecutor(string connectionString) => _connectionString = connectionString;
+
+    public async Task<T?> QueryFirstOrDefaultAsync<T>(string spName, object? param = null, CancellationToken ct = default)
+    {
+        await using var conn = new SqlConnection(_connectionString);
+        var cmd = new CommandDefinition(spName, param, commandType: CommandType.StoredProcedure, cancellationToken: ct);
+        return await conn.QueryFirstOrDefaultAsync<T>(cmd);
+    }
+
+    public async Task ExecuteAsync(string spName, object? param = null, CancellationToken ct = default)
+    {
+        await using var conn = new SqlConnection(_connectionString);
+        var cmd = new CommandDefinition(spName, param, commandType: CommandType.StoredProcedure, cancellationToken: ct);
+        await conn.ExecuteAsync(cmd);
+    }
+}
+
+public sealed record QaTestCaseCreateRequest(
+    Guid TestCaseId,
+    string CaseCode,
+    string Title,
+    string ModuleName,
+    string? RequirementCode,
+    string TestType,
+    string Priority,
+    string RiskLevel,
+    string AdapterKey,
+    string AdapterConfigJson,
+    string ExpectedOutcome,
+    string Status,
+    string Author,
+    string SnapshotJson);
+
+public sealed record QaTestRunEnqueueRequest(
+    Guid TestRunId,
+    string RunCode,
+    Guid? SuiteId,
+    Guid EnvironmentId,
+    string? CommitHash,
+    string CorrelationId,
+    string TriggeredBy,
+    int Priority = 10,
+    int MaxRetries = 1);
+
+public sealed record QaTestResultRecordRequest(
+    Guid TestRunId,
+    string TestCaseCode,
+    int AttemptNo,
+    string Status,
+    string? FailureCategory,
+    long DurationMs,
+    string? ExpectedText,
+    string? ActualText,
+    string? AssertionsJson);
+
+public sealed record QaDefectUpsertRequest(
+    Guid DefectId,
+    string DefectCode,
+    string Fingerprint,
+    string Title,
+    string ModuleName,
+    string Severity,
+    string Priority,
+    string Category,
+    Guid? TestRunId,
+    string? TestCaseCode,
+    string? ExpectedText,
+    string? ActualText,
+    string? RecommendedFix,
+    string CreatedBy);
+
 /// <summary>
-/// SQL Server 2022 Stored-Procedure-Only adapter for Shop_QaDb (Zero Inline T-SQL standard).
+/// SQL Server 2022 Stored-Procedure-Only adapter for Shop_QaDb (Zero Inline T-SQL standard, 7/7 SP coverage).
 /// </summary>
 public sealed class SqlQaStoredProcedureClient
 {
-    private readonly string _connectionString;
+    private readonly IQaSpExecutor _executor;
 
-    public SqlQaStoredProcedureClient(string connectionString) => _connectionString = connectionString;
-
-    public async Task<dynamic?> GetDashboardSummaryViaSpAsync()
+    public SqlQaStoredProcedureClient(string connectionString, IQaSpExecutor? executor = null)
     {
-        await using var conn = new SqlConnection(_connectionString);
-        return await conn.QueryFirstOrDefaultAsync("qar.usp_Dashboard_GetSummary", commandType: CommandType.StoredProcedure);
+        _executor = executor ?? new DapperQaSpExecutor(connectionString);
     }
 
-    public async Task WriteAuditViaSpAsync(QaAuditLogRecord log)
-    {
-        await using var conn = new SqlConnection(_connectionString);
-        await conn.ExecuteAsync(
+    public Task<dynamic?> GetDashboardSummaryViaSpAsync(CancellationToken ct = default) =>
+        _executor.QueryFirstOrDefaultAsync<dynamic>("qar.usp_Dashboard_GetSummary", null, ct);
+
+    public Task WriteAuditViaSpAsync(QaAuditLogRecord log, CancellationToken ct = default) =>
+        _executor.ExecuteAsync(
             "aud.usp_AuditLog_Write",
             new
             {
@@ -729,8 +807,91 @@ public sealed class SqlQaStoredProcedureClient
                 log.CorrelationId,
                 DetailsJson = SecretRedactor.Redact(log.DetailsJson)
             },
-            commandType: CommandType.StoredProcedure);
-    }
+            ct);
+
+    public Task<dynamic?> CreateTestCaseViaSpAsync(QaTestCaseCreateRequest request, CancellationToken ct = default) =>
+        _executor.QueryFirstOrDefaultAsync<dynamic>(
+            "qat.usp_TestCase_Create",
+            new
+            {
+                request.TestCaseId,
+                request.CaseCode,
+                request.Title,
+                request.ModuleName,
+                request.RequirementCode,
+                request.TestType,
+                request.Priority,
+                request.RiskLevel,
+                request.AdapterKey,
+                request.AdapterConfigJson,
+                request.ExpectedOutcome,
+                request.Status,
+                request.Author,
+                request.SnapshotJson
+            },
+            ct);
+
+    public Task<dynamic?> EnqueueTestRunViaSpAsync(QaTestRunEnqueueRequest request, CancellationToken ct = default) =>
+        _executor.QueryFirstOrDefaultAsync<dynamic>(
+            "qae.usp_TestRun_Enqueue",
+            new
+            {
+                request.TestRunId,
+                request.RunCode,
+                request.SuiteId,
+                request.EnvironmentId,
+                request.CommitHash,
+                request.CorrelationId,
+                request.TriggeredBy,
+                request.Priority,
+                request.MaxRetries
+            },
+            ct);
+
+    public Task<dynamic?> AcquireNextJobViaSpAsync(string workerId, int leaseSeconds = 60, CancellationToken ct = default) =>
+        _executor.QueryFirstOrDefaultAsync<dynamic>(
+            "qae.usp_Job_AcquireNext",
+            new { WorkerId = workerId, LeaseSeconds = leaseSeconds },
+            ct);
+
+    public Task RecordTestResultViaSpAsync(QaTestResultRecordRequest request, CancellationToken ct = default) =>
+        _executor.ExecuteAsync(
+            "qae.usp_TestResult_Record",
+            new
+            {
+                request.TestRunId,
+                request.TestCaseCode,
+                request.AttemptNo,
+                request.Status,
+                request.FailureCategory,
+                request.DurationMs,
+                request.ExpectedText,
+                ActualText = SecretRedactor.Redact(request.ActualText),
+                request.AssertionsJson
+            },
+            ct);
+
+    public Task<dynamic?> CreateOrDeduplicateDefectViaSpAsync(QaDefectUpsertRequest request, CancellationToken ct = default) =>
+        _executor.QueryFirstOrDefaultAsync<dynamic>(
+            "qad.usp_Defect_CreateOrDeduplicate",
+            new
+            {
+                request.DefectId,
+                request.DefectCode,
+                request.Fingerprint,
+                request.Title,
+                request.ModuleName,
+                request.Severity,
+                request.Priority,
+                request.Category,
+                request.TestRunId,
+                request.TestCaseCode,
+                request.ExpectedText,
+                ActualText = SecretRedactor.Redact(request.ActualText),
+                request.RecommendedFix,
+                request.CreatedBy
+            },
+            ct);
 }
 
 /// <summary>

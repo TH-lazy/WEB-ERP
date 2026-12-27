@@ -4,6 +4,8 @@ import { ArrowLeft, ArrowRight, Minus, Package, Plus, ShoppingCart, Tag, Trash2,
 import { useTenantAuth } from '../../../context/TenantAuthContext';
 import { formatVnd } from '../../../data/multiIndustrySeed';
 import { UNIT_LABELS_VI, getIndustryStorefrontConfig } from '../industryStorefrontConfig';
+import { v17Service } from '../../../services/v17Service';
+import { computeCartTotalsWithPromotion } from '../../../utils/v17UiGating';
 import '../StorefrontShop.css';
 
 function CartPage() {
@@ -11,6 +13,7 @@ function CartPage() {
   const { activeOrg, cart, updateCartQty, removeFromCart } = useTenantAuth();
   const [coupon, setCoupon] = useState('');
   const [voucherAmount, setVoucherAmount] = useState(0);
+  const [shippingDiscount, setShippingDiscount] = useState(0);
   const [voucherMsg, setVoucherMsg] = useState('');
 
   const industryCode = activeOrg.primaryIndustryCode || 'IND-MOBILE';
@@ -18,27 +21,56 @@ function CartPage() {
   const freeShipLimit = industryCfg.freeShippingThreshold ?? 500000;
 
   const subtotal = cart.reduce((sum, item) => sum + Number(item.price) * Number(item.qty), 0);
+  const baseShippingFee = freeShipLimit > 0 && subtotal > 0 && subtotal < freeShipLimit ? 30000 : 0;
 
-  const applyCode = (rawCode) => {
+  // V17.0/V17.2: Xác thực & tính toán Voucher + FREESHIP 100% từ Server Promotion Engine
+  const applyCode = async (rawCode) => {
     const code = rawCode.trim().toUpperCase();
     setCoupon(code);
-    if (code === 'ERP10') {
-      const disc = Math.round(subtotal * 0.1);
-      setVoucherAmount(disc);
-      setVoucherMsg(`Đã áp dụng ERP10 (-10% = ${formatVnd(disc)}) · Phân bổ Proration từng món.`);
-    } else if (code === 'ELITE200K' && subtotal >= 1000000) {
-      setVoucherAmount(200000);
-      setVoucherMsg('Đã áp dụng ELITE200K giảm trực tiếp 200.000 ₫.');
-    } else {
+    if (!code) {
       setVoucherAmount(0);
-      setVoucherMsg('Mã chưa đủ điều kiện (Gợi ý: ERP10 hoặc ELITE200K cho đơn từ 1 triệu ₫).');
+      setShippingDiscount(0);
+      setVoucherMsg('');
+      return;
+    }
+    try {
+      const res = await v17Service.evaluatePromotion({
+        organizationId: activeOrg.organizationId,
+        promoCode: code,
+        subtotal,
+        shippingFee: baseShippingFee,
+        channel: 'WEB',
+      });
+      const data = res?.data || res || {};
+      if (data.isValid || data.IsValid) {
+        const disc = Number(data.discountAmount ?? data.DiscountAmount ?? 0);
+        const shipDisc = Number(data.shippingDiscount ?? data.ShippingDiscount ?? 0);
+        setVoucherAmount(disc);
+        setShippingDiscount(shipDisc);
+        const parts = [];
+        if (disc > 0) parts.push(`-${formatVnd(disc)}`);
+        if (shipDisc > 0) parts.push(`Freeship -${formatVnd(shipDisc)}`);
+        setVoucherMsg(data.message || data.Message || `Đã áp dụng mã ${code} (${parts.join(' · ') || 'Hợp lệ'}).`);
+      } else {
+        setVoucherAmount(0);
+        setShippingDiscount(0);
+        setVoucherMsg(data.message || data.Message || 'Mã khuyến mãi không hợp lệ hoặc chưa đủ điều kiện.');
+      }
+    } catch (err) {
+      setVoucherAmount(0);
+      setShippingDiscount(0);
+      setVoucherMsg(err?.message || 'Không thể kiểm tra mã khuyến mãi trên máy chủ.');
     }
   };
 
-  const discount = Math.min(voucherAmount, subtotal);
   const defaultTaxRate = industryCode === 'IND-FNB' || industryCode === 'IND-FASHION' || industryCode === 'IND-FOOTWEAR' || industryCode === 'IND-BEAUTY' ? 8 : 10;
-  const tax = Math.round(((subtotal - discount) * defaultTaxRate) / 100);
-  const total = subtotal - discount + tax;
+  const { discount, shippingDiscount: appliedShippingDiscount, netShippingFee, tax, total } = computeCartTotalsWithPromotion({
+    subtotal,
+    baseShippingFee,
+    discountAmount: voucherAmount,
+    shippingDiscount,
+    taxRatePct: defaultTaxRate,
+  });
   const remainingForFreeShip = Math.max(0, freeShipLimit - subtotal);
   const freeShipPct = freeShipLimit > 0 ? Math.min(100, Math.round((subtotal / freeShipLimit) * 100)) : 100;
 
@@ -49,9 +81,11 @@ function CartPage() {
           <h1 className="sf-display-title">
             {industryCode === 'IND-JEWELRY'
               ? `Túi chọn Chế tác (${cart.length} món)`
-              : industryCode === 'IND-FNB'
+              : industryCode === 'IND-GROCERY'
                 ? `Giỏ đi chợ của bạn (${cart.length} mặt hàng)`
-                : `Giỏ hàng của bạn (${cart.length} mặt hàng)`}
+                : industryCode === 'IND-FNB'
+                  ? `Khay gọi món của bạn (${cart.length} món)`
+                  : `Giỏ hàng của bạn (${cart.length} mặt hàng)`}
           </h1>
           <p>
             Đơn hàng được cô lập tại hệ thống <strong>{activeOrg.organizationName}</strong>.
@@ -187,6 +221,18 @@ function CartPage() {
                 <span>Chiết khấu Voucher</span>
                 <span className="text-success">-{formatVnd(discount)}</span>
               </div>
+              {baseShippingFee > 0 && (
+                <div className="summary-row">
+                  <span>Phí vận chuyển dự kiến</span>
+                  <span>{formatVnd(netShippingFee)}</span>
+                </div>
+              )}
+              {appliedShippingDiscount > 0 && (
+                <div className="summary-row">
+                  <span>Ưu đãi Miễn phí vận chuyển (FREESHIP)</span>
+                  <span className="text-success">-{formatVnd(appliedShippingDiscount)}</span>
+                </div>
+              )}
               <div className="summary-row">
                 <span>Thuế GTGT tạm tính ({defaultTaxRate}%)</span>
                 <span>{formatVnd(tax)}</span>
@@ -201,7 +247,7 @@ function CartPage() {
               type="button"
               className="btn-primary"
               style={{ width: '100%' }}
-              onClick={() => navigate('/checkout', { state: { coupon: coupon.trim().toUpperCase(), discount, subtotal, tax, total } })}
+              onClick={() => navigate('/checkout', { state: { coupon: coupon.trim().toUpperCase(), discount, shippingDiscount: appliedShippingDiscount, shippingFee: netShippingFee, subtotal, tax, total } })}
             >
               Tiến hành đặt hàng <ArrowRight size={17} />
             </button>

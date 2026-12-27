@@ -30,6 +30,7 @@ namespace ERP.BuildingBlocks.Tenancy
         public string PlanCode { get; set; } = "STARTER";
         public string EffectiveStatus { get; set; } = "ACTIVE";
         public string AccessMode { get; set; } = "FULL"; // FULL | GRACE_WARNING | READ_ONLY | LOCKED
+        public string AdminUxMode { get; set; } = "FULL_ERP"; // LITE_CATALOG | RETAIL_STANDARD | FULL_ERP
         public DateTime ExpiresAtUtc { get; set; }
         public int DaysRemaining { get; set; }
         public Dictionary<string, bool> Features { get; set; } = new(StringComparer.OrdinalIgnoreCase);
@@ -65,7 +66,8 @@ namespace ERP.BuildingBlocks.Tenancy
             "/health", "/metrics", "/swagger", "/.well-known",
             "/api/auth", "/api/tenants/resolve", "/api/organizations",
             "/api/subscriptions/plans", "/api/licenses/me",
-            "/api/platform", "/api/internal"
+            "/api/platform", "/api/internal",
+            "/api/storefronts/public", "/api/inquiries/public"
         };
 
         private readonly RequestDelegate _next;
@@ -125,6 +127,9 @@ namespace ERP.BuildingBlocks.Tenancy
                 await _next(context);
                 return;
             }
+
+            if (!string.IsNullOrWhiteSpace(snapshot.AdminUxMode))
+                context.Response.Headers["X-Admin-Ux-Mode"] = snapshot.AdminUxMode;
 
             if (snapshot.IsBlocked)
             {
@@ -216,6 +221,7 @@ namespace ERP.BuildingBlocks.Tenancy
                     PlanCode = data.TryGetProperty("planCode", out var pc) ? pc.GetString() ?? "STARTER" : "STARTER",
                     EffectiveStatus = data.TryGetProperty("effectiveStatus", out var st) ? st.GetString() ?? "ACTIVE" : "ACTIVE",
                     AccessMode = data.TryGetProperty("accessMode", out var am) ? am.GetString() ?? "FULL" : "FULL",
+                    AdminUxMode = data.TryGetProperty("adminUxMode", out var ux) ? ux.GetString() ?? "FULL_ERP" : "FULL_ERP",
                     DaysRemaining = data.TryGetProperty("daysRemaining", out var dr) && dr.TryGetInt32(out var d) ? d : 30
                 };
 

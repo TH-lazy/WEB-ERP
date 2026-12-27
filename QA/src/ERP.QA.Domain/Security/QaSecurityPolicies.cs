@@ -197,6 +197,34 @@ public static class EnvironmentGuard
 
         return new(true, $"ENV_GUARD_ALLOW: Verified '{env.EnvCode}' ({env.TargetFingerprint}) for '{normalizedType}'.");
     }
+
+    private static readonly HashSet<string> AllowedChaosRunners = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "toxiproxy-erp-faults",
+        "dr-restore-drill"
+    };
+
+    /// <summary>
+    /// Strict fail-closed gate for Chaos Engineering & DR drills:
+    /// ONLY permits whitelisted runners on explicitly isolated QA targets (EnvTier == "QA_ISOLATED").
+    /// </summary>
+    public static EnvironmentGuardResult EvaluateChaosRunner(QaEnvironment? env, QaPrincipal principal, string runnerId)
+    {
+        if (string.IsNullOrWhiteSpace(runnerId) || !AllowedChaosRunners.Contains(runnerId.Trim()))
+            return new(false, $"ERR_ENV_GUARD_BLOCKED: Chaos runner '{runnerId}' is not on the approved allowlist.");
+
+        if (env == null)
+            return new(false, "ERR_ENV_GUARD_BLOCKED: Target environment is null (fail-closed).");
+
+        if (!string.Equals(env.EnvTier?.Trim(), "QA_ISOLATED", StringComparison.OrdinalIgnoreCase))
+            return new(false, $"ERR_ENV_GUARD_BLOCKED: Chaos execution is restricted exclusively to EnvTier='QA_ISOLATED' (got '{env.EnvTier}').");
+
+        var baseCheck = Evaluate(env, "CHAOS", principal, isMutating: true);
+        if (!baseCheck.IsAllowed)
+            return new(false, $"ERR_ENV_GUARD_BLOCKED: {baseCheck.Reason}");
+
+        return new(true, $"ENV_GUARD_ALLOW: Chaos runner '{runnerId}' authorized on isolated QA '{env.EnvCode}'.");
+    }
 }
 
 public static class SecretRedactor

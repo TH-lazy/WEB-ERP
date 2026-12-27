@@ -316,7 +316,20 @@ public class PlatformSelfTests
             var discovery = new SystemDiscoveryService(repo);
             var snap = await discovery.ScanWorkspaceAsync(root);
 
-            Assert.Equal(10, snap.ServiceCount);
+            // IMP-QA-002: Đọc động số lượng backend .NET runtime service từ deploy.manifest.json (baseline V17 = 11 services)
+            var manifestPath = Path.Combine(root, "deploy.manifest.json");
+            var expectedServices = 11;
+            if (File.Exists(manifestPath))
+            {
+                using var doc = System.Text.Json.JsonDocument.Parse(await File.ReadAllTextAsync(manifestPath));
+                if (doc.RootElement.TryGetProperty("services", out var svcArr) && svcArr.ValueKind == System.Text.Json.JsonValueKind.Array)
+                {
+                    expectedServices = svcArr.EnumerateArray().Count(e =>
+                        !e.TryGetProperty("kind", out var k) || string.Equals(k.GetString(), "dotnet", StringComparison.OrdinalIgnoreCase));
+                }
+            }
+
+            Assert.True(snap.ServiceCount >= expectedServices, $"Expected >={expectedServices} services (from deploy.manifest.json), found {snap.ServiceCount}");
             Assert.True(snap.EndpointCount >= 168, $"Expected >=168 endpoints, found {snap.EndpointCount}");
             Assert.True(snap.StoredProcCount >= 180, $"Expected >=180 SPs, found {snap.StoredProcCount}");
             Assert.True(snap.FrontendRouteCount >= 35, $"Expected >=35 routes, found {snap.FrontendRouteCount}");

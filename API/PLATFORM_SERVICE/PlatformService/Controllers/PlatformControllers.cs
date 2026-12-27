@@ -168,6 +168,7 @@ namespace PlatformService.Controllers
 
     [ApiController]
     [Route("api/workflows")]
+    [RequireFeature("MODULE_WORKFLOW")]
     public class WorkflowsController : ControllerBase
     {
         private readonly PlatformAppService _service;
@@ -217,6 +218,13 @@ namespace PlatformService.Controllers
         public async Task<IActionResult> Decide(Guid id, [FromBody] DecideApprovalRequest req)
         {
             req.Actor ??= User.Identity?.Name ?? "manager";
+            var jwtRoles = User.Claims
+                .Where(c => c.Type == System.Security.Claims.ClaimTypes.Role || string.Equals(c.Type, "role", StringComparison.OrdinalIgnoreCase))
+                .Select(c => c.Value)
+                .Where(v => !string.IsNullOrWhiteSpace(v))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+            req.ApproverRolesCsv = string.Join(",", jwtRoles);
             var res = await _service.DecideApprovalAsync(id, req);
             return Ok(ApiResponse<object>.Ok(res ?? new { }, "Đã ghi nhận quyết định phê duyệt."));
         }

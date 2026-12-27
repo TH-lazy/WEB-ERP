@@ -1,12 +1,13 @@
 import { Suspense, lazy } from 'react';
 import { Link, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
-import { Building2, Crown, Layers, LogOut } from 'lucide-react';
+import { Building2, Crown, Layers, LogOut, Palette } from 'lucide-react';
 import { useSuperAdminAuth } from '../../../context/SuperAdminAuthContext';
 import ErrorBoundary from '../../../components/ErrorBoundary';
 
 const SuperAdminLoginPage = lazy(() => import('./SuperAdminLoginPage'));
 const PlatformTenantConsolePage = lazy(() => import('./PlatformTenantConsolePage'));
 const PlanCatalogPage = lazy(() => import('./PlanCatalogPage'));
+const SuperAdminThemesPage = lazy(() => import('./SuperAdminThemesPage'));
 
 function SuperAdminLayout({ children }) {
   const { superAdminUser, logoutSuperAdmin } = useSuperAdminAuth();
@@ -49,6 +50,15 @@ function SuperAdminLayout({ children }) {
             >
               <Layers size={16} /> Gói cước, Duyệt & Audit
             </Link>
+            <Link
+              to="/superadmin/themes"
+              style={{
+                display: 'flex', alignItems: 'center', gap: 8, padding: '0.6rem 0.75rem', borderRadius: 8, textDecoration: 'none',
+                background: location.pathname.includes('/themes') ? '#2563eb' : 'transparent', color: '#fff', fontSize: '0.88rem',
+              }}
+            >
+              <Palette size={16} /> Kho Theme & Add-ons
+            </Link>
           </nav>
         </div>
 
@@ -83,6 +93,10 @@ export default function SuperAdminShell() {
         <Route
           path="plans"
           element={isAuthenticated ? <SuperAdminLayout><PlanCatalogPage /></SuperAdminLayout> : <Navigate to="/superadmin/login" replace />}
+        />
+        <Route
+          path="themes"
+          element={isAuthenticated ? <SuperAdminLayout><SuperAdminThemesPage /></SuperAdminLayout> : <Navigate to="/superadmin/login" replace />}
         />
         <Route path="*" element={<Navigate to={isAuthenticated ? '/superadmin/tenants' : '/superadmin/login'} replace />} />
       </Routes>

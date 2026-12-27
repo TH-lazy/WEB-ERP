@@ -45,13 +45,16 @@ function HomePage() {
   const { activeOrg, addToCart } = useTenantAuth();
   const { isFeatureEnabled } = useAppearance();
   const [secondsLeft, setSecondsLeft] = useState(2 * 3600 + 45 * 60 + 18);
-  const [liveData, setLiveData] = useState({ items: [], totalCount: 0, live: false });
+  const [liveData, setLiveData] = useState({ items: [], totalCount: 0, live: false, error: '' });
+  const [reloadTick, setReloadTick] = useState(0);
   const [quickToast, setQuickToast] = useState('');
 
   const industryCode = activeOrg.primaryIndustryCode || 'IND-MOBILE';
   const industryCfg = getIndustryStorefrontConfig(industryCode);
   const isJewelry = industryCode === 'IND-JEWELRY';
   const isFnb = industryCode === 'IND-FNB';
+  const isGrocery = industryCode === 'IND-GROCERY';
+  const allowOfflineFallback = import.meta.env.VITE_ENABLE_OFFLINE_DEMO === 'true';
 
   useEffect(() => {
     const timer = setInterval(() => setSecondsLeft((s) => (s > 0 ? s - 1 : 3600)), 1000);
@@ -107,26 +110,37 @@ function HomePage() {
             items: normalized,
             totalCount: Number(paged?.totalCount ?? normalized.length),
             live: true,
+            error: '',
           });
           return;
         }
-        setLiveData({ items: [], totalCount: 0, live: false });
-      } catch {
-        if (active) setLiveData({ items: [], totalCount: 0, live: false });
+        setLiveData({ items: [], totalCount: 0, live: true, error: '' });
+      } catch (err) {
+        if (active) {
+          setLiveData({
+            items: [],
+            totalCount: 0,
+            live: false,
+            error: err?.message || 'Không thể tải danh mục sản phẩm từ máy chủ Catalog.',
+          });
+        }
       }
     })();
     return () => {
       active = false;
     };
-  }, [activeOrg.organizationId, activeOrg.primaryIndustryCode, industryCode]);
+  }, [activeOrg.organizationId, activeOrg.primaryIndustryCode, industryCode, reloadTick]);
 
   const orgSeedProducts = useMemo(
     () => ORG_CATALOG_SEED.filter((p) => p.organizationId === activeOrg.organizationId),
     [activeOrg.organizationId]
   );
 
-  const orgProducts = liveData.live ? liveData.items : orgSeedProducts;
-  const totalCatalogCount = liveData.live ? liveData.totalCount : orgSeedProducts.length;
+  const orgProducts = useMemo(
+    () => (liveData.live ? liveData.items : allowOfflineFallback ? orgSeedProducts : []),
+    [liveData.live, liveData.items, allowOfflineFallback, orgSeedProducts]
+  );
+  const totalCatalogCount = liveData.live ? liveData.totalCount : allowOfflineFallback ? orgSeedProducts.length : 0;
 
   const flashSaleItems = useMemo(() => {
     const limit = isFnb ? 5 : 4;
@@ -208,6 +222,14 @@ function HomePage() {
   return (
     <div className="sf-page">
       {quickToast && <div className="alert-banner success">{quickToast}</div>}
+      {liveData.error && (
+        <div className="alert alert-danger" role="alert" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.75rem', marginBottom: '1rem' }}>
+          <span>Không thể kết nối dữ liệu sản phẩm trực tuyến: {liveData.error}</span>
+          <button type="button" className="btn-secondary btn-sm" onClick={() => setReloadTick((v) => v + 1)}>
+            Thử lại
+          </button>
+        </div>
+      )}
 
       {/* ====================================================================
           HERO SECTION — BIẾN HÓA THEO ĐẶC THÙ NGÀNH
@@ -308,7 +330,11 @@ function HomePage() {
         <section className="sf-section">
           <div className="sf-section-head">
             <h2>
-              {isFnb ? 'Đi chợ theo từng Quầy hàng (Danh mục chi tiết)' : 'Tuyển chọn theo Dòng Chế tác'}
+              {isGrocery
+                ? 'Đi chợ theo từng Quầy hàng (Danh mục chi tiết)'
+                : isFnb
+                  ? 'Thực đơn theo Nhóm món & Đồ uống'
+                  : 'Tuyển chọn theo Dòng Chế tác'}
             </h2>
             <Link to="/products" className="btn-text">
               Xem tất cả <ArrowRight size={15} />
@@ -383,7 +409,11 @@ function HomePage() {
             <div style={{ display: 'flex', alignItems: 'center', gap: '0.85rem', flexWrap: 'wrap' }}>
               <h2>
                 <Flame size={22} style={{ color: 'var(--deal-accent)' }} />{' '}
-                {isFnb ? 'Giá Sốc Đi Chợ Hôm Nay' : 'Ưu đãi Flash Sale hôm nay'}
+                {isGrocery
+                  ? 'Giá Sốc Đi Chợ Hôm Nay'
+                  : isFnb
+                    ? 'Combo & Ưu đãi Món ngon Hôm nay'
+                    : 'Ưu đãi Flash Sale hôm nay'}
               </h2>
               <div className="sf-countdown" aria-label="Thời gian còn lại">
                 <Clock size={14} className="text-muted" />

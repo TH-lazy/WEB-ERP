@@ -26,7 +26,24 @@ builder.Services.AddErpSecurity(builder.Configuration);
 
 builder.Services.AddSingleton<AccountingDbContext>();
 builder.Services.AddScoped<AccountingRepository>();
+builder.Services.AddScoped<AccountingV17Repository>();
+builder.Services.AddScoped<AccountingService.Controllers.AccountingV19Repository>();
+builder.Services.AddScoped<FxRevaluationRepository>();
+builder.Services.AddScoped<FixedAssetsRepository>();
+builder.Services.AddScoped<BudgetControllingRepository>();
+builder.Services.AddScoped<BankReconciliationRepository>();
+builder.Services.AddScoped<ConsolidationRepository>();
+builder.Services.AddScoped<StandardCostPpvRepository>();
+builder.Services.AddScoped<AccountingV20EventsRepository>();
 builder.Services.AddScoped<AccountingAppService>();
+builder.Services.AddScoped<AccountingV17AppService>();
+builder.Services.AddScoped<AccountingService.Controllers.AccountingV19AppService>();
+builder.Services.AddScoped<FxRevaluationAppService>();
+builder.Services.AddScoped<FixedAssetsAppService>();
+builder.Services.AddScoped<BudgetControllingAppService>();
+builder.Services.AddScoped<BankReconciliationAppService>();
+builder.Services.AddScoped<ConsolidationAppService>();
+builder.Services.AddHostedService<AccountingService.Workers.AccountingAmqpEventConsumer>();
 
 var app = builder.Build();
 app.UseErpMetrics("accounting-service");

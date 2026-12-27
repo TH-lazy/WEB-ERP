@@ -115,6 +115,11 @@ async function startAllPorts() {
     bindings.push({ port: store.adminPort, store, role: 'ADMIN' });
   }
   bindings.push({
+    port: 6100,
+    store: { code: 'DYNAMIC-TENANT-HUB', name: 'ERP ELITE Multi-Tenant Dynamic Hub', industry: 'HUB', authMode: 'DYNAMIC' },
+    role: 'HUB',
+  });
+  bindings.push({
     port: 7000,
     store: { code: 'PLATFORM-SUPERADMIN', name: 'ERP ELITE SaaS Control Plane', industry: 'PLATFORM', authMode: 'PLATFORM' },
     role: 'PLATFORM',

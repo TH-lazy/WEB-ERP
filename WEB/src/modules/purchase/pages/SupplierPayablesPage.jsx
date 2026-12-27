@@ -7,8 +7,10 @@ import { toSafeArray } from '../../../utils/safeStorage';
 
 function SupplierPayablesPage() {
   const { activeOrg, hasPermission } = useTenantAuth();
+  const [activeTab, setActiveTab] = useState('debts');
   const [status, setStatus] = useState('');
   const [debts, setDebts] = useState({ items: [], totalCount: 0 });
+  const [vendorInvoices, setVendorInvoices] = useState({ items: [], totalCount: 0 });
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState('');
   const [payingRow, setPayingRow] = useState(null);
@@ -25,9 +27,14 @@ function SupplierPayablesPage() {
     setLoading(true);
     setLoadError('');
     try {
-      const res = await purchaseService.getSupplierDebts(status, 1, 50);
+      const [res, invRes] = await Promise.all([
+        purchaseService.getSupplierDebts(status, 1, 50),
+        purchaseService.getVendorInvoices('', 1, 50).catch(() => ({ items: [], totalCount: 0 })),
+      ]);
       const safeItems = toSafeArray(res?.items).filter((item) => typeof item === 'object');
       setDebts({ items: safeItems, totalCount: Number(res?.totalCount ?? safeItems.length) });
+      const safeInv = toSafeArray(invRes?.items).filter((item) => typeof item === 'object');
+      setVendorInvoices({ items: safeInv, totalCount: Number(invRes?.totalCount ?? safeInv.length) });
     } catch (err) {
       setLoadError(err?.message || 'Không thể tải danh sách công nợ phải trả NCC.');
     } finally {
@@ -69,6 +76,17 @@ function SupplierPayablesPage() {
       setModalError(err?.message || 'Thanh toán công nợ NCC thất bại.');
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  const handleApproveVariance = async (inv) => {
+    const id = inv.vendorInvoiceId ?? inv.VendorInvoiceId;
+    try {
+      await purchaseService.approveVendorInvoiceVariance(id, 'Phê duyệt chênh lệch 3-Way Matching bởi quản lý');
+      setNotice({ type: 'success', text: `Đã phê duyệt chênh lệch cho hóa đơn ${inv.invoiceNo ?? inv.InvoiceNo} và ghi nhận AP.` });
+      loadDebts();
+    } catch (err) {
+      setNotice({ type: 'error', text: err?.message || 'Không thể phê duyệt chênh lệch hóa đơn NCC.' });
     }
   };
 
@@ -129,6 +147,65 @@ function SupplierPayablesPage() {
         </div>
       </div>
 
+      <div style={{ display: 'flex', gap: '0.5rem', marginBottom: '1rem', flexWrap: 'wrap' }}>
+        <button type="button" className={activeTab === 'debts' ? 'btn-primary' : 'btn-outline'} onClick={() => setActiveTab('debts')}>
+          Công nợ Phải trả AP ({debts.totalCount})
+        </button>
+        <button type="button" className={activeTab === 'invoices' ? 'btn-primary' : 'btn-outline'} onClick={() => setActiveTab('invoices')}>
+          Hóa đơn NCC &amp; Đối chiếu 3 chiều ({vendorInvoices.totalCount})
+        </button>
+      </div>
+
+      {activeTab === 'invoices' ? (
+        <div className="card table-container">
+          <table className="data-table">
+            <thead>
+              <tr>
+                <th>Số hóa đơn NCC</th>
+                <th>Ngày hóa đơn</th>
+                <th className="num-cell">Tổng tiền</th>
+                <th>Kết quả 3-Way Match</th>
+                <th>Chi tiết chênh lệch</th>
+                <th>Thao tác</th>
+              </tr>
+            </thead>
+            <tbody>
+              {(vendorInvoices.items || []).length === 0 ? (
+                <tr>
+                  <td colSpan={6} className="text-muted" style={{ textAlign: 'center', padding: '2rem' }}>
+                    Chưa có hóa đơn nhà cung cấp đối chiếu 3 chiều.
+                  </td>
+                </tr>
+              ) : (
+                vendorInvoices.items.map((inv) => {
+                  const id = inv.vendorInvoiceId ?? inv.VendorInvoiceId;
+                  const matchStatus = inv.matchStatus ?? inv.MatchStatus;
+                  return (
+                    <tr key={id}>
+                      <td><code>{inv.invoiceNo ?? inv.InvoiceNo}</code></td>
+                      <td>{String(inv.invoiceDate ?? inv.InvoiceDate ?? '').slice(0, 10)}</td>
+                      <td className="num-cell tabular"><strong>{formatVnd(Number(inv.totalAmount ?? inv.TotalAmount ?? 0))}</strong></td>
+                      <td>
+                        <span className={`badge ${matchStatus === 'MATCHED' || matchStatus === 'VARIANCE_APPROVED' ? 'badge-success' : 'badge-warning'}`}>
+                          {matchStatus}
+                        </span>
+                      </td>
+                      <td className="text-muted">{inv.varianceSummary ?? inv.VarianceSummary ?? 'Khớp 100%'}</td>
+                      <td>
+                        {matchStatus === 'VARIANCE_HOLD' && canPay ? (
+                          <button type="button" className="btn-primary" style={{ padding: '0.25rem 0.6rem', fontSize: '0.8rem' }} onClick={() => handleApproveVariance(inv)}>
+                            Duyệt chênh lệch
+                          </button>
+                        ) : '—'}
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
+        </div>
+      ) : (
       <div className="card table-container">
         <table className="data-table">
           <thead>
@@ -196,6 +273,7 @@ function SupplierPayablesPage() {
           </tbody>
         </table>
       </div>
+      )}
 
       {payingRow && (
         <div className="overlay-backdrop modal-center" onClick={() => setPayingRow(null)}>

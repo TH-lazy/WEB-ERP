@@ -30,7 +30,7 @@ namespace ERP.BuildingBlocks.Security
                 return fromEnv.Trim();
 
             // Fail-closed hoàn toàn trên Production nếu chưa cấu hình khóa S2S thật
-            if (string.Equals(environmentName?.Trim(), "Production", StringComparison.OrdinalIgnoreCase))
+            if (!string.Equals(environmentName?.Trim(), "Development", StringComparison.OrdinalIgnoreCase))
                 return string.Empty;
 
             var seed = $"{Environment.MachineName}|s2s-internal|erp-elite-local-dev-only";

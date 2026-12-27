@@ -1,4 +1,5 @@
 using ERP.BuildingBlocks.Caching;
+using ERP.BuildingBlocks.Messaging;
 using ERP.BuildingBlocks.Middleware;
 using ERP.BuildingBlocks.Observability;
 using ERP.BuildingBlocks.Security.Authorization;
@@ -6,6 +7,7 @@ using ERP.BuildingBlocks.Tenancy;
 using ProductService.Data;
 using ProductService.Repositories;
 using ProductService.Services;
+using ProductService.Workers;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -15,6 +17,13 @@ builder.Services.AddSwaggerGen();
 builder.Services.AddMemoryCache();
 builder.Services.AddSingleton<IAppCacheService, HybridCacheService>();
 builder.Services.AddSingleton<MeilisearchSyncService>();
+builder.Services.AddSingleton<IEventBusPublisher, RabbitMqEventPublisher>();
+builder.Services.AddHttpClient("InventoryApi", c =>
+{
+    c.BaseAddress = new Uri(builder.Configuration["Services:InventoryUrl"] ?? "http://localhost:5165");
+    c.Timeout = TimeSpan.FromSeconds(10);
+});
+builder.Services.AddHostedService<ProductOutboxRelayWorker>();
 builder.Services.AddCors(o => o.AddPolicy("AllowFrontend", p =>
     p.WithOrigins("http://localhost:5173", "http://127.0.0.1:5173", "http://localhost:5000", "http://localhost:5100")
      .AllowAnyHeader()

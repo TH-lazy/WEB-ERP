@@ -48,12 +48,22 @@ namespace InventoryService.Models
     public class ReserveRequest
     {
         public Guid MessageId { get; set; }
+        public Guid? SagaId { get; set; }
+        public Guid? OrganizationId { get; set; }
         public string RefNo { get; set; } = string.Empty;
         public string WarehouseRef { get; set; } = string.Empty;
         public int RefLine { get; set; }
         public Guid VariantRef { get; set; }
         public string SkuCode { get; set; } = string.Empty;
         public decimal Qty { get; set; }
+        public int LeaseTtlMinutes { get; set; } = 5;
+    }
+
+    public class CommitReservationLeaseRequest
+    {
+        public Guid OrganizationId { get; set; }
+        public Guid SagaId { get; set; }
+        public Guid OrderId { get; set; }
     }
 
     public class ReleaseRequest
@@ -76,6 +86,7 @@ namespace InventoryService.Models
         public decimal Qty { get; set; }
         public string? CostingMethodOverride { get; set; }
         public string? SerialNo { get; set; }
+        public string? LotNumber { get; set; }
         public bool ConsumeReservation { get; set; } = true;
     }
 
@@ -187,8 +198,10 @@ namespace InventoryService.Models
     {
         public Guid OrganizationId { get; set; }
         public Guid WarehouseId { get; set; }
+        public string? WarehouseRef { get; set; }
         public Guid VariantRef { get; set; }
         public decimal CountedQty { get; set; }
+        public Guid? IdempotencyKey { get; set; }
         public string? Reason { get; set; }
         public string? CreatedBy { get; set; } = "system";
     }

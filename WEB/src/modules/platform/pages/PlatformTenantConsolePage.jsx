@@ -34,15 +34,25 @@ const STOREFRONT_MODES = [
   { value: 'DISABLED', label: 'Tắt Storefront (Chỉ dùng ERP/POS)' },
 ];
 
-const PLAN_OPTIONS = [
-  'PKG_SINGLE_STD',
-  'PKG_SINGLE_PRO',
-  'PKG_CHAIN_SINGLE_IND',
-  'PKG_CHAIN_MULTI_IND',
-  'STARTER',
-  'GROWTH',
-  'ENTERPRISE',
+const DEFAULT_PLAN_OPTIONS = [
+  { code: 'PKG_CATALOG_SHOWCASE', label: 'PKG_CATALOG_SHOWCASE — Gói Cơ Bản (Showcase)' },
+  { code: 'PKG_SINGLE_STD', label: 'PKG_SINGLE_STD — Gói 1 Cửa Hàng Tiêu chuẩn' },
+  { code: 'PKG_SINGLE_PRO', label: 'PKG_SINGLE_PRO — Gói 1 Cửa Hàng Chuyên nghiệp' },
+  { code: 'PKG_CHAIN_SINGLE_IND', label: 'PKG_CHAIN_SINGLE_IND — Chuỗi Cùng Ngành' },
+  { code: 'PKG_CHAIN_MULTI_IND', label: 'PKG_CHAIN_MULTI_IND — Chuỗi Đa Ngành' },
+  { code: 'STARTER', label: 'STARTER — Khởi Nghiệp' },
+  { code: 'GROWTH', label: 'GROWTH — Tăng Trưởng' },
+  { code: 'ENTERPRISE', label: 'ENTERPRISE — Tập Đoàn (Full ERP)' },
 ];
+
+function resolveTenantHubBaseUrl() {
+  const configured = import.meta.env.VITE_TENANT_HUB_URL;
+  if (configured) return String(configured).replace(/\/+$/, '');
+  if (typeof window !== 'undefined' && window.location.port === '7000') {
+    return `${window.location.protocol}//${window.location.hostname}:6100`;
+  }
+  return typeof window !== 'undefined' ? window.location.origin : '';
+}
 
 const INITIAL_WIZARD = {
   organizationCode: '',
@@ -69,6 +79,8 @@ const INITIAL_WIZARD = {
 export default function PlatformTenantConsolePage() {
   const [orgs, setOrgs] = useState([]);
   const [licenses, setLicenses] = useState([]);
+  const [planOptions, setPlanOptions] = useState(DEFAULT_PLAN_OPTIONS);
+  const tenantHubBaseUrl = useMemo(() => resolveTenantHubBaseUrl(), []);
   const [keyword, setKeyword] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
   const [loading, setLoading] = useState(true);
@@ -97,12 +109,23 @@ export default function PlatformTenantConsolePage() {
     setLoading(true);
     setError('');
     try {
-      const [orgRes, licRes] = await Promise.all([
+      const [orgRes, licRes, planRes] = await Promise.all([
         saasService.getPlatformOrganizations({ keyword, lifecycleStatus: statusFilter, page: 1, pageSize: 100 }),
         saasService.getAllLicenses(),
+        saasService.getPlatformPlans(false).catch(() => null),
       ]);
       setOrgs(orgRes?.data?.items || orgRes?.data?.Items || []);
       setLicenses(Array.isArray(licRes?.data) ? licRes.data : []);
+      const rawPlans = planRes?.data?.plans || planRes?.data?.Plans || (Array.isArray(planRes?.data) ? planRes.data : []);
+      if (Array.isArray(rawPlans) && rawPlans.length > 0) {
+        setPlanOptions(
+          rawPlans.map((p) => {
+            const code = p.PlanCode || p.planCode;
+            const name = p.PlanName || p.planName || code;
+            return { code, label: `${code} — ${name}` };
+          })
+        );
+      }
     } catch (err) {
       setError(err?.message || 'Không thể tải danh sách doanh nghiệp & gói License (yêu cầu quyền Platform SuperAdmin).');
     } finally {
@@ -378,9 +401,12 @@ export default function PlatformTenantConsolePage() {
                         ))}
                       </select>
                       {sfMode !== 'DISABLED' && slug && (
-                        <div style={{ marginTop: '0.25rem', fontSize: '0.76rem' }}>
-                          <a href={`/s/${slug}`} target="_blank" rel="noreferrer" style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}>
+                        <div style={{ marginTop: '0.25rem', fontSize: '0.76rem', display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+                          <a href={`${tenantHubBaseUrl}/s/${slug}`} target="_blank" rel="noopener noreferrer" style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}>
                             <Globe size={12} /> Mở /s/{slug} <ExternalLink size={11} />
+                          </a>
+                          <a href={`${tenantHubBaseUrl}/admin/login`} target="_blank" rel="noopener noreferrer" style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}>
+                            <Building2 size={12} /> Admin Hub <ExternalLink size={11} />
                           </a>
                         </div>
                       )}
@@ -416,11 +442,22 @@ export default function PlatformTenantConsolePage() {
                 <div className="alert alert-success">
                   Đã khởi tạo doanh nghiệp thành công! Dưới đây là thông tin bàn giao cho Admin doanh nghiệp:
                 </div>
-                <div className="card" style={{ padding: '0.9rem', background: 'var(--bg-subtle, #f8fafc)' }}>
-                  <div><strong>Đường dẫn Storefront (Slug):</strong> <code>{provisionResult.storefrontSlugPath}</code></div>
+                <div className="card" style={{ padding: '0.9rem', background: 'var(--bg-subtle, #f8fafc)', display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
+                  <div>
+                    <strong>Cổng Đăng nhập Quản trị (Admin Hub):</strong>{' '}
+                    <a href={`${tenantHubBaseUrl}/admin/login`} target="_blank" rel="noopener noreferrer">
+                      <code>{`${tenantHubBaseUrl}/admin/login`}</code> <ExternalLink size={12} />
+                    </a>
+                  </div>
+                  <div>
+                    <strong>Đường dẫn Storefront (Slug):</strong>{' '}
+                    <a href={`${tenantHubBaseUrl}${provisionResult.storefrontSlugPath}`} target="_blank" rel="noopener noreferrer">
+                      <code>{`${tenantHubBaseUrl}${provisionResult.storefrontSlugPath}`}</code> <ExternalLink size={12} />
+                    </a>
+                  </div>
                   <div><strong>Subdomain tự động:</strong> <code>{provisionResult.storefrontSubdomain}</code></div>
                   <div><strong>Tài khoản ORG_ADMIN:</strong> <code>{provisionResult.adminCredentials?.username}</code> (Bắt buộc đổi mật khẩu lần đầu)</div>
-                  <div style={{ marginTop: '0.5rem' }}>
+                  <div style={{ marginTop: '0.35rem' }}>
                     <strong>Kết quả đồng bộ Microservices:</strong>{' '}
                     {Object.entries(provisionResult.provisioningSteps || {}).map(([k, v]) => (
                       <span key={k} className="badge" style={{ marginRight: 6 }}>{k}: {v}</span>
@@ -467,7 +504,7 @@ export default function PlatformTenantConsolePage() {
                   <div style={{ display: 'flex', gap: '0.5rem' }}>
                     <select className="form-input" style={{ flex: 1 }} value={wizardForm.planCode}
                       onChange={(e) => setWizardForm({ ...wizardForm, planCode: e.target.value })}>
-                      {PLAN_OPTIONS.map((p) => <option key={p} value={p}>{p}</option>)}
+                      {planOptions.map((p) => <option key={p.code} value={p.code}>{p.label}</option>)}
                     </select>
                     <input type="number" min={7} max={3650} className="form-input" style={{ width: 95 }} value={wizardForm.durationDays}
                       onChange={(e) => setWizardForm({ ...wizardForm, durationDays: e.target.value })} />
@@ -523,7 +560,7 @@ export default function PlatformTenantConsolePage() {
                 <div>
                   <label className="form-label">Gói License</label>
                   <select className="form-input" value={licForm.planCode} onChange={(e) => setLicForm({ ...licForm, planCode: e.target.value })}>
-                    {PLAN_OPTIONS.map((p) => <option key={p} value={p}>{p}</option>)}
+                    {planOptions.map((p) => <option key={p.code} value={p.code}>{p.label}</option>)}
                   </select>
                 </div>
                 <div>

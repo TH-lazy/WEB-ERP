@@ -76,7 +76,8 @@ function buildDefaultOpenGroups() {
 function Sidebar({ mobileOpen = false, onCloseMobile }) {
   const navigate = useNavigate();
   const location = useLocation();
-  const { activeOrg, activeOrgId, adminUser, hasAdminGroup, hasPermission, logoutAdmin } = useTenantAuth();
+  const { activeOrg, activeOrgId, adminUser, hasAdminGroup, hasPermission, hasFeature, licenseInfo, logoutAdmin } = useTenantAuth();
+  const adminUxMode = licenseInfo?.adminUxMode || licenseInfo?.AdminUxMode || 'FULL_ERP';
   const { preferences, updatePreference } = useAppearance();
 
   const collapsed = preferences.sidebarCollapsed;
@@ -157,8 +158,8 @@ function Sidebar({ mobileOpen = false, onCloseMobile }) {
   }, [activeOrgId, adminUsernameKey, hasPermission]);
 
   const visiblePinned = useMemo(
-    () => ADMIN_PINNED_ITEMS.filter((item) => canAccessNavItem(item, hasAdminGroup, hasPermission)),
-    [hasAdminGroup, hasPermission]
+    () => ADMIN_PINNED_ITEMS.filter((item) => canAccessNavItem(item, hasAdminGroup, hasPermission, hasFeature, adminUxMode)),
+    [hasAdminGroup, hasPermission, hasFeature, adminUxMode]
   );
 
   const normalizedQuery = normalizeVi(filterText);
@@ -173,7 +174,7 @@ function Sidebar({ mobileOpen = false, onCloseMobile }) {
 
     const mainGroups = ADMIN_DOMAIN_GROUPS.map((group) => {
       const accessible = group.items
-        .filter((item) => canAccessNavItem(item, hasAdminGroup, hasPermission))
+        .filter((item) => canAccessNavItem(item, hasAdminGroup, hasPermission, hasFeature, adminUxMode))
         .filter((item) => !item.requiresFnbIndustry || hasFnbIndustry)
         .map((item) => ({
           ...item,
@@ -220,7 +221,7 @@ function Sidebar({ mobileOpen = false, onCloseMobile }) {
     }
 
     return mainGroups;
-  }, [activeOrg, hasAdminGroup, hasPermission, normalizedQuery]);
+  }, [activeOrg, hasAdminGroup, hasPermission, hasFeature, adminUxMode, normalizedQuery]);
 
   const toggleGroup = (groupId) => {
     if (collapsed) {

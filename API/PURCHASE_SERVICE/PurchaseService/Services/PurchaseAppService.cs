@@ -1,5 +1,6 @@
 using ERP.BuildingBlocks.Common;
 using ERP.BuildingBlocks.Exceptions;
+using ERP.BuildingBlocks.Security.Authorization;
 using ERP.BuildingBlocks.Validation;
 using Microsoft.Data.SqlClient;
 using PurchaseService.Models;
@@ -10,8 +11,13 @@ namespace PurchaseService.Services
     public class PurchaseAppService
     {
         private readonly PurchaseRepository _repo;
+        private readonly decimal? _poApprovalThreshold;
 
-        public PurchaseAppService(PurchaseRepository repo) => _repo = repo;
+        public PurchaseAppService(PurchaseRepository repo, IConfiguration? config = null)
+        {
+            _repo = repo;
+            _poApprovalThreshold = config?.GetValue<decimal?>("Approval:PoThresholdAmount");
+        }
 
         private static async Task<T> ExecSqlAsync<T>(Func<Task<T>> action)
         {
@@ -101,7 +107,18 @@ namespace PurchaseService.Services
             }
 
             var poNo = $"PO-{DateTime.UtcNow:yyyyMMddHHmmss}-{Guid.NewGuid().ToString("N")[..6].ToUpperInvariant()}";
-            return ExecSqlAsync(() => _repo.CreatePurchaseOrderAsync(Guid.NewGuid(), poNo, req));
+            var poId = Guid.NewGuid();
+            var totalAmount = req.Lines.Sum(l => l.OrderedQty * l.UnitCost);
+            return ExecSqlAsync(async () =>
+            {
+                var created = await _repo.CreatePurchaseOrderAsync(poId, poNo, req);
+                var targetStatus = ApprovalWorkflowGatePolicy.DetermineInitialDocumentStatus(totalAmount, _poApprovalThreshold, defaultStatus: "APPROVED");
+                if (string.Equals(targetStatus, "PENDING_APPROVAL", StringComparison.OrdinalIgnoreCase))
+                {
+                    await _repo.UpdatePoStatusAsync(poId, "PENDING_APPROVAL");
+                }
+                return created;
+            });
         }
 
         public Task UpdatePoStatusAsync(Guid poId, string status)
@@ -117,6 +134,15 @@ namespace PurchaseService.Services
             return res;
         }
 
+        public static void EnsurePoCanReceiveGoods(string? poStatus)
+        {
+            var norm = (poStatus ?? string.Empty).Trim().ToUpperInvariant();
+            if (norm == "PENDING_APPROVAL")
+                throw new ConflictException("Đơn mua hàng (PO) đang chờ phê duyệt ngưỡng giá trị — không thể nhập kho (GRN) trước khi được duyệt.");
+            if (norm is "REJECTED" or "CANCELLED" or "CLOSED")
+                throw new ConflictException($"Đơn mua hàng (PO) ở trạng thái '{norm}' — không thể nhập kho.");
+        }
+
         public Task<dynamic> RecordPoReceiptAsync(RecordPoReceiptRequest req)
         {
             if (req == null) throw new BusinessException("Payload nhập kho PO không được null.");
@@ -129,7 +155,18 @@ namespace PurchaseService.Services
                 if (l.ReceivedQty == 0 || Math.Abs(l.ReceivedQty) > 999_999_999_999_999.999m)
                     throw new BusinessException("Số lượng nhập kho (ReceivedQty) không hợp lệ.", ErrorCodes.InvalidQuantity);
             }
-            return ExecSqlAsync(() => _repo.RecordPoReceiptAsync(req));
+            return ExecSqlAsync(async () =>
+            {
+                // DEF-V20-007: Enforce ApprovalWorkflowGate / EnsurePoCanReceiveGoods before GRN receipt
+                var paged = await _repo.GetPurchaseOrdersPagedAsync(req.PoNo.Trim(), null, 1, 5);
+                var existingPo = paged.Items.FirstOrDefault(x =>
+                    string.Equals((string?)x.PoNo, req.PoNo.Trim(), StringComparison.OrdinalIgnoreCase));
+                if (existingPo != null)
+                {
+                    EnsurePoCanReceiveGoods((string?)existingPo.PoStatus);
+                }
+                return await _repo.RecordPoReceiptAsync(req);
+            });
         }
 
         public Task<PagedResult<dynamic>> GetSupplierDebtsPagedAsync(Guid? organizationId, string? status = null, int page = 1, int pageSize = 20)

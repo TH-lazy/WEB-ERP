@@ -115,7 +115,7 @@ public sealed class AdvancedEngineSelfTests
     }
 
     [Fact]
-    public void ApiContractTestCaseGenerator_ParsesRealErpCodebase_And_DetectsZeroDataAnnotations()
+    public void ApiContractTestCaseGenerator_ParsesRealErpCodebase_And_TracksDataAnnotationsBaseline()
     {
         var workspaceRoot = LocateWorkspaceRoot();
         var brs = new BusinessRuleRegistryService();
@@ -125,7 +125,8 @@ public sealed class AdvancedEngineSelfTests
         var summary = gen.GenerateFromWorkspace(workspaceRoot, maxApiEndpointsPerModule: 4);
         Assert.True(summary.ControllersScanned >= 10, $"Expected >=10 controllers, found {summary.ControllersScanned}");
         Assert.True(summary.EndpointsParsed >= 50, $"Expected >=50 endpoints, found {summary.EndpointsParsed}");
-        Assert.Equal(0, summary.DataAnnotationsFound); // Verified ERP ELITE V6.2 audit finding!
+        // IMP-QA-002: Đồng bộ baseline V17 — các module V7..V17 đã bổ sung >= 150 DataAnnotations trên DTO
+        Assert.True(summary.DataAnnotationsFound >= 150, $"Expected >=150 DataAnnotations in V17 baseline, found {summary.DataAnnotationsFound}");
         Assert.True(summary.SqlConstraintsFound >= 50, $"Expected >=50 SQL constraints, found {summary.SqlConstraintsFound}");
         Assert.True(summary.Candidates.Count >= 40);
         Assert.Contains(summary.Candidates, c => c.DesignTechnique == "NEGATIVE");

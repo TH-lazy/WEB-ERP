@@ -97,7 +97,28 @@ namespace OrderService.Models
         public Guid OrderLineId { get; set; }
         public decimal ShipQty { get; set; }
         public string? SerialNo { get; set; }
+        public string? LotNumber { get; set; }
     }
+
+    public sealed record BulkReserveLinePayload(
+        Guid MessageId,
+        string WarehouseRef,
+        int RefLine,
+        Guid VariantRef,
+        string SkuCode,
+        decimal Qty);
+
+    public sealed record IssueOrderLinePayload(
+        Guid MessageId,
+        string RefNo,
+        string WarehouseRef,
+        int RefLine,
+        Guid VariantRef,
+        decimal Qty,
+        string? CostingMethodOverride,
+        string? SerialNo,
+        string? LotNumber,
+        bool ConsumeReservation);
 
     public class ShipOrderRequest
     {

@@ -174,7 +174,7 @@ namespace PlatformService.Services
             var meta = await _repo.GetFileByIdAsync(fileId)
                 ?? throw new NotFoundException($"Không tìm thấy tệp '{fileId}'.");
             meta.ContentType = SanitizeContentType(meta.ContentType);
-            var fullPath = Path.Combine(_storageRoot, meta.StoredPath);
+            var fullPath = ERP.BuildingBlocks.Security.EnvelopeSecretProtector.EnsurePathWithinRoot(_storageRoot, meta.StoredPath);
             if (!File.Exists(fullPath))
                 throw new NotFoundException("Tệp vật lý không còn tồn tại trên máy chủ lưu trữ.");
             return (meta, fullPath);
@@ -274,7 +274,30 @@ namespace PlatformService.Services
 
             try
             {
-                return await _repo.IssueOrUpdateLicenseAsync(req, actor);
+                var saved = await _repo.IssueOrUpdateLicenseAsync(req, actor);
+                var actionType = string.Equals(actor, "onboarding-saga", StringComparison.OrdinalIgnoreCase)
+                    ? "PROVISION_LICENSE"
+                    : "ISSUE_OR_UPDATE_LICENSE";
+                var summary = $"Cấp / cập nhật gói {req.PlanCode} ({req.Status}, {req.DurationDays} ngày) cho {req.OrganizationCode}";
+                var detailJson = System.Text.Json.JsonSerializer.Serialize(new
+                {
+                    req.PlanCode,
+                    req.Status,
+                    req.BillingCycle,
+                    req.DurationDays,
+                    req.MaxUsersOverride,
+                    req.MaxBranchesOverride,
+                    req.Notes
+                });
+                try
+                {
+                    await _repo.LogPlatformAuditAsync(actor, actionType, req.OrganizationId, req.OrganizationCode, summary, detailJson);
+                }
+                catch
+                {
+                    // Best-effort audit logging: never fail license issuance if audit write encounters transient error
+                }
+                return saved;
             }
             catch (SqlException ex)
             {
@@ -298,6 +321,7 @@ namespace PlatformService.Services
                 PlanCode = dict["PlanCode"]?.ToString() ?? "STARTER",
                 PlanName = dict["PlanName"]?.ToString() ?? string.Empty,
                 DeploymentModel = dict.TryGetValue("DeploymentModel", out var dm) ? dm?.ToString() ?? "SINGLE_STORE" : "SINGLE_STORE",
+                AdminUxMode = dict.TryGetValue("AdminUxMode", out var ux) && !string.IsNullOrWhiteSpace(ux?.ToString()) ? ux!.ToString()! : "FULL_ERP",
                 EffectiveStatus = dict["EffectiveStatus"]?.ToString() ?? "ACTIVE",
                 AccessMode = dict.TryGetValue("AccessMode", out var am) ? am?.ToString() ?? "FULL" : "FULL",
                 BillingCycle = dict["BillingCycle"]?.ToString() ?? "YEARLY",

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { AlertCircle, CheckCircle, FileText, Printer, RefreshCw } from 'lucide-react';
 import { orderService } from '../../../services/orderService';
+import { apiRequest } from '../../../services/apiClient';
 import { useTenantAuth } from '../../../context/TenantAuthContext';
 import Pagination from '../../../components/Pagination';
 import { formatVnd } from '../../../data/multiIndustrySeed';
@@ -209,6 +210,44 @@ function InvoicePage() {
                       }}
                     >
                       <Printer size={13} /> In HĐ GTGT
+                    </button>
+                    <button
+                      type="button"
+                      className="btn-outline"
+                      style={{ padding: '0.28rem 0.5rem', fontSize: '0.75rem', marginLeft: 4 }}
+                      onClick={async () => {
+                        const invId = inv.eInvoiceId || inv.invoiceId || inv.InvoiceId;
+                        const reason = window.prompt('Nhập lý do điều chỉnh hóa đơn NĐ 123:');
+                        if (!reason) return;
+                        try {
+                          await apiRequest(`/api/einvoices/${encodeURIComponent(invId)}/adjust`, { method: 'POST', body: { reason } });
+                          setFeedback({ type: 'success', text: 'Đã gửi yêu cầu điều chỉnh hóa đơn NĐ 123.' });
+                          await loadData();
+                        } catch (err) {
+                          setFeedback({ type: 'error', text: err?.message || 'Điều chỉnh hóa đơn thất bại.' });
+                        }
+                      }}
+                    >
+                      Điều chỉnh
+                    </button>
+                    <button
+                      type="button"
+                      className="btn-outline"
+                      style={{ padding: '0.28rem 0.5rem', fontSize: '0.75rem', marginLeft: 4, color: 'var(--danger)' }}
+                      onClick={async () => {
+                        const invId = inv.eInvoiceId || inv.invoiceId || inv.InvoiceId;
+                        const reason = window.prompt('Nhập lý do hủy hóa đơn NĐ 123:');
+                        if (!reason) return;
+                        try {
+                          await apiRequest(`/api/einvoices/${encodeURIComponent(invId)}/cancel`, { method: 'POST', body: { reason } });
+                          setFeedback({ type: 'success', text: 'Đã hủy hóa đơn điện tử NĐ 123.' });
+                          await loadData();
+                        } catch (err) {
+                          setFeedback({ type: 'error', text: err?.message || 'Hủy hóa đơn thất bại.' });
+                        }
+                      }}
+                    >
+                      Hủy HĐ
                     </button>
                   </td>
                 </tr>

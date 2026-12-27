@@ -239,12 +239,12 @@ namespace ERP.BuildingBlocks.Security.Authorization
                     return;
             }
 
-            // 2. Policy đặc biệt: internal.system (chỉ cho phép SYSTEM worker hoặc SYS_ADMIN/ADMIN)
+            // 2. Chỉ SYSTEM hoặc quản trị nền tảng được phép vượt tenant tại endpoint nội bộ.
             if (string.Equals(requirement.PermissionCode, "internal.system", StringComparison.OrdinalIgnoreCase))
             {
                 if (string.Equals(accountType, "SYSTEM", StringComparison.OrdinalIgnoreCase)
-                    || context.User.IsInRole("SYS_ADMIN")
-                    || context.User.IsInRole("ADMIN"))
+                    || (!string.Equals(accountType, "CUSTOMER", StringComparison.OrdinalIgnoreCase)
+                        && context.User.IsInRole("SYS_ADMIN")))
                 {
                     context.Succeed(requirement);
                 }
@@ -439,6 +439,10 @@ namespace ERP.BuildingBlocks.Security.Authorization
             }
 
             services.AddHttpContextAccessor();
+            services.AddErpForwardedHeaders(configuration);
+            services.AddErpDistributedCache(configuration);
+            ERP.BuildingBlocks.Observability.ErpObservabilityExtensions.AddErpObservability(services, configuration);
+            services.AddSingleton<AntiAbuseGuardEngine>();
             services.AddScoped<TenantContext>();
             services.AddScoped<CurrentUserContext>();
 

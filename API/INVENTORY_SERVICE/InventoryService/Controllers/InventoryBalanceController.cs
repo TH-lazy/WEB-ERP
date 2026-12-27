@@ -117,8 +117,20 @@ namespace InventoryService.Controllers
         [Authorize] // Được gọi bởi Saga OrderService (cả POS Staff & Customer Checkout)
         public async Task<IActionResult> Reserve([FromBody] ReserveRequest request)
         {
+            if (_tenant.OrganizationId.HasValue && _tenant.OrganizationId.Value != Guid.Empty && !request.OrganizationId.HasValue)
+                request.OrganizationId = _tenant.OrganizationId.Value;
             await _service.ReserveAsync(request);
             return Ok(ApiResponse<object?>.Ok(null, "Reserve thành công."));
+        }
+
+        [HttpPost("reservations/commit")]
+        [Authorize]
+        public async Task<IActionResult> CommitReservationLease([FromBody] CommitReservationLeaseRequest request)
+        {
+            if (_tenant.OrganizationId.HasValue && _tenant.OrganizationId.Value != Guid.Empty && request.OrganizationId == Guid.Empty)
+                request.OrganizationId = _tenant.OrganizationId.Value;
+            var committed = await _service.CommitReservationLeaseAsync(request);
+            return Ok(ApiResponse<object>.Ok(new { committed }, "Chốt lease giữ chỗ tồn kho thành công."));
         }
 
         [HttpPost("release")]

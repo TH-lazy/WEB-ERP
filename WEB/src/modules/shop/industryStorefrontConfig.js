@@ -75,11 +75,65 @@ export const INDUSTRY_STOREFRONT_CONFIG = {
 
   'IND-FNB': {
     code: 'IND-FNB',
+    vibeLabel: 'Nhà hàng, Cafe & Thực đơn Trực tuyến (F&B)',
+    defaultTheme: 'light',
+    searchPlaceholder: 'Tìm cà phê sữa đá, trà sữa trân châu, bánh ngọt, set ăn trưa...',
+    hero: {
+      eyebrow: 'NHÀ HÀNG & CAFE · ĐẶT MÓN TẠI BÀN QR & GIAO NÓNG 30 PHÚT',
+      headline: 'Hương vị chuẩn gu — Pha chế tươi mới, phục vụ tức thì',
+      subtitle:
+        'Thực đơn linh hoạt chọn Size, mức đường/đá và Topping yêu thích. Đồng bộ thẳng xuống màn hình Bếp & Quầy Bar (KDS) giúp ra món nhanh chóng.',
+      primaryCta: 'Xem Thực đơn ngay',
+      secondaryCta: 'Combo Ưu đãi Hôm nay',
+      imageUrl: 'https://images.unsplash.com/photo-1509042239860-f550ce710b93?w=900&auto=format&fit=crop&q=80',
+      promo1Title: 'Combo Sáng & Trưa tiết kiệm đến 20%',
+      promo1Desc: 'Tùy chọn Topping, ít đường/đá theo khẩu vị — tự động khấu trừ nguyên liệu chuẩn định lượng BOM.',
+      promo2Title: 'Freeship giao nóng 30 phút đơn từ 150K',
+      promo2Desc: 'Đóng gói giữ nhiệt chuyên dụng hoặc đặt bàn trước và gọi món bằng QR ngay tại bàn.',
+    },
+    quickNavCategories: [
+      'Cà Phê & Espresso',
+      'Trà Trái Cây & Trà Sữa',
+      'Món Chính & Cơm Văn Phòng',
+      'Bánh Ngọt & Tráng Miệng',
+      'Combo Nhóm & Ưu Đãi',
+      'Topping & Món Ăn Kèm',
+    ],
+    priceRanges: [
+      { id: 'ALL', label: 'Mọi mức giá' },
+      { id: 'P1', label: 'Dưới 45.000 ₫', minPrice: undefined, maxPrice: 44999 },
+      { id: 'P2', label: '45.000 – 90.000 ₫', minPrice: 45000, maxPrice: 90000 },
+      { id: 'P3', label: '90.000 – 200.000 ₫', minPrice: 90001, maxPrice: 200000 },
+      { id: 'P4', label: 'Trên 200.000 ₫', minPrice: 200001, maxPrice: undefined },
+    ],
+    trustBadges: [
+      { title: 'Pha chế tươi mỗi ly', sub: 'Nguyên liệu chọn lọc định lượng BOM' },
+      { title: 'Giao nóng trong 30 phút', sub: 'Đóng gói chống tràn giữ nhiệt tốt' },
+      { title: 'Gọi món QR không cần chờ', sub: 'Đẩy thẳng quầy Bar/Bếp KDS tức thì' },
+      { title: 'Hóa đơn VAT cho công ty', sub: 'Hỗ trợ đặt tiệc nhóm & văn phòng' },
+    ],
+    footerCommitments: [
+      'Nguyên liệu tươi sạch, kiểm soát hạn dùng FEFO & định lượng BOM minh bạch',
+      'Tùy chọn đa dạng Size, Đường, Đá, Topping theo sở thích cá nhân',
+      'Đặt bàn trực tuyến, gọi món QR tại bàn hoặc giao nhanh 30 phút',
+      'Xuất hóa đơn GTGT 8%–10% đầy đủ cho khách doanh nghiệp & tiệc nhóm',
+    ],
+    freeShippingThreshold: 150000,
+    showAisleShelves: false,
+    inlineCartStepper: true,
+    cardVariant: 'mart',
+    featuredTitle: 'Món Best-Seller & Đồ uống Đặc trưng',
+    ctaAddLabel: 'Chọn món',
+    ctaBuyLabel: 'Đặt ngay',
+  },
+
+  'IND-GROCERY': {
+    code: 'IND-GROCERY',
     vibeLabel: 'Siêu thị Tiện lợi & Tạp hóa Tươi mỗi ngày',
     defaultTheme: 'light',
     searchPlaceholder: 'Tìm nước mắm, sữa tươi, bia Tiger thùng 24, mì gói, gạo ST25...',
     hero: {
-      eyebrow: 'SIÊU THỊ TẠP HÓA & THỰC PHẨM · GIAO LẠNH 2 GIỜ',
+      eyebrow: 'SIÊU THỊ TẠP HÓA & FMCG · GIAO LẠNH 2 GIỜ',
       headline: 'Đi chợ thông minh — Giá tốt từng món, đủ kệ mỗi ngày',
       subtitle:
         'Sắp xếp khoa học theo từng quầy hàng thiết yếu, minh bạch giá lẻ – lốc – thùng cùng kiểm soát hạn sử dụng chuẩn FEFO tươi mới nhất.',

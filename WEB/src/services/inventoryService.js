@@ -111,6 +111,30 @@ export const inventoryService = {
     return apiRequest('/api/InventoryBalance/adjustments', { method: 'POST', body: payload });
   },
 
+  submitHandheldCounts(payload) {
+    const isUuid = (val) => typeof val === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(val);
+    const idempotencyKey = isUuid(payload.idempotencyKey) ? payload.idempotencyKey : generateMessageId();
+    return apiRequest('/api/InventoryBalance/adjustments', {
+      method: 'POST',
+      body: {
+        idempotencyKey,
+        warehouseId: isUuid(payload.warehouseId) ? payload.warehouseId : '00000000-0000-0000-0000-000000000000',
+        warehouseRef: payload.warehouseRef || 'HCM-MAIN',
+        variantRef: payload.variantRef,
+        countedQty: Number(payload.countedQty || 0),
+        reason: payload.reason || `Kiểm đếm Handheld PWA (${payload.skuCode || ''})`,
+      },
+    });
+  },
+
+  async getCustomerSerialWarranties(customerRef = '', page = 1, pageSize = 25) {
+    const p = new URLSearchParams({ page: String(page), pageSize: String(pageSize) });
+    if (customerRef) p.set('search', customerRef);
+    p.set('status', 'SOLD');
+    const res = await apiRequest(`/api/InventoryBalance/serials?${p.toString()}`);
+    return res?.data?.items || res?.data?.Items || (Array.isArray(res?.data) ? res.data : []);
+  },
+
   async getSerials(search = '', status = '', page = 1, pageSize = 20) {
     const p = new URLSearchParams({ page: String(page), pageSize: String(pageSize) });
     if (search) p.set('search', search);

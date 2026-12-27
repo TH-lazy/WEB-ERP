@@ -15,13 +15,6 @@ import { saasService } from '../../../services/saasService';
 import { useTenantAuth } from '../../../context/TenantAuthContext';
 import Pagination from '../../../components/Pagination';
 
-const FALLBACK_USERS = [
-  { userId: 'a1000000-0000-0000-0000-000000000001', username: 'admin_megamall', displayName: 'Quản trị MegaMall (8 ngành)', email: 'admin@megamall.vn', organizationCode: 'ORG-MEGAMALL', accountType: 'STAFF', isActive: true, isLocked: false, permissionVersion: 1, roleCodes: 'ADMIN', warehouseRefs: 'HCM-MAIN,HN-NORTH,POS-MART01', branchCodes: 'BR-HCM-Q1,BR-HN-LB' },
-  { userId: 'a1000000-0000-0000-0000-000000000002', username: 'sales_megamall', displayName: 'Nhân viên Bán hàng MegaMall', email: 'sales@megamall.vn', organizationCode: 'ORG-MEGAMALL', accountType: 'STAFF', isActive: true, isLocked: false, permissionVersion: 1, roleCodes: 'SALE_STAFF', warehouseRefs: 'HCM-MAIN', branchCodes: 'BR-HCM-Q1' },
-  { userId: 'a1000000-0000-0000-0000-000000000003', username: 'admin_techzone', displayName: 'Quản trị TechZone (3 ngành)', email: 'admin@techzone.vn', organizationCode: 'ORG-TECHZONE', accountType: 'STAFF', isActive: true, isLocked: false, permissionVersion: 1, roleCodes: 'ADMIN', warehouseRefs: 'TZ-HCM01', branchCodes: 'BR-TZ-Q10' },
-  { userId: 'a1000000-0000-0000-0000-000000000004', username: 'admin_freshmart', displayName: 'Quản trị FreshMart (2 ngành)', email: 'admin@freshmart.vn', organizationCode: 'ORG-FRESHMART', accountType: 'STAFF', isActive: true, isLocked: false, permissionVersion: 1, roleCodes: 'ADMIN', warehouseRefs: 'FM-MART01', branchCodes: 'BR-FM-Q7' },
-];
-
 function UserManagement() {
   const { activeOrg } = useTenantAuth();
   const [users, setUsers] = useState([]);
@@ -57,22 +50,13 @@ function UserManagement() {
       setBranches(Array.isArray(brRes?.data) ? brRes.data : []);
       setApiMode('live');
     } catch {
-      const filtered = FALLBACK_USERS.filter(
-        (u) =>
-          (!activeOrg?.organizationCode || u.organizationCode === activeOrg.organizationCode) &&
-          (!search.trim() ||
-            u.username.toLowerCase().includes(search.toLowerCase()) ||
-            u.displayName.toLowerCase().includes(search.toLowerCase()))
-      );
-      setUsers(filtered);
-      setRoles([
-        { roleId: 'r-admin', roleCode: 'ADMIN', roleName: 'Quản trị hệ thống' },
-        { roleId: 'r-sales', roleCode: 'SALE_STAFF', roleName: 'Nhân viên bán hàng' },
-        { roleId: 'r-wh', roleCode: 'WAREHOUSE_MANAGER', roleName: 'Trưởng kho' },
-      ]);
-      setApiMode('mock');
+      setUsers([]);
+      setRoles([]);
+      setDepartments([]);
+      setBranches([]);
+      setApiMode('error');
     }
-  }, [search, activeOrg]);
+  }, [search]);
 
   useEffect(() => {
     const t = setTimeout(() => {

@@ -21,6 +21,7 @@ namespace IdentityService.Services
         private readonly IWebHostEnvironment _env;
         private readonly IAppCacheService _cache;
         private readonly IHttpClientFactory? _httpFactory;
+        private readonly AntiAbuseGuardEngine? _antiAbuse;
         private readonly ILogger<AuthService>? _logger;
 
         public AuthService(
@@ -31,6 +32,7 @@ namespace IdentityService.Services
             IWebHostEnvironment env,
             IAppCacheService cache,
             IHttpClientFactory? httpFactory = null,
+            AntiAbuseGuardEngine? antiAbuse = null,
             ILogger<AuthService>? logger = null)
         {
             _repo = repo;
@@ -40,6 +42,7 @@ namespace IdentityService.Services
             _env = env;
             _cache = cache;
             _httpFactory = httpFactory;
+            _antiAbuse = antiAbuse;
             _logger = logger;
         }
 
@@ -84,6 +87,18 @@ namespace IdentityService.Services
             var targetOrg = await _repo.GetOrganizationByIdAsync(targetOrgId.Value);
             if (targetOrg == null || !targetOrg.IsActive)
                 throw new NotFoundException("Cửa hàng đăng ký không tồn tại hoặc đã ngừng hoạt động.");
+
+            // V17.0 Anti-Abuse Layer 1: Chống 1 IP tạo hàng loạt tài khoản khách ảo (Sybil Registration)
+            if (_antiAbuse != null)
+            {
+                var abuseDecision = await _antiAbuse.EvaluateRegistrationAsync(targetOrg.OrganizationId, ipAddress, phone);
+                if (!abuseDecision.Allowed)
+                {
+                    await TryAuditAsync(targetOrg.OrganizationId, null, username, "CUSTOMER_REGISTER_BLOCKED", "USER", phone, username,
+                        $"{{\"reason\":\"{abuseDecision.ErrorCode}\",\"riskScore\":{abuseDecision.RiskScore}}}", ipAddress, correlationId, "DENIED");
+                    throw new BusinessException(abuseDecision.Reason ?? "Quá nhiều yêu cầu đăng ký từ địa chỉ mạng này.", abuseDecision.ErrorCode ?? "ERR_ABUSE_REGISTRATION_RATE_LIMIT");
+                }
+            }
 
             var authMode = string.IsNullOrWhiteSpace(targetOrg.CustomerAuthMode)
                 ? "ISOLATED"
@@ -256,7 +271,8 @@ namespace IdentityService.Services
                 bool mfaValid = false;
                 if (!string.IsNullOrWhiteSpace(request.TotpCode))
                 {
-                    mfaValid = TotpHelper.VerifyTotp(mfa.SecretBase32, request.TotpCode);
+                    var plainSecret = EnvelopeSecretProtector.Unprotect(mfa.SecretBase32, _config);
+                    mfaValid = TotpHelper.VerifyTotp(plainSecret, request.TotpCode);
                 }
                 else if (!string.IsNullOrWhiteSpace(request.RecoveryCode))
                 {
@@ -607,7 +623,8 @@ namespace IdentityService.Services
         public async Task<object> EnrollMfaTotpAsync(Guid userId, string username)
         {
             var secret = TotpHelper.GenerateBase32Secret();
-            await _repo.UpsertMfaTotpAsync(userId, secret, isEnabled: false);
+            var encryptedSecret = EnvelopeSecretProtector.Protect(secret, _config);
+            await _repo.UpsertMfaTotpAsync(userId, encryptedSecret, isEnabled: false);
             var uri = TotpHelper.BuildOtpAuthUri("ERP ELITE", username, secret);
             return new { secretBase32 = secret, otpAuthUri = uri, isEnabled = false };
         }
@@ -617,7 +634,8 @@ namespace IdentityService.Services
             var rec = await _repo.GetMfaByUserAsync(userId)
                 ?? throw new BusinessException("Chưa khởi tạo khóa MFA. Vui lòng gọi enroll trước.");
 
-            if (!TotpHelper.VerifyTotp(rec.SecretBase32, code))
+            var plainSecret = EnvelopeSecretProtector.Unprotect(rec.SecretBase32, _config);
+            if (!TotpHelper.VerifyTotp(plainSecret, code))
                 throw new BusinessException("Mã xác thực 6 số TOTP không hợp lệ.");
 
             var recoveryCodes = TotpHelper.GenerateRecoveryCodes(8);
@@ -628,7 +646,8 @@ namespace IdentityService.Services
                     var h = JwtTokenService.HashSha256(recoveryCodes[i]);
                     await _repo.SaveRecoveryCodeAsync(userId, h, clearOld: i == 0);
                 }
-                await _repo.UpsertMfaTotpAsync(userId, rec.SecretBase32, isEnabled: true);
+                var encryptedSecret = EnvelopeSecretProtector.Protect(plainSecret, _config);
+                await _repo.UpsertMfaTotpAsync(userId, encryptedSecret, isEnabled: true);
             }
             catch (SqlException ex)
             {

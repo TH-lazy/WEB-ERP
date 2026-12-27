@@ -4,6 +4,7 @@ import { useTenantAuth } from '../../../context/TenantAuthContext';
 import { catalogService } from '../../../services/catalogService';
 import { inventoryService } from '../../../services/inventoryService';
 import { safeStorageGetJson, safeStorageSet } from '../../../utils/safeStorage';
+import { syncHandheldQueue } from './handheldSyncQueue';
 
 const OFFLINE_QUEUE_KEY = 'erp_elite_handheld_offline_queue_v1';
 
@@ -20,9 +21,25 @@ function HandheldScannerPage() {
   const [scannedProduct, setScannedProduct] = useState(null);
   const [countedQty, setCountedQty] = useState(1);
   const [note, setNote] = useState('');
+  const [warehouses, setWarehouses] = useState([]);
+  const [selectedWarehouseId, setSelectedWarehouseId] = useState('');
   const [queue, setQueue] = useState(readQueue);
   const [statusMsg, setStatusMsg] = useState('');
   const [syncing, setSyncing] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    inventoryService.getWarehouses()
+      .then((list) => {
+        if (!active || !Array.isArray(list)) return;
+        setWarehouses(list);
+        if (list.length > 0 && !selectedWarehouseId) {
+          setSelectedWarehouseId(list[0].warehouseId || list[0].WarehouseId || '');
+        }
+      })
+      .catch(() => {});
+    return () => { active = false; };
+  }, [selectedWarehouseId]);
 
   useEffect(() => {
     const onOnline = () => setOnline(true);
@@ -96,9 +113,17 @@ function HandheldScannerPage() {
   const handleEnqueue = () => {
     const sku = scannedProduct?.sku || scanInput.trim();
     if (!sku) return;
+    const matchedWh = warehouses.find((w) => (w.warehouseId || w.WarehouseId) === selectedWarehouseId);
+    const idempotencyKey = typeof crypto !== 'undefined' && crypto.randomUUID
+      ? crypto.randomUUID()
+      : `${Date.now().toString(16).padStart(8, '0')}-0000-4000-8000-${Math.random().toString(16).slice(2, 14).padEnd(12, '0')}`;
     const item = {
       clientMutationId: `HH-${Date.now()}`,
+      idempotencyKey,
       organizationId: activeOrg?.organizationId,
+      warehouseId: selectedWarehouseId || null,
+      warehouseRef: matchedWh?.warehouseCode || matchedWh?.WarehouseCode || 'HCM-MAIN',
+      variantId: scannedProduct?.variantId || null,
       sku,
       productName: scannedProduct?.productName || sku,
       countedQty: Number(countedQty || 1),
@@ -121,26 +146,16 @@ function HandheldScannerPage() {
     if (pending.length === 0 || syncing) return;
     setSyncing(true);
     setStatusMsg('');
-    let syncedCount = 0;
-    let lastError = '';
-    const updated = [...queue];
     try {
-      for (let i = 0; i < updated.length; i++) {
-        if (updated[i].synced) continue;
-        try {
-          await inventoryService.getBalancesPaged({ page: 1, pageSize: 1 });
-          updated[i] = { ...updated[i], synced: true, syncedAt: new Date().toISOString() };
-          syncedCount++;
-        } catch (err) {
-          lastError = err?.message || 'Lỗi kết nối máy chủ kho';
-          break;
-        }
-      }
+      const { queue: updated, syncedCount, lastError } = await syncHandheldQueue(
+        queue,
+        (payload) => inventoryService.submitHandheldCounts(payload)
+      );
       persistQueue(updated);
       setStatusMsg(
         syncedCount > 0
-          ? `Đã đồng bộ thành công ${syncedCount} phiếu từ hàng đợi Offline lên hệ thống.${lastError ? ` (Dừng sớm do: ${lastError})` : ''}`
-          : `Chưa thể đồng bộ (${lastError || 'máy chủ không phản hồi'}). Dữ liệu vẫn an toàn trong bộ nhớ thiết bị.`
+          ? `Đã đồng bộ thành công ${syncedCount} phiếu từ hàng đợi Offline lên máy chủ kho (POST idempotent).${lastError ? ` (Dừng sớm do: ${lastError})` : ''}`
+          : `Chưa thể đồng bộ (${lastError || 'máy chủ không phản hồi'}). Toàn bộ phiếu chưa đồng bộ vẫn được giữ an toàn trên thiết bị.`
       );
     } finally {
       setSyncing(false);
@@ -167,6 +182,19 @@ function HandheldScannerPage() {
       {statusMsg && <div className="alert alert-info" style={{ marginBottom: '0.85rem' }}>{statusMsg}</div>}
 
       <div className="card" style={{ padding: '1rem', marginBottom: '1rem' }}>
+        {warehouses.length > 0 && (
+          <div style={{ marginBottom: '0.65rem' }}>
+            <label style={{ fontSize: '0.82rem', fontWeight: 600, display: 'block', marginBottom: '0.25rem' }}>Kho kiểm kê</label>
+            <select className="form-control" value={selectedWarehouseId} onChange={(e) => setSelectedWarehouseId(e.target.value)}>
+              {warehouses.map((w) => {
+                const wid = w.warehouseId || w.WarehouseId;
+                const code = w.warehouseCode || w.WarehouseCode;
+                const name = w.warehouseName || w.WarehouseName || code;
+                return <option key={wid} value={wid}>{code} — {name}</option>;
+              })}
+            </select>
+          </div>
+        )}
         <form onSubmit={handleLookup} style={{ display: 'flex', gap: '0.5rem', marginBottom: '0.85rem' }}>
           <input
             className="form-control"

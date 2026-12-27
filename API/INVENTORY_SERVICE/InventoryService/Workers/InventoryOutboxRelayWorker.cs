@@ -134,6 +134,15 @@ namespace InventoryService.Workers
                 try
                 {
                     using var scope = _scopeFactory.CreateScope();
+                    var lockProvider = scope.ServiceProvider.GetService<ERP.BuildingBlocks.Caching.IDistributedLockProvider>();
+                    await using var lease = lockProvider != null
+                        ? await lockProvider.TryAcquireAsync("lock:worker:inventory-outbox", TimeSpan.FromSeconds(25), stoppingToken)
+                        : null;
+                    if (lockProvider != null && lease == null)
+                    {
+                        await Task.Delay(TimeSpan.FromSeconds(15), stoppingToken);
+                        continue;
+                    }
                     var repo = scope.ServiceProvider.GetRequiredService<InventoryBalanceRepository>();
                     var httpFactory = scope.ServiceProvider.GetRequiredService<IHttpClientFactory>();
                     var pending = await repo.GetPendingOutboxAsync(50);
@@ -154,6 +163,37 @@ namespace InventoryService.Workers
                             {
                                 var (ok, err) = await RelayGrnReceivedAsync(httpFactory, payload, (Guid)msg.MessageId, _logger, stoppingToken);
                                 await repo.MarkOutboxProcessedAsync(id, ok, err);
+                            }
+                            else if (string.Equals(eventName, "WorkOrderMaterialIssued", StringComparison.OrdinalIgnoreCase)
+                                  || string.Equals(eventName, "WorkOrderCompleted", StringComparison.OrdinalIgnoreCase))
+                            {
+                                using var doc = JsonDocument.Parse(string.IsNullOrWhiteSpace(payload) ? "{}" : payload);
+                                var r = doc.RootElement;
+                                var orgId = r.TryGetProperty("organizationId", out var oP) && Guid.TryParse(oP.GetString(), out var oG) ? oG : Guid.Empty;
+                                var woNo = r.TryGetProperty("workOrderNo", out var wP) ? wP.GetString() ?? "WO" : "WO";
+                                var isMat = string.Equals(eventName, "WorkOrderMaterialIssued", StringComparison.OrdinalIgnoreCase);
+                                var amount = isMat
+                                    ? (r.TryGetProperty("materialCost154", out var mP) ? mP.GetDecimal() : 0m)
+                                    : (r.TryGetProperty("totalWipAmount", out var tP) ? tP.GetDecimal() : 0m);
+
+                                if (orgId != Guid.Empty && amount > 0m)
+                                {
+                                    var accClient = httpFactory.CreateClient("AccountingInternalApi");
+                                    using var accRes = await accClient.PostAsJsonAsync("/api/accounting/events/manufacturing-wip", new
+                                    {
+                                        messageId = (Guid)msg.MessageId,
+                                        organizationId = orgId,
+                                        workOrderNo = woNo,
+                                        eventKind = isMat ? "MATERIAL_ISSUED" : "FG_COMPLETED",
+                                        amount
+                                    }, stoppingToken);
+                                    var ok = accRes.IsSuccessStatusCode;
+                                    await repo.MarkOutboxProcessedAsync(id, ok, ok ? null : $"AccountingService manufacturing-wip returned HTTP {(int)accRes.StatusCode}");
+                                }
+                                else
+                                {
+                                    await repo.MarkOutboxProcessedAsync(id, true, null);
+                                }
                             }
                             else
                             {

@@ -33,6 +33,8 @@ namespace AccountingService.Services
                     throw new BusinessException($"Mã tài khoản '{line.AccountCode}' vượt quá 20 ký tự.");
                 if (line.DebitAmount < 0 || line.CreditAmount < 0 || (line.DebitAmount == 0 && line.CreditAmount == 0))
                     throw new BusinessException($"Dòng tài khoản {line.AccountCode} phải có số tiền Nợ hoặc Có > 0.");
+                if (line.DebitAmount > 0 && line.CreditAmount > 0)
+                    throw new BusinessException($"Dòng tài khoản {line.AccountCode} phải ghi nhận độc lập bên Nợ hoặc bên Có (không đồng thời cả hai > 0).");
                 if (line.DebitAmount > MaxAccountingAmount || line.CreditAmount > MaxAccountingAmount)
                     throw new BusinessException($"Số tiền trên dòng tài khoản {line.AccountCode} vượt quá giới hạn kế toán DECIMAL(18,2).");
                 try
@@ -122,6 +124,24 @@ namespace AccountingService.Services
             if (evt.RefundAmount < 0 || evt.ReturnTaxAmount < 0)
                 throw new BusinessException("Dữ liệu hoàn tiền/thuế của sự kiện OrderReturned không hợp lệ.");
             return ExecSqlAsync(() => _repo.HandleOrderReturnedEventAsync(evt));
+        }
+
+        public Task<dynamic?> HandlePurchaseReturnEventAsync(AccountingPurchaseReturnEvent evt)
+        {
+            if (evt == null || evt.OrganizationId == Guid.Empty)
+                throw new BusinessException("OrganizationId của sự kiện PurchaseReturn không hợp lệ.");
+            if (evt.InventoryAmount < 0 || evt.VatAmount < 0)
+                throw new BusinessException("Số tiền trả hàng NCC không hợp lệ.");
+            return ExecSqlAsync(() => _repo.HandlePurchaseReturnEventAsync(evt));
+        }
+
+        public Task<dynamic?> HandleLandedCostEventAsync(AccountingLandedCostEvent evt)
+        {
+            if (evt == null || evt.OrganizationId == Guid.Empty)
+                throw new BusinessException("OrganizationId của sự kiện LandedCost không hợp lệ.");
+            if (evt.TotalCostAmount <= 0)
+                throw new BusinessException("Tổng chi phí Landed Cost phải lớn hơn 0.");
+            return ExecSqlAsync(() => _repo.HandleLandedCostEventAsync(evt));
         }
 
         public Task<IReadOnlyList<dynamic>> GetTrialBalanceAsync(Guid? organizationId, int days)

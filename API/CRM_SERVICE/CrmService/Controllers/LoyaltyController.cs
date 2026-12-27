@@ -3,6 +3,7 @@ using CrmService.Models;
 using CrmService.Services;
 using ERP.BuildingBlocks.Common;
 using ERP.BuildingBlocks.Security.Authorization;
+using ERP.BuildingBlocks.Tenancy;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -10,6 +11,7 @@ namespace CrmService.Controllers
 {
     [ApiController]
     [Route("api/[controller]")]
+    [RequireFeature("MODULE_ECOSYSTEM")]
     public class LoyaltyController : ControllerBase
     {
         private readonly CrmAppService _service;

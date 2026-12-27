@@ -71,6 +71,13 @@ builder.Services.AddHttpClient("CrmApi", c =>
 }).AddHttpMessageHandler<CorrelationIdDelegatingHandler>()
   .AddHttpMessageHandler<ResilientHttpDelegatingHandler>();
 
+builder.Services.AddHttpClient("CrmInternalApi", c =>
+{
+    c.BaseAddress = new Uri(crmUrl);
+    c.Timeout = TimeSpan.FromSeconds(10);
+}).AddHttpMessageHandler<InternalSystemAuthDelegatingHandler>()
+  .AddHttpMessageHandler<ResilientHttpDelegatingHandler>();
+
 var accountingUrl = builder.Configuration["Services:AccountingBaseUrl"] ?? "http://localhost:5108";
 builder.Services.AddHttpClient("AccountingApi", c =>
 {
@@ -87,22 +94,38 @@ builder.Services.AddHttpClient("PlatformApi", c =>
 }).AddHttpMessageHandler<CorrelationIdDelegatingHandler>()
   .AddHttpMessageHandler<ResilientHttpDelegatingHandler>();
 
+builder.Services.AddHttpClient("MoMoApi", c =>
+{
+    c.Timeout = TimeSpan.FromSeconds(15);
+}).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler
+{
+    AllowAutoRedirect = false
+});
+
 // Dependency Injection (4-layer architecture)
 builder.Services.AddSingleton<OrderDbContext>();
 builder.Services.AddScoped<OrderRepository>();
 builder.Services.AddScoped<PaymentRepository>();
 builder.Services.AddScoped<TradingGridRepository>();
 builder.Services.AddScoped<FnbDiningRepository>();
+builder.Services.AddScoped<OrderService.Controllers.EInvoiceRepository>();
+builder.Services.AddScoped<OrderService.Controllers.ShipmentWebhookRepository>();
+builder.Services.AddScoped<ERP.BuildingBlocks.Integrations.IEInvoiceProvider, OrderService.Integrations.VietnamEInvoiceProviderClient>();
+builder.Services.AddScoped<OrderService.Controllers.EInvoiceAppService>();
+builder.Services.AddScoped<OrderV17Repository>();
 builder.Services.AddScoped<OrderAppService>();
 builder.Services.AddScoped<PaymentAppService>();
 builder.Services.AddScoped<TradingGridAppService>();
 builder.Services.AddScoped<FnbDiningAppService>();
+builder.Services.AddScoped<OrderV17AppService>();
 
-// Background Workers (Auto-Cancel Expired Orders + Outbox Relay)
+// Background Workers (Auto-Cancel Expired Orders + Outbox Relay + Outbox Archive)
 builder.Services.AddHostedService<OrderExpirationWorker>();
 builder.Services.AddHostedService<OutboxRelayWorker>();
+builder.Services.AddHostedService<OutboxArchiveWorker>();
 
 var app = builder.Build();
+app.UseForwardedHeaders();
 app.UseErpMetrics("order-service");
 app.UseMiddleware<CorrelationIdMiddleware>();
 app.UseMiddleware<GlobalExceptionMiddleware>();

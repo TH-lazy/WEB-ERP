@@ -27,6 +27,15 @@ namespace PlatformService.Services
                 try
                 {
                     using var scope = _scopeFactory.CreateScope();
+                    var lockProvider = scope.ServiceProvider.GetService<ERP.BuildingBlocks.Caching.IDistributedLockProvider>();
+                    await using var lease = lockProvider != null
+                        ? await lockProvider.TryAcquireAsync("lock:worker:license-lifecycle", TimeSpan.FromMinutes(10), stoppingToken)
+                        : null;
+                    if (lockProvider != null && lease == null)
+                    {
+                        await Task.Delay(TimeSpan.FromHours(12), stoppingToken);
+                        continue;
+                    }
                     var svc = scope.ServiceProvider.GetRequiredService<PlatformAppService>();
                     await svc.RunDailyLifecycleSweepAsync();
                 }

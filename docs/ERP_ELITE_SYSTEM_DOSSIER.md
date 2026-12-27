@@ -1,8 +1,8 @@
 # ERP ELITE — Hồ Sơ Toàn Cảnh & Phân Tích Chuyên Sâu Hệ Thống
 
-> **Phiên bản phân tích**: `V6.2 (Level 4 Enterprise SaaS + Full System Hardening)`  
-> **Ngày khảo sát trực tiếp mã nguồn**: `2026-11-26`  
-> **Phương pháp biên soạn**: Đọc, đo đếm và đối chiếu trực tiếp từ mã nguồn thực tế trên `SQL/`, `API/`, `WEB/`, `scripts/`, `tests/`, `deploy.manifest.json`, `docker-compose.yml` và `.github/workflows/ci.yml` — không sao chép lại tài liệu cũ.
+> **Document ID**: `ERP-SAD-001` · **Phiên bản**: `18.0.0 (V18.0 Enterprise Ready — Phase 1 & Phase 2 Complete)` · **Trạng thái**: `Review`  
+> **Tác giả**: `DEV-01` · **Người duyệt**: `Project Owner` · **Ngày đồng bộ**: `2026-12-16`  
+> **Phương pháp biên soạn**: Đối chiếu trực tiếp từ mã nguồn thực tế (`SQL/`, `API/`, `WEB/`, `QA/`, `infra/`, `scripts/`, `deploy.manifest.json`, `.github/workflows/ci.yml`), phân tách rõ `IMPLEMENTED` và `NOT_IMPLEMENTED` theo chuẩn Mục 12.3 ERP ELITE. Zero Secrets.
 
 ---
 
@@ -21,16 +21,15 @@
 
 Mọi con số dưới đây được thống kê trực tiếp từ mã nguồn đang tồn tại trong workspace `<repo-root>`:
 
-| Thành phần | Chỉ số thực tế hiện hành | Ý nghĩa kỹ thuật |
+| Thành phần | Chỉ số thực tế hiện hành (`V18.0` — `IMPLEMENTED`) | Ý nghĩa kỹ thuật |
 | :--- | :--- | :--- |
-| **Solution Backend (`API/`)** | **12 `.csproj`** (`10` dịch vụ chạy thực + `1` BuildingBlocks + `1` Test) | Biên dịch Release đạt **`0 Warning(s), 0 Error(s)`** |
-| **Mã nguồn C# & API** | **92 file `.cs`** · **16 Controller** · **161 REST Endpoints** (+ `/health`, `/metrics`, `/.well-known/jwks.json`) | Phân tầng đồng bộ `Controllers → Services → Repositories → Data` |
-| **Background Workers** | **2 cụm Worker chạy nền** (`OrderExpirationWorker`, `OutboxRelayWorker`, `IdentityOutboxWorker`) | Tự hủy đơn quá hạn + đẩy sự kiện Outbox liên dịch vụ & RabbitMQ |
-| **Thư viện hạ tầng dùng chung** | **15 module** trong `ERP.BuildingBlocks` | Cache, RabbitMQ, Resilience, Metrics, AuthZ, Tenancy, TOTP, HMAC |
-| **Cơ sở dữ liệu (`SQL/`)** | **9 SQL Server Databases** · **41 file `.sql`** · **140 `CREATE TABLE`** · **184 Stored Procedures** | **0 câu Inline T-SQL** trong toàn bộ mã nguồn C# (được ép bởi CI) |
-| **Ứng dụng Frontend (`WEB/`)** | React 19 + Vite 8 · **51 file `.jsx`** · **11 API Services** · **37 tuyến trang** | 1 bản build `WEB/dist` phục vụ đồng thời **16 cổng** + **Handheld PWA Offline** |
-| **Dữ liệu Catalog sống** | **~1.505 sản phẩm**, **3.815 ảnh**, **9.289 thông số**, **1.499 bản ghi tồn kho** | Thu thập tự động từ 4 nguồn TMĐT qua pipeline Python `scripts/scraper/` |
-| **Kiểm thử & Cổng CI** | **69/69 xUnit Tests** (`32` Domain/Algo + `13` IAM Audit + `10` System Hardening classes) + E2E + k6 | Chặn tự động Inline SQL, SA credential leak, lỗi build & ESLint |
+| **Solution Backend (`API/`)** | **13 `.csproj`** (`11` dịch vụ chạy thực gồm `ApiGateway` + `10` Microservices + `1` BuildingBlocks + `1` `ERP.UnitTests`) | Biên dịch Release đạt **`0 Warning(s), 0 Error(s)`** |
+| **Dịch vụ Runtime (`deploy.manifest.json`)** | **11 Backend Services** (`:5100..:5109`, `:5165`) + **1 FrontendWeb** (`:5173`) | Bổ sung đầy đủ `PrintService (:5109 / Shop_PrintDb)` & Dynamic Print Designer |
+| **Background Workers & Scale Safety** | **7 Background Workers** đều bọc `IDistributedLockProvider` (Redis `SET NX PX` + Lua fencing) | `OrderExpirationWorker`, `OutboxRelayWorker`, `InventoryOutboxRelayWorker`, `OrphanReservationSweeperWorker`, `IdentityOutboxWorker`, `ProductOutboxRelayWorker`, `LicenseLifecycleHostedService` |
+| **Messaging, Cache & Observability** | **RabbitMQ AMQP 6.8.1** + `HybridCacheService` Redis Pub/Sub (`erp:cache:invalidate`) + `RedisTenantRateLimiterMiddleware` + **OpenTelemetry W3C & Prometheus Histograms** | Xóa cache L1 đa replica, quota RPM riêng từng tenant, truy vết `traceparent` + SLO Alerts (`infra/observability/prometheus-alerts.yml`) |
+| **Cơ sở dữ liệu (`SQL/`)** | **10 SQL Server Runtime Databases** + **`Shop_QaDb`** · **68 SQL scripts** đăng ký trong `deploy.manifest.json` | **0 câu Inline T-SQL** trên toàn bộ `API/**/*.cs` (Gate 4 CI), Fail-Closed SQL RLS (`FILTER` + `BLOCK`) |
+| **Tích hợp Việt Nam (`V18.0`)** | **HĐĐT NĐ 123** (`XmlDsigEInvoiceSigner` + `VietnamEInvoiceProviderClient` + Adjust/Cancel) · **VNPay / MoMo / VietQR** · **3PL GHN / GHTK / VTP** | Chữ ký số XMLDSig RSA-SHA256, đối soát webhook idempotent (sandbox adapter `IMPLEMENTED`; chứng thư/credential live của từng doanh nghiệp cấu hình qua env/User Secrets) |
+| **Hạ tầng Ops & QA (`QA/`, `infra/`)** | **K8s Manifests 11 Backend + Frontend + TLS** (`infra/k8s/erp-elite-cluster.yaml`), Edition-aware `scripts/backup-sql-pitr.ps1`, **`infra/docker-compose.qa.yml`**, **7/7 `Shop_QaDb` SP Adapter** | Đóng `DEF-V17-015`; `ERP.QA.PlatformTests` **18/18 PASS**; `ERP.UnitTests` + Vitest + 7-Gate `verify-project.ps1` |
 
 ---
 

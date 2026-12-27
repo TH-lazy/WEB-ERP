@@ -57,6 +57,33 @@ namespace InventoryService.Repositories
                 "inv.usp_Reserve",
                 parameters,
                 commandType: CommandType.StoredProcedure);
+
+            if (request.SagaId.HasValue && request.SagaId.Value != Guid.Empty && request.OrganizationId.HasValue && request.OrganizationId.Value != Guid.Empty)
+            {
+                await connection.ExecuteAsync(
+                    "inv.usp_Reservation_CreateLease",
+                    new
+                    {
+                        OrganizationId = request.OrganizationId.Value,
+                        SagaId = request.SagaId.Value,
+                        request.MessageId,
+                        request.WarehouseRef,
+                        request.VariantRef,
+                        request.Qty,
+                        request.RefNo,
+                        TtlMinutes = request.LeaseTtlMinutes > 0 ? request.LeaseTtlMinutes : 5
+                    },
+                    commandType: CommandType.StoredProcedure);
+            }
+        }
+
+        public async Task<int> CommitReservationLeaseAsync(Guid organizationId, Guid sagaId, Guid orderId)
+        {
+            using IDbConnection connection = _context.CreateConnection();
+            return await connection.QueryFirstOrDefaultAsync<int>(
+                "inv.usp_Reservation_CommitOrder",
+                new { OrganizationId = organizationId, SagaId = sagaId, OrderId = orderId },
+                commandType: CommandType.StoredProcedure);
         }
 
         public async Task ReleaseAsync(ReleaseRequest request)
@@ -87,6 +114,7 @@ namespace InventoryService.Repositories
             parameters.Add("@Qty", request.Qty, DbType.Decimal);
             parameters.Add("@CostingMethodOverride", string.IsNullOrWhiteSpace(request.CostingMethodOverride) ? null : request.CostingMethodOverride.Trim().ToUpperInvariant(), DbType.String);
             parameters.Add("@SerialNo", string.IsNullOrWhiteSpace(request.SerialNo) ? null : request.SerialNo.Trim(), DbType.String);
+            parameters.Add("@LotNumber", string.IsNullOrWhiteSpace(request.LotNumber) ? null : request.LotNumber.Trim(), DbType.String);
             parameters.Add("@ConsumeReservation", request.ConsumeReservation, DbType.Boolean);
 
             using IDbConnection connection = _context.CreateConnection();

@@ -95,8 +95,8 @@ export async function apiRequest(path, options = {}) {
     ? safeStorageGet('erp_superadmin_token')
     : (safeStorageGet(isAdminScope ? 'erp_elite_admin_token' : 'erp_elite_customer_token') ||
        safeStorageGet('erp_elite_access_token'));
-  const orgId = isPlatformScope ? null : safeStorageGet('erp_elite_active_org_id');
-  const branchCode = isPlatformScope ? null : safeStorageGet('erp_elite_active_branch_code');
+  const orgId = (isPlatformScope || options.skipOrgHeader) ? null : safeStorageGet('erp_elite_active_org_id');
+  const branchCode = (isPlatformScope || options.skipOrgHeader) ? null : safeStorageGet('erp_elite_active_branch_code');
 
   try {
     let response;

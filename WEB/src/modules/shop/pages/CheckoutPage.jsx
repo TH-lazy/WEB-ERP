@@ -29,8 +29,18 @@ const PREFERRED_PAYMENT_OPTIONS = [
   },
   {
     id: 'BANK_TRANSFER_AFTER_CONFIRM',
-    title: 'Chuyển khoản ngân hàng sau khi xác nhận',
-    desc: 'Nhân viên sẽ gửi thông tin/mã QR chuyển khoản sau khi gọi xác nhận đơn',
+    title: 'Chuyển khoản VietQR tự động đối soát',
+    desc: 'Quét mã VietQR để hệ thống tự động đối soát giao dịch ngay lập tức',
+  },
+  {
+    id: 'VNPAY',
+    title: 'Cổng thanh toán VNPay (ATM / Visa / QR)',
+    desc: 'Thanh toán trực tuyến an toàn qua cổng VNPay (Sandbox / Live)',
+  },
+  {
+    id: 'MOMO',
+    title: 'Ví điện tử MoMo',
+    desc: 'Thanh toán nhanh bằng ứng dụng Ví MoMo có xác thực HMAC',
   },
   {
     id: 'PAY_AT_STORE',

@@ -21,6 +21,7 @@ import { useTenantAuth } from '../../../context/TenantAuthContext';
 import { useAppearance } from '../../../context/AppearanceContext';
 import { orderService } from '../../../services/orderService';
 import { crmService } from '../../../services/crmService';
+import { inventoryService } from '../../../services/inventoryService';
 import { formatVnd } from '../../../data/multiIndustrySeed';
 import { formatDateTimeVN, formatDateVN } from '../../../utils/dateFormat';
 import '../StorefrontShop.css';
@@ -59,17 +60,24 @@ function CustomerPortalPage() {
   const [cancellingId, setCancellingId] = useState(null);
 
   const [ecoData, setEcoData] = useState(null);
-  const [addresses, setAddresses] = useState([
-    {
-      id: 1,
-      label: 'Địa chỉ mặc định',
-      recipient: customerUser?.displayName || customerUser?.username || 'Khách hàng',
-      phone: customerUser?.phoneNumber || customerUser?.phone || '',
-      addr: 'Chưa cập nhật địa chỉ mặc định',
-      isDefault: true,
-    },
-  ]);
+  const [addresses, setAddresses] = useState([]);
+  const [warranties, setWarranties] = useState([]);
   const [newAddr, setNewAddr] = useState('');
+
+  const loadAddressesAndWarranties = useCallback(async () => {
+    try {
+      const addrList = await crmService.getMyAddresses();
+      setAddresses(Array.isArray(addrList) ? addrList : []);
+    } catch {
+      setAddresses([]);
+    }
+    try {
+      const serials = await inventoryService.getCustomerSerialWarranties(customerUser?.username || '');
+      setWarranties(Array.isArray(serials) ? serials : []);
+    } catch {
+      setWarranties([]);
+    }
+  }, [customerUser?.username]);
 
   const loadMyOrders = useCallback(async () => {
     setLoadingOrders(true);
@@ -89,6 +97,7 @@ function CustomerPortalPage() {
   useEffect(() => {
     let alive = true;
     loadMyOrders();
+    loadAddressesAndWarranties();
     (async () => {
       if (isEcosystem && activeOrg.ecosystemId) {
         try {
@@ -106,7 +115,7 @@ function CustomerPortalPage() {
     return () => {
       alive = false;
     };
-  }, [loadMyOrders, activeOrg.organizationId, activeOrg.ecosystemId, isEcosystem, customerUser?.username]);
+  }, [loadMyOrders, loadAddressesAndWarranties, activeOrg.organizationId, activeOrg.ecosystemId, isEcosystem, customerUser?.username]);
 
   const handleViewMyOrderDetail = async (orderId) => {
     setLoadingDetail(true);
@@ -141,21 +150,33 @@ function CustomerPortalPage() {
     }
   };
 
-  const handleAddAddress = (e) => {
+  const handleAddAddress = async (e) => {
     e.preventDefault();
     if (!newAddr.trim()) return;
-    setAddresses((prev) => [
-      ...prev,
-      {
-        id: Date.now(),
-        label: 'Địa chỉ bổ sung',
-        recipient: customerUser?.displayName || 'Khách hàng',
+    setActionFeedback(null);
+    try {
+      await crmService.upsertMyAddress({
+        label: addresses.length === 0 ? 'Địa chỉ mặc định' : 'Địa chỉ nhận hàng',
+        recipientName: customerUser?.displayName || customerUser?.username || 'Khách hàng',
         phone: customerUser?.phoneNumber || customerUser?.phone || '',
-        addr: newAddr.trim(),
-        isDefault: false,
-      },
-    ]);
-    setNewAddr('');
+        addressLine: newAddr.trim(),
+        isDefault: addresses.length === 0,
+      });
+      setNewAddr('');
+      setActionFeedback({ type: 'success', text: 'Đã lưu địa chỉ giao hàng vào sổ địa chỉ.' });
+      await loadAddressesAndWarranties();
+    } catch (err) {
+      setActionFeedback({ type: 'error', text: err?.message || 'Không thể lưu địa chỉ giao hàng.' });
+    }
+  };
+
+  const handleDeleteAddress = async (addressId) => {
+    try {
+      await crmService.deleteMyAddress(addressId);
+      await loadAddressesAndWarranties();
+    } catch (err) {
+      setActionFeedback({ type: 'error', text: err?.message || 'Không thể xóa địa chỉ.' });
+    }
   };
 
   const displayPoints = isEcosystem
@@ -433,15 +454,34 @@ function CustomerPortalPage() {
 
         {tab === 'addresses' && (
           <div style={{ display: 'grid', gap: '0.85rem' }}>
-            {addresses.map((a) => (
-              <div key={a.id} className="surface-muted" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
-                <div>
-                  <strong>{a.label}</strong> — {a.recipient} {a.phone ? `(${a.phone})` : ''}
-                  <div className="text-muted" style={{ fontSize: '0.85rem' }}>{a.addr}</div>
-                </div>
-                {a.isDefault && <span className="badge badge-success">Địa chỉ mặc định</span>}
+            {addresses.length === 0 ? (
+              <div className="surface-muted" style={{ padding: '1rem', fontSize: '0.85rem' }}>
+                Bạn chưa lưu địa chỉ nhận hàng nào. Thêm địa chỉ bên dưới để tự động điền khi thanh toán.
               </div>
-            ))}
+            ) : (
+              addresses.map((a) => {
+                const aid = a.addressId || a.AddressId || a.id;
+                const label = a.label || a.Label || 'Địa chỉ nhận hàng';
+                const recipient = a.recipientName || a.RecipientName || a.recipient || '';
+                const phone = a.phone || a.Phone || '';
+                const line = a.addressLine || a.AddressLine || a.addr || '';
+                const isDef = Boolean(a.isDefault ?? a.IsDefault);
+                return (
+                  <div key={aid} className="surface-muted" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
+                    <div>
+                      <strong>{label}</strong> — {recipient} {phone ? `(${phone})` : ''}
+                      <div className="text-muted" style={{ fontSize: '0.85rem' }}>{line}</div>
+                    </div>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                      {isDef && <span className="badge badge-success">Địa chỉ mặc định</span>}
+                      <button type="button" className="btn-outline" style={{ padding: '0.25rem 0.55rem', fontSize: '0.76rem' }} onClick={() => handleDeleteAddress(aid)}>
+                        Xóa
+                      </button>
+                    </div>
+                  </div>
+                );
+              })
+            )}
             <form onSubmit={handleAddAddress} style={{ display: 'flex', gap: '0.6rem', flexWrap: 'wrap' }}>
               <input
                 className="table-input"
@@ -517,7 +557,29 @@ function CustomerPortalPage() {
             <p className="text-muted" style={{ margin: 0, fontSize: '0.86rem' }}>
               Bảo hành điện tử được tự động kích hoạt theo Serial/IMEI ngay khi cửa hàng hoàn tất xuất kho &amp; giao hàng cho đơn của bạn.
             </p>
-            {orders.filter((o) => ['SHIPPED', 'COMPLETED'].includes(String(o.orderStatus || o.OrderStatus || '').toUpperCase())).length === 0 ? (
+            {warranties.length > 0 ? (
+              warranties.map((w) => {
+                const sid = w.serialItemId || w.SerialItemId || w.serialNo || w.SerialNo;
+                const serialNo = w.serialNo || w.SerialNo;
+                const sku = w.skuCode || w.SkuCode || '';
+                const orderNo = w.orderNo || w.OrderNo || '-';
+                const exp = w.warrantyExpiryDate || w.WarrantyExpiryDate;
+                return (
+                  <div key={sid} className="surface-muted" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem' }}>
+                    <div>
+                      <strong>{w.productName || w.ProductName || sku || 'Sản phẩm chính hãng'}</strong>
+                      <div className="text-muted" style={{ fontSize: '0.82rem' }}>
+                        IMEI/Serial: <code>{serialNo}</code> · Đơn <code>{orderNo}</code>
+                        {exp ? ` · Hạn BH: ${formatDateVN(exp)}` : ''}
+                      </div>
+                    </div>
+                    <span className="badge badge-success">
+                      <ShieldCheck size={12} /> Bảo hành điện tử hợp lệ
+                    </span>
+                  </div>
+                );
+              })
+            ) : orders.filter((o) => ['SHIPPED', 'COMPLETED'].includes(String(o.orderStatus || o.OrderStatus || '').toUpperCase())).length === 0 ? (
               <div className="surface-muted" style={{ padding: '1rem', fontSize: '0.85rem' }}>
                 Chưa có sản phẩm nào đã giao hàng để kích hoạt phiếu bảo hành điện tử.
               </div>
